@@ -21,11 +21,13 @@ See the GNU General Public License for more details.
  * While the world (or an opaque brush entity) is traversed, a surface the buckets take goes into a bucket for its
  * (texture, lightmap page) pair; any other lightmapped surface is deferred. At the end of the traversal (RW_Flush) the
  * deferred surfaces are drawn one at a time in the order met, then the buckets, one draw each. Outside a traversal a
- * surface is drawn at once (RW_DrawSurface).
+ * surface is drawn at once (RW_DrawSurface; the alpha pass's faces with RW_DrawFace).
  *
  * The programs:
  *  - the page variants, texture x lightmap page or the page alone (gl_lightmap 1), compute what the driver's fixed function
  *    computes (the prelude's kp_Fixed functions), so a face looks as fixed function draws it;
+ *  - the flat variant draws a face in one colour, untextured (a brush entity's sky face), in the page variants' position
+ *    form;
  *  - the style variants (r_worldshader 1, map overlays) keep the lightmap as up to four raw style pages (one texture per style
  *    slot, in the atlas layout of the combined page) and the lightstyle values as uniforms, so a style change needs no upload.
  *    They light dynamic lights per pixel with Kingpin's own formula (R_AddDynamicLights in gl_light.c: squared falloff,
@@ -78,6 +80,7 @@ _Static_assert (GLA_LM_STYLES == 7 && GLA_LM_LIGHTS == 8 && GLA_LM_AXIS_S == 2 &
 typedef enum {
 	RW_PROG_PAGE,				// texture x lightmap page: the default look
 	RW_PROG_PAGE_ONLY,			// the page alone (gl_lightmap 1)
+	RW_PROG_FLAT,				// a face in one colour, untextured (a brush entity's sky face)
 	RW_PROG_STYLES,				// the style pages with per-pixel dynamic lights
 	RW_PROG_PROPS,				// the style variant with a texture's .props
 	RW_PROG_REFLECT,			// the sky's window reflection over a page variant's face
@@ -96,8 +99,8 @@ typedef enum {
 typedef struct
 {
 	glprog_t		prog;
-	int				colour_alpha, strength;		// uniform handles: the page variants' u_colour_alpha, the reflection's u_strength
-	int				page_mode;					// the page variants' u_page_mode
+	int				colour, strength;			// uniform handles: the page and flat variants' u_colour, the reflection's u_strength
+	int				page_mode, page_has_alpha;	// the page variants' u_page_mode, the page-only one's u_page_has_alpha
 	int				ls, dl, dc;					// the style variants' style table and lights
 	int				rgb, env, eye;				// the .props variant's material and eye
 	int				uniform_frame;				// r_framecount the style table and lights were last uploaded for
@@ -167,6 +170,15 @@ typedef struct
 
 static rw_alphatest_t	rw_alpha;		// the test last given to RW_AlphaTest: for the faces drawn or deferred next
 
+// how RW_DrawPage draws a surface
+typedef struct
+{
+	rwprog_t		prog;			// a page variant, or RW_PROG_FLAT
+	rwpagemode_t	page_mode;
+	float			colour[4];		// u_colour, each part 0..1
+	rw_alphatest_t	alpha;
+} rwpagedraw_t;
+
 // a surface drawn at the end of the traversal (RW_Defer)
 typedef struct
 {
@@ -219,6 +231,7 @@ static const struct
 } rw_progtext[RW_PROGS] = {
 	{ "world", glsl_world_page_vert, glsl_world_page_frag, "" },
 	{ "world_lmonly", glsl_world_page_vert, glsl_world_page_frag, "#define WL_PAGE_ONLY 1\n" },
+	{ "world_flat", glsl_world_page_vert, glsl_world_flat_frag, "" },
 	{ "world_styles", glsl_world_styles_vert, glsl_world_styles_frag, "" },
 	{ "world_props", glsl_world_styles_vert, glsl_world_styles_frag, "#define WL_PROPS 1\n" },
 	{ "world_reflect", glsl_world_reflect_vert, glsl_world_reflect_frag, "" },
@@ -240,8 +253,9 @@ void RW_InitPrograms (void)
 		if (!GLP_Build330 (&v->prog, rw_progtext[i].name, rw_progtext[i].vs, rw_progtext[i].fs, defines))
 			ri.Sys_Error (ERR_FATAL, "The OpenGL driver could not build the renderer's program %s. "
 				"The driver's message is in the console log.", rw_progtext[i].name);
-		v->colour_alpha = GLP_Uniform (&v->prog, "u_colour_alpha");
+		v->colour = GLP_Uniform (&v->prog, "u_colour");
 		v->page_mode = GLP_Uniform (&v->prog, "u_page_mode");
+		v->page_has_alpha = GLP_Uniform (&v->prog, "u_page_has_alpha");
 		v->strength = GLP_Uniform (&v->prog, "u_strength");
 		v->ls = GLP_Uniform (&v->prog, "u_ls");
 		v->dl = GLP_Uniform (&v->prog, "u_dl");
@@ -1251,33 +1265,30 @@ static void WL_FrameUniforms (rwvariant_t *v)
 	GLP_Set4fvN (&v->prog, v->dc, MAX_DLIGHTS, dc);
 }
 
-// tells the page variant prog how to apply the page: r_fullbright leaves it out, gl_saturatelighting adds it to the
-// texture (the page alone of gl_lightmap is not added to anything)
-static void RW_SetPageMode (rwprog_t prog)
+// how the page variant prog applies the page: r_fullbright leaves it out, gl_saturatelighting adds it to the texture
+// (the page alone of gl_lightmap is not added to anything)
+static rwpagemode_t RW_PageMode (rwprog_t prog)
 {
-	rwvariant_t		*v = &rw_var[prog];
-	rwpagemode_t	mode = RW_PAGE_TEXENV;
-
 	if (r_fullbright->value)
-		mode = RW_PAGE_OFF;
-	else if (gl_saturatelighting->value && prog == RW_PROG_PAGE)
-		mode = RW_PAGE_ADD;
-	GLP_Set1i (&v->prog, v->page_mode, (int)mode);
+		return RW_PAGE_OFF;
+	if (gl_saturatelighting->value && prog == RW_PROG_PAGE)
+		return RW_PAGE_ADD;
+	return RW_PAGE_TEXENV;
 }
 
-// draws a set's buckets with the variant prog
+// draws a set's buckets with the variant prog; the page variant's colour is white, so a texture is drawn as it is
 static void RW_DrawBuckets (rw_set_t *S, rwprog_t prog)
 {
-	rwvariant_t	*v = &rw_var[prog];
+	static const float	white[4] = { 1, 1, 1, 1 };
+	rwvariant_t			*v = &rw_var[prog];
 
 	if (!S->nbuckets)
 		return;
 	GLP_Use (&v->prog);
-	// -1: keep the texture's alpha (1 when it has no alpha channel)
 	if (prog == RW_PROG_PAGE)
 	{
-		GLP_Set1f (&v->prog, v->colour_alpha, -1);
-		RW_SetPageMode (prog);
+		GLP_Set4fv (&v->prog, v->colour, white);
+		GLP_Set1i (&v->prog, v->page_mode, (int)RW_PageMode (prog));
 	}
 	else
 		WL_FrameUniforms (v);
@@ -1297,29 +1308,60 @@ static void RW_DrawPolys (const msurface_t *surf)
 	GLV_Draw (GL_TRIANGLES, count, GL_UNSIGNED_INT, &rw_polys, surf->vbo_first * RW_POLY_SLOTS * (int)sizeof (unsigned));
 }
 
-// surf's triangles with the page variant prog and the alpha test alpha, set on that variant for this draw only (in a
-// core context a program holds its own test)
-static void RW_DrawPage (const msurface_t *surf, const image_t *image, rwprog_t prog, float colour_alpha, rw_alphatest_t alpha)
+// surf's triangles as d says; d's alpha test is set on its variant for this draw only (in a core context a program
+// holds its own test)
+static void RW_DrawPage (const msurface_t *surf, const rwpagedraw_t *d)
 {
-	rwvariant_t	*v = &rw_var[prog];
+	rwvariant_t	*v = &rw_var[d->prog];
 
 	if (surf->vbo_n <= 0 || !rw_vbo.id)
 		return;
 	GLP_Use (&v->prog);
-	GLP_Set1f (&v->prog, v->colour_alpha, image->has_alpha ? -1.0f : colour_alpha);
-	RW_SetPageMode (prog);
-	if (alpha.func)
-		GLE_AlphaTest (&v->prog, alpha.func, alpha.ref);
+	GLP_Set4fv (&v->prog, v->colour, d->colour);
+	GLP_Set1i (&v->prog, v->page_mode, (int)d->page_mode);
+	GLP_Set1i (&v->prog, v->page_has_alpha, LM_PageHasAlpha ());
+	if (d->alpha.func)
+		GLE_AlphaTest (&v->prog, d->alpha.func, d->alpha.ref);
 	RW_DrawPolys (surf);
-	if (alpha.func)
+	if (d->alpha.func)
 		GLE_AlphaTest (&v->prog, 0, 0);
 	RW_LegacyReset ();
 }
 
-// surf with the page variant, or the page-only one, and the alpha test last given to RW_AlphaTest
+// surf with the page variant, or the page-only one, and the alpha test last given to RW_AlphaTest. As fixed function's
+// GL_REPLACE, it keeps the texture's alpha, or colour_alpha for a texture without an alpha channel
 void RW_DrawSurface (const msurface_t *surf, const image_t *image, qboolean page_only, float colour_alpha)
 {
-	RW_DrawPage (surf, image, page_only ? RW_PROG_PAGE_ONLY : RW_PROG_PAGE, colour_alpha, rw_alpha);
+	rwprog_t		prog = page_only ? RW_PROG_PAGE_ONLY : RW_PROG_PAGE;
+	rwpagedraw_t	d = { prog, RW_PageMode (prog), { 1, 1, 1, 1 }, rw_alpha };
+
+	if (!image->has_alpha)
+		d.colour[3] = colour_alpha;
+	RW_DrawPage (surf, &d);
+}
+
+// a colour part as fixed function clamps the current colour: 0..1, and 0 for a value that is not a number
+static float RW_ClampColour (float c)
+{
+	return !(c > 0) ? 0.0f : c > 1 ? 1.0f : c;
+}
+
+// surf from the world's buffers with the program face->kind asks for and face's colour, clamped
+void RW_DrawFace (const msurface_t *surf, const rwface_t *face)
+{
+	rwpagedraw_t	d = { RW_PROG_PAGE, RW_PAGE_OFF, { 0, 0, 0, 0 }, { face->alpha_func, face->alpha_ref } };
+	int				i;
+
+	if (face->kind == RW_FACE_LIT)
+	{
+		d.prog = gl_lightmap->value ? RW_PROG_PAGE_ONLY : RW_PROG_PAGE;
+		d.page_mode = RW_PageMode (d.prog);
+	}
+	else if (face->kind == RW_FACE_FLAT)
+		d.prog = RW_PROG_FLAT;
+	for (i = 0; i < 4; i++)
+		d.colour[i] = RW_ClampColour (face->colour[i]);
+	RW_DrawPage (surf, &d);
 }
 
 // the alpha test of the faces drawn or deferred next; func 0: none
@@ -1353,8 +1395,10 @@ static void RW_RebuildStyles (void)
 // a deferred surface drawn with the page variant, from the dynamic page or its own page
 static void RW_DrawDeferredSurface (const rw_deferred_t *d)
 {
+	rwpagedraw_t	draw = { RW_PROG_PAGE, RW_PageMode (RW_PROG_PAGE), { 1, 1, 1, 1 }, d->alpha };
+
 	R_BindLitSurface (d->surf, d->image, (d->kind & RW_DEFER_DYNAMIC) ? LM_DYNAMIC_PAGE : d->surf->lightmaptexturenum);
-	RW_DrawPage (d->surf, d->image, RW_PROG_PAGE, 1, d->alpha);
+	RW_DrawPage (d->surf, &draw);
 	R_UnclampLitSurface (d->surf);
 }
 

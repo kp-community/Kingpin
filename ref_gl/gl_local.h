@@ -392,6 +392,23 @@ void RW_DrawSurface (const msurface_t *surf, const image_t *image, qboolean page
 		// draws surf from the world's buffers with the page program (page_only: the lightmap page alone).
 		// colour_alpha: the alpha of a texture without an alpha channel. The caller binds units 0 and 1 and sets the
 		// alpha test (RW_AlphaTest)
+// how RW_DrawFace draws a face
+typedef enum {
+	RW_FACE_LIT,		// its texture times the colour, then its lightmap page as the world applies it (gl_lightmap,
+						// gl_saturatelighting)
+	RW_FACE_UNLIT,		// its texture times the colour
+	RW_FACE_FLAT		// the colour alone, untextured
+} rwfacekind_t;
+typedef struct
+{
+	rwfacekind_t	kind;
+	float			colour[4];		// RW_DrawFace clamps each part to 0..1; not a number gives 0
+	GLenum			alpha_func;		// GL_GREATER or GL_GEQUAL; 0: no alpha test
+	float			alpha_ref;		// what alpha_func compares the face's alpha with
+} rwface_t;
+void RW_DrawFace (const msurface_t *surf, const rwface_t *face);
+		// draws surf from the world's buffers as face says. The caller binds its texture on unit 0 and, for
+		// RW_FACE_LIT, its lightmap page on unit 1. Draws nothing for a surface the buffers do not hold
 void RW_AlphaTest (GLenum func, float ref);	// the alpha test of the faces drawn or deferred next (a fence's); func 0: none
 qboolean RW_DrawReflection (const msurface_t *surf, const float *st, float strength);
 		// the sky's window reflection over surf, which the world program drew: surf's polygons again in rw_polys'
@@ -481,6 +498,7 @@ image_t *R_TextureAnimation (const mtexinfo_t *tex, const entity_t *ent);	// gl_
 int LM_NumPages (void);
 int LM_Texture (int page);				// gl_rsurf.c: a lightmap page's texture name, 0 when the page has no texture
 int LM_MonoLightmap (void);				// gl_rsurf.c: gl_monolightmap's first letter, upper-cased, as read when the map's lightmaps were built
+qboolean LM_PageHasAlpha (void);		// gl_rsurf.c: the lightmap pages' format has an alpha channel (gl_monolightmap A, C, I)
 void LM_Shutdown (void);
 void LM_FreeMap (void);					// gl_rsurf.c: the map's page textures, style textures and world buffers are deleted
 qboolean LM_OutOfVideoMemory (void);			// gl_rsurf.c: the driver ran out of memory for a texture since the last call

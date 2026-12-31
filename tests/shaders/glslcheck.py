@@ -201,6 +201,7 @@ PROGRAMS = (
         fog=False,
         variants=world_variants("", defines("WL_PAGE_ONLY 1")),
     ),
+    Program("world_flat", 330, "world_page.vert", "world_flat.frag", fog=False, variants=world_variants("")),
     Program(
         "world_styles",
         330,

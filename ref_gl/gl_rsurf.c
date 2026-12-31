@@ -67,6 +67,7 @@ typedef struct
 {
 	int internal_format;
 	int	monolightmap;		// gl_monolightmap's first letter, upper-cased, read when the map loads: the pages' format and the texels follow it
+	qboolean	page_has_alpha;		// the pages' format has an alpha channel (LM_PageHasAlpha)
 	int	current_lightmap_texture;
 
 	int			*textures;			// each page's texture name, 0 while the page has no texture
@@ -97,6 +98,12 @@ int LM_Texture (int page)
 int LM_MonoLightmap (void)
 {
 	return gl_lms.monolightmap;
+}
+
+// the lightmap pages' format has an alpha channel
+qboolean LM_PageHasAlpha (void)
+{
+	return gl_lms.page_has_alpha;
 }
 
 // binds a page's texture for an upload, making its name first if it has none
