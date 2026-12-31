@@ -208,8 +208,8 @@ typedef struct kp_sound_draft1_s
 	int32_t		(KP_EXT_CALL *Start) (const kp_sound_t *sound);
 } kp_sound_draft1_t;
 
-// whether the server's table has the call (a member's name): its pointer lies within the table's size. False for a
-// NULL table
+// whether the server's table has the call (a member's name): its pointer lies within the table's size. Evaluates
+// table twice; false for a NULL table
 #define KP_SOUND_HAS(table, call) \
 	((table) != NULL && (table)->size >= (int32_t)(offsetof (kp_sound_draft1_t, call) + sizeof ((table)->call)))
 

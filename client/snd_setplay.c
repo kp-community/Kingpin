@@ -628,8 +628,6 @@ static void S_SetIssue (setplay_t *sp, int t)
 	voice->gq = voice->gq_target = SS_GainQ16 (v->gain * SS_Fade (v->has_fin, v->fin, v->has_fout, v->fout, v->dist));
 	voice->pitch = sp->pitch;
 	voice->pitched = sp->pitch != 1.0f;
-	if (voice->pitched)
-		voice->step = voice->step_target = SndDsp_Step (sp->pitch);
 
 	S_Spatialize (&v->ch);
 

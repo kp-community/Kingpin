@@ -198,10 +198,14 @@ static void test_read_whole_and_past_end (void)
 	SndDsp_ReadStereo (pairs, 2, -1, 2 * SND_POS_ONE, &left, &right);
 	TEST_CHECK (left == 0 && right == 0);
 	TEST_CHECK (SndDsp_ReadMono (small16, 2, 0, -1, 0) == 0);
+	TEST_CHECK (SndDsp_ReadMono (NULL, 2, 3, -1, 0) == 0);
+	SndDsp_ReadStereo (NULL, 2, -1, 0, &left, &right);
+	TEST_CHECK (left == 0 && right == 0);
 }
 
 // between a looped sound's last sample and the next, the read takes its neighbours from the sample the loop wraps to:
-// a constant sound reads the constant there, also with a one-sample loop and in stereo; without a loop it falls to 0
+// a constant sound reads the constant there (and after wrapping back to sample 0), also with a one-sample loop and in
+// stereo; without a loop it falls to 0
 static void test_read_loop_wrap (void)
 {
 	static const short	flat[4] = {1000, 1000, 1000, 1000};
@@ -211,6 +215,7 @@ static void test_read_loop_wrap (void)
 
 	Fake_Reset ();
 	TEST_CHECK (SndDsp_ReadMono (flat, 2, 4, 0, half_past_last) == 1000);
+	TEST_CHECK (SndDsp_ReadMono (flat, 2, 4, 0, SND_POS_ONE / 2) == 1000);
 	TEST_CHECK (SndDsp_ReadMono (flat, 2, 4, 2, half_past_last) == 1000);
 	TEST_CHECK (SndDsp_ReadMono (flat, 2, 4, 3, half_past_last) == 1000);
 	TEST_CHECK (SndDsp_ReadMono (flat, 2, 4, -1, half_past_last) < 1000);

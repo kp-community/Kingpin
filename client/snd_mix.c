@@ -273,6 +273,31 @@ static int S_PaintChannelBlock (channel_t *ch, sfxcache_t *sc, int count, int of
 	return left < count ? left : count;
 }
 
+static int S_VoiceSamplesLeft (const snd_voice_t *v, int length, int base);
+
+// restarts a looping voice at loopstart. A pitched voice wraps its 32.32 position across the loop so its fractional
+// phase and overshoot are kept; a neutral voice keeps the 1999 integer wrap
+static void S_LoopWrap (channel_t *ch, const sfxcache_t *sc, int ltime, int loopstart)
+{
+	snd_voice_t	*v = &ch->voice;
+
+	if (v->pitched && loopstart >= 0 && loopstart < sc->length)
+	{
+		uint64_t	end = (uint64_t)sc->length << 32;
+		uint64_t	loop_len = (uint64_t)(sc->length - loopstart) << 32;
+
+		if (v->fpos >= end)
+			v->fpos = ((uint64_t)loopstart << 32) + (v->fpos - end) % loop_len;
+		else
+			v->fpos = (uint64_t)loopstart << 32;
+		ch->pos = (int)(v->fpos >> 32);
+		ch->end = ltime + S_VoiceSamplesLeft (v, sc->length, ltime);
+		return;
+	}
+	ch->pos = loopstart;
+	ch->end = ltime + sc->length - ch->pos;
+}
+
 void S_PaintChannels(int endtime)
 {
 	int 	i;
@@ -352,15 +377,9 @@ void S_PaintChannels(int endtime)
 				if (ltime >= ch->end)
 				{
 					if (ch->autosound)
-					{	// autolooping sounds always go back to start
-						ch->pos = 0;
-						ch->end = ltime + sc->length;
-					}
+						S_LoopWrap (ch, sc, ltime, 0);
 					else if (sc->loopstart >= 0)
-					{
-						ch->pos = sc->loopstart;
-						ch->end = ltime + sc->length - ch->pos;
-					}
+						S_LoopWrap (ch, sc, ltime, sc->loopstart);
 					else				
 					{	// channel just stopped
 						if (S_EchoChannel (ch))
@@ -534,10 +553,10 @@ THE GENERAL PAINT: a voice that is not neutral (SndDsp_Neutral), of either pool
 ===============================================================================
 */
 
-// a rate of 0 (or not a number) is as recorded
+// a rate of 0 (or not a finite number) is as recorded
 static float S_Rate (float pitch)
 {
-	return pitch > 0 ? pitch : 1;
+	return isfinite (pitch) && pitch > 0 ? pitch : 1;
 }
 
 static int S_Round (float f)
@@ -556,7 +575,7 @@ static void S_VoiceBlock (channel_t *ch, int count)
 	if (!v->pitched)
 	{
 		v->pitched = 1;
-		v->step = SND_POS_ONE;
+		v->step = v->step_target = SND_POS_ONE;
 		v->fpos = (uint64_t)ch->pos << 32;
 	}
 	else if ((v->fpos >> 32) != (uint64_t)ch->pos)
@@ -607,14 +626,19 @@ static void S_VoiceStep (snd_voice_t *v)
 	}
 }
 
-// the samples until the voice's position passes its sound's end, at its current step
-static int S_VoiceSamplesLeft (const snd_voice_t *v, int length)
+// the samples until the voice's position passes its sound's end, at its current step, capped so base + result fits int
+static int S_VoiceSamplesLeft (const snd_voice_t *v, int length, int base)
 {
-	uint64_t	end = (uint64_t)length << 32;
+	uint64_t	end, left, cap;
 
-	if (v->fpos >= end || !v->step)
+	if (length <= 0 || !v->step || base >= INT_MAX)
 		return 0;
-	return (int)((end - v->fpos + v->step - 1) / v->step);
+	end = (uint64_t)length << 32;
+	if (v->fpos >= end)
+		return 0;
+	left = (end - v->fpos + v->step - 1) / v->step;
+	cap = (uint64_t)INT_MAX - (base > 0 ? (uint64_t)base : 0);
+	return left > cap ? (int)cap : (int)left;
 }
 
 // a voice back at the rate as recorded, with nothing else to do, leaves the 32.32 position (any fraction of a sample is
@@ -642,7 +666,7 @@ void S_VoiceStart (channel_t *ch, const sfxcache_t *sc, int start)
 	v->step_ramp = 0;
 	SndDsp_FilterTarget (&v->filter, dma.speed, v->targets.cutoff, 1 - v->targets.loss);
 	SndDsp_FilterBlock (&v->filter, 0);		// at its targets now
-	ch->end = start + S_VoiceSamplesLeft (v, sc->length);
+	ch->end = start + S_VoiceSamplesLeft (v, sc->length, start);
 }
 
 /*
@@ -690,6 +714,6 @@ void S_PaintVoice (channel_t *ch, sfxcache_t *sc, int count, int offset, int loo
 		S_VoiceStep (v);
 	}
 	ch->pos = (int)(v->fpos >> 32);
-	ch->end = paintedtime + offset + i + S_VoiceSamplesLeft (v, sc->length);
+	ch->end = paintedtime + offset + i + S_VoiceSamplesLeft (v, sc->length, paintedtime + offset + i);
 	S_VoiceSettle (v);
 }

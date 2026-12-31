@@ -30,7 +30,7 @@ static qboolean SV_SoundInRange (double v, double lo, double hi)
 // whether entity is the number of one of the library's entities in use (the world always is)
 static qboolean SV_SoundEntityGood (int32_t entity)
 {
-	if (!SV_GameLoaded () || entity < 0 || entity >= ge->num_edicts || entity >= MAX_EDICTS)
+	if (!SV_GameLoaded () || !ge->edicts || entity < 0 || entity >= ge->num_edicts || entity >= MAX_EDICTS)
 		return false;
 	return entity == 0 || EDICT_NUM (entity)->inuse;
 }
@@ -91,7 +91,7 @@ static int32_t KP_EXT_CALL SV_SoundStart (const kp_sound_t *sound)
 		return KP_SOUND_BAD_ENTITY;
 	if (!SV_SoundValuesGood (&s))
 		return KP_SOUND_BAD_VALUE;
-	if (!SV_SoundFits ())
+	if (!SV_SoundFits ((s.channel & CHAN_RELIABLE) != 0))
 		return KP_SOUND_NO_ROOM;
 
 	memset (&out, 0, sizeof(out));

@@ -29,6 +29,7 @@ See the GNU General Public License for more details.
 #define SND_DOPPLER_NEAR		64		// a source nearer than this (units) is not shifted
 #define SND_RAYS_PER_VOICE		3		// a voice's rays: the centre one and one to each side
 #define SND_BLOCKED_SMOOTH		0.5f	// how far a new trace moves a voice's blocked share towards what it found
+#define SND_BLOCKED_FLUSH		1e-4f	// a blocked share below this is flushed to 0 (no subnormals)
 
 cvar_t	*s_doppler;
 cvar_t	*s_spatial_eq;
@@ -133,7 +134,7 @@ static void S_SourceVelocity (const channel_t *ch, vec3_t velocity)
 	if (ent->serverframe != cl.frame.serverframe)
 		return;
 	VectorSubtract (ent->current.origin, ent->prev.origin, step);
-	if (VectorLength (step) > SND_TELEPORT_STEP)
+	if (!(VectorLength (step) <= SND_TELEPORT_STEP))
 		return;
 	VectorScale (step, 1000.0f / s_snap_msec, velocity);
 	S_LimitSpeed (velocity);
@@ -201,6 +202,11 @@ static qboolean S_RayBlocked (const cl_world_t *w, const vec3_t eye, const vec3_
 	return VectorLength (rest) > SND_RAY_NEAR_SOURCE;
 }
 
+static qboolean S_VecFinite (const vec3_t v)
+{
+	return isfinite (v[0]) && isfinite (v[1]) && isfinite (v[2]);
+}
+
 /*
 =================
 S_TraceVoice
@@ -218,6 +224,8 @@ static int S_TraceVoice (channel_t *ch, const snd_listener_t *listener)
 	int			rays = 1;
 
 	S_SourceOrigin (ch, origin);
+	if (!S_VecFinite (origin) || !S_VecFinite (listener->origin))
+		return 0;
 	if (S_RayBlocked (listener->world, listener->origin, origin, &clip))
 	{
 		VectorSet (side, origin[1] - listener->origin[1], listener->origin[0] - origin[0], 0);
@@ -231,6 +239,8 @@ static int S_TraceVoice (channel_t *ch, const snd_listener_t *listener)
 	}
 	v->source_underwater = (CL_WorldPointContents (listener->world, origin) & MASK_WATER) != 0;
 	v->blocked = v->traced ? v->blocked + (share - v->blocked) * SND_BLOCKED_SMOOTH : share;
+	if (v->blocked < SND_BLOCKED_FLUSH)
+		v->blocked = 0;
 	v->traced = 1;
 	v->traced_ms = cls.realtime;
 	return rays;

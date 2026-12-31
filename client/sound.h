@@ -55,12 +55,11 @@ typedef struct
 {
 	vec3_t				origin;
 	vec3_t				forward, right, up;
-	vec3_t				velocity;		// units a second, measured over at least SND_LISTENER_VEL_MS; zero on a cut
+	vec3_t				velocity;		// units a second, measured over a short window; zero on a cut
 	qboolean			underwater;
 	const cl_world_t	*world;
 } snd_listener_t;
 
-#define SND_LISTENER_VEL_MS		50		// the client time the listener's velocity is measured over, at least
 #define SND_TELEPORT_STEP		256		// a move longer than this in one frame (units) is a cut, not a velocity
 
 void S_Init (void);

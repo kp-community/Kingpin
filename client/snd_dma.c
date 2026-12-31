@@ -30,6 +30,7 @@ void S_Play(void);
 void S_SoundList(void);
 void S_Update_();
 void S_StopAllSounds(void);
+static void S_StopVoices (void);
 
 
 // =======================================================================
@@ -411,6 +412,7 @@ void S_Shutdown(void)
 
 	S_AsyncFlush ();			// the loader thread uses no sound after this
 	S_AsyncShutdown ();
+	S_StopVoices ();
 	S_CaptureClose ();
 	SNDDMA_Shutdown();
 
@@ -867,6 +869,7 @@ void S_FreePlaysound (playsound_t *ps)
 	ps->next->prev = ps->prev;
 
 	// add to free list
+	ps->sfx = NULL;
 	ps->next = s_freeplays.next;
 	s_freeplays.next->prev = ps;
 	ps->prev = &s_freeplays;
@@ -1276,7 +1279,15 @@ Stops every playing sound, but leaves the dma buffer as it is
 */
 static void S_StopVoices (void)
 {
-	int		i;
+	playsound_t	*ps;
+	int			i;
+
+	s_listener = NULL;
+	if (s_pendingplays.next)
+		for (ps = s_pendingplays.next; ps != &s_pendingplays; ps = ps->next)
+			S_FreePitchCopy (ps->sfx);
+	for (i = 0; i < MAX_CHANNELS; i++)
+		S_FreePitchCopy (channels[i].sfx);
 
 	// clear all the playsounds
 	memset(s_playsounds, 0, sizeof(s_playsounds));
@@ -1720,6 +1731,13 @@ void S_RawSamples (int samples, int rate, int width, int channels, byte *data)
 
 //=============================================================================
 
+// a channel that S_Update drops before spatializing: a regenerated merged loop, or a displaced kept loop whose fade ended
+static qboolean S_ChannelDone (const channel_t *ch)
+{
+	return (ch->autosound && !ch->kept_loop)
+		|| (ch->kept_loop && ch->voice.rel_len && ch->voice.rel_left <= 0);
+}
+
 /*
 ============
 S_Update
@@ -1764,14 +1782,15 @@ void S_Update (const snd_listener_t *listener)
 	{
 		if (!ch->sfx)
 			continue;
-		if (ch->autosound && !ch->kept_loop)
-		{	// autosounds are regenerated fresh each frame
+		if (S_ChannelDone (ch))
+		{	// autosounds are regenerated fresh each frame; a released kept loop is done
 			memset (ch, 0, sizeof(*ch));
 			continue;
 		}
 		S_Spatialize(ch);         // respatialize channel
 		if (!ch->leftvol && !ch->rightvol)
 		{
+			S_FreePitchCopy (ch->sfx);
 			memset (ch, 0, sizeof(*ch));
 			continue;
 		}

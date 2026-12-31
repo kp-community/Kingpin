@@ -14,7 +14,6 @@ See the GNU General Public License for more details.
 */
 // snd_dsp.c: the core of each voice's processing (snd_dsp.h). Every function works on its arguments only, so the unit
 // tests link it alone.
-#include <float.h>
 #include <math.h>
 #include <string.h>
 
@@ -41,12 +40,6 @@ See the GNU General Public License for more details.
 #define SND_TAN_D2				210.0f
 #define SND_TAN_D3				-1.0f
 
-// true for a number that is neither infinite nor NaN
-static int SndDsp_Finite (float x)
-{
-	return x >= -FLT_MAX && x <= FLT_MAX;
-}
-
 static float SndDsp_Clamp (float x, float low, float high)
 {
 	return x < low ? low : x > high ? high : x;
@@ -54,7 +47,7 @@ static float SndDsp_Clamp (float x, float low, float high)
 
 uint64_t SndDsp_Step (float pitch)
 {
-	if (!SndDsp_Finite (pitch) || pitch <= 0)
+	if (!isfinite (pitch) || pitch <= 0)
 		return SND_POS_ONE;
 	pitch = SndDsp_Clamp (pitch, SND_PITCH_BOTTOM, SND_PITCH_TOP);
 	return (uint64_t)((double)pitch * SND_POS_SCALE + 0.5);
@@ -76,12 +69,14 @@ static int SndDsp_SampleAt (const snd_samples_t *s, int c, int64_t i)
 	return ((const short *)s->data)[i * s->stride + c];
 }
 
-// sample i of side c as the read takes it: past the end of a looped sound, the loop's samples go on from its start;
-// past the end of any other, and before the start, 0
+// sample i of side c as the read takes it: past the end of a looped sound, the loop's samples go on from its start
+// (and before sample 0 of a full-sound loop, from its end); past the end of any other, and before the start, 0
 static float SndDsp_Tap (const snd_samples_t *s, int c, int64_t i)
 {
 	if (i >= s->length && s->loop >= 0 && s->loop < s->length)
 		i = s->loop + (i - s->length) % (s->length - s->loop);
+	else if (i < 0 && s->loop == 0 && s->length > 0)
+		i = s->length - 1;
 	return i >= 0 && i < s->length ? (float)SndDsp_SampleAt (s, c, i) : 0;
 }
 
@@ -113,7 +108,7 @@ int SndDsp_ReadMono (const void *data, int width, int length, int loop, uint64_t
 	snd_samples_t	s = {data, width, 1, length, loop};
 	int64_t			i = (int64_t)(pos >> 32);
 
-	if (length <= 0 || i >= length)
+	if (!data || length <= 0 || i >= length)
 		return 0;
 	return SndDsp_Round (SndDsp_Interp (&s, 0, i, SndDsp_Fraction (pos)));
 }
@@ -125,7 +120,7 @@ void SndDsp_ReadStereo (const short *data, int length, int loop, uint64_t pos, i
 	float			t = SndDsp_Fraction (pos);
 
 	*left = *right = 0;
-	if (length <= 0 || i >= length)
+	if (!data || length <= 0 || i >= length)
 		return;
 	*left = SndDsp_Round (SndDsp_Interp (&s, 0, i, t));
 	*right = SndDsp_Round (SndDsp_Interp (&s, 1, i, t));
@@ -151,7 +146,7 @@ static float SndDsp_Coef (int rate, float cutoff)
 {
 	float	share;
 
-	if (!SndDsp_Finite (cutoff) || cutoff <= 0 || rate <= 0)
+	if (!isfinite (cutoff) || cutoff <= 0 || rate <= 0)
 		return SndDsp_OpenCoef ();
 	share = cutoff / (float)rate;
 	if (share > SND_CUTOFF_RATE_SHARE)
@@ -163,7 +158,7 @@ void SndDsp_FilterTarget (snd_filter_t *f, int rate, float cutoff, float gain)
 {
 	float	coef = SndDsp_Coef (rate, cutoff);
 
-	gain = SndDsp_Finite (gain) ? SndDsp_Clamp (gain, 0, 1) : 1;
+	gain = isfinite (gain) ? SndDsp_Clamp (gain, 0, 1) : 1;
 	if (!f->active)
 	{
 		if (coef == SndDsp_OpenCoef () && gain == 1)
@@ -205,7 +200,7 @@ void SndDsp_FilterBlock (snd_filter_t *f, int count)
 // a filter state, or 0 when it is too near 0 to hear (a denormal would slow the mixer) or not a finite number
 static float SndDsp_Flush (float s)
 {
-	if ((s > SND_FILTER_FLUSH && s <= FLT_MAX) || (s < -SND_FILTER_FLUSH && s >= -FLT_MAX))
+	if (isfinite (s) && (s > SND_FILTER_FLUSH || s < -SND_FILTER_FLUSH))
 		return s;
 	return 0;
 }
@@ -217,7 +212,7 @@ static float SndDsp_FilterSide (snd_filter_t *f, int side, float in, const float
 	float	s1 = f->state1[side], s2 = f->state2[side];
 	float	v1, v2, v3;
 
-	if (!SndDsp_Finite (in))
+	if (!isfinite (in))
 		in = 0;
 	v3 = in - s2;
 	v1 = a[0] * s1 + a[1] * v3;
@@ -249,6 +244,8 @@ void SndDsp_FilterSample (snd_filter_t *f, float *left, float *right)
 	else
 	{
 		f->coef += f->coef_step;
+		if (f->coef < 0)
+			f->coef = 0;
 		f->gain += f->gain_step;
 	}
 }
@@ -261,9 +258,9 @@ int SndDsp_Neutral (const snd_voice_t *v)
 
 	if (v->pitched || v->step_ramp || v->filter.active || v->dry || v->gramp || v->rel_len || t->dry > 0)
 		return 0;
-	if (SndDsp_Finite (t->pitch) && t->pitch > 0 && t->pitch != 1)
+	if (isfinite (t->pitch) && t->pitch > 0 && t->pitch != 1)
 		return 0;
-	return !(SndDsp_Finite (t->cutoff) && t->cutoff > 0) && !(SndDsp_Finite (t->loss) && t->loss > 0);
+	return !(isfinite (t->cutoff) && t->cutoff > 0) && !(isfinite (t->loss) && t->loss > 0);
 }
 
 // a speed toward the listener (along the unit vector to it) times the factor, held within half the speed of sound; a
@@ -273,18 +270,18 @@ static float SndDsp_Toward (const float to_listener[3], const float v[3], float 
 	float	along = (to_listener[0] * v[0] + to_listener[1] * v[1] + to_listener[2] * v[2]) * factor;
 	float	most = SND_SPEED_OF_SOUND * SND_DOPPLER_SHARE;
 
-	return SndDsp_Finite (along) ? SndDsp_Clamp (along, -most, most) : along;
+	return isfinite (along) ? SndDsp_Clamp (along, -most, most) : along;
 }
 
 float SndDsp_DopplerPitch (const float to_listener[3], const float v_listener[3], const float v_source[3], float factor)
 {
 	float	listener, source;
 
-	if (!SndDsp_Finite (factor) || factor <= 0)
+	if (!isfinite (factor) || factor <= 0)
 		return 1;
 	listener = SndDsp_Toward (to_listener, v_listener, factor);
 	source = SndDsp_Toward (to_listener, v_source, factor);
-	if (!SndDsp_Finite (listener) || !SndDsp_Finite (source))
+	if (!isfinite (listener) || !isfinite (source))
 		return 1;
 	return SndDsp_Clamp ((SND_SPEED_OF_SOUND - listener) / (SND_SPEED_OF_SOUND - source), SND_DOPPLER_MIN,
 		SND_DOPPLER_MAX);
@@ -312,7 +309,7 @@ void SndDsp_Acoustics (const snd_acoustics_t *in, float *cutoff, float *gain)
 
 	*cutoff = 0;
 	*gain = 1;
-	if (in->rate <= 0 || !SndDsp_Finite (in->distance) || !SndDsp_Finite (in->occlusion))
+	if (in->rate <= 0 || !isfinite (in->distance) || !isfinite (in->occlusion))
 		return;
 	if (in->distance > SND_AIR_NEAR)
 	{
@@ -338,8 +335,7 @@ void SndDsp_Acoustics (const snd_acoustics_t *in, float *cutoff, float *gain)
 	*gain = g;
 }
 
-// the sample a start past a looped sound's end lands on, taken round its loop: the start is whole lengths of the
-// sound plus part samples. whole times length is never worked out, so no start overflows
+// wraps a start position (whole * length + part) into [loopstart, length - 1] without multiplying whole * length
 static int SndDsp_WrapLoop (int64_t whole, int64_t part, int length, int loopstart)
 {
 	int64_t	loop = length - loopstart;

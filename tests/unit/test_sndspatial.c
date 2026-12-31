@@ -509,6 +509,40 @@ static void test_water (void)
 	TEST_CHECK (!voices[i].voice.traced && !acoustics_in.source_underwater && !acoustics_in.listener_underwater);
 }
 
+// a queued voice whose origin becomes NaN before the next frame drains the queue casts no ray; and an unblocked
+// voice's smoothed blocked share flushes cleanly to 0 instead of decaying into subnormals
+static void test_queued_nan_and_flush (void)
+{
+	channel_t	*ch;
+	int			i;
+
+	spatial_reset (0, 1);
+	ray_mode = RAY_BLOCKED;
+	ch = voice_at (0, SOURCE, &sfx_oneshot, 1000);
+	S_SpatialTargets (ch, &listener);
+	TEST_ASSERT (ch->voice.traced && ch->voice.blocked == 1);
+	cls.realtime += 100;
+	frame_next ();
+	S_SpatialTargets (ch, &listener);		// queues ch for the next frame
+	entity_origin[SOURCE][0] = NAN;
+	rays_cast = 0;
+	frame_next ();
+	S_SpatialTargets (voice_at (1, LISTENER, &sfx_oneshot, 0), &listener);		// drains queue
+	TEST_CHECK (rays_cast == 0);
+
+	entity_origin[SOURCE][0] = 1000;
+	ray_mode = RAY_CLEAR;
+	for (i = 0; i < 20; i++)
+	{
+		cls.realtime += 100;
+		frame_next ();
+		S_SpatialTargets (ch, &listener);
+		frame_next ();
+		S_SpatialTargets (voice_at (1, LISTENER, &sfx_oneshot, 0), &listener);
+	}
+	TEST_CHECK (ch->voice.blocked == 0);
+}
+
 TEST_LIST = {
 	{ "off_keeps_start", test_off_keeps_start },
 	{ "doppler_reach", test_doppler_reach },
@@ -523,5 +557,6 @@ TEST_LIST = {
 	{ "side_rays", test_side_rays },
 	{ "first_share", test_first_share },
 	{ "water", test_water },
+	{ "queued_nan_and_flush", test_queued_nan_and_flush },
 	{ NULL, NULL }
 };

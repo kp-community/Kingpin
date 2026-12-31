@@ -737,27 +737,69 @@ static void test_voice_start_at_targets (void)
 	TEST_CHECK_ (most[1] * 4 < most[0], "the first samples reach %d filtered, %d open", most[1], most[0]);
 }
 
-// a looped voice at a pitch other than 1 (Doppler's) reads on from its loop's start past its last sample: a sound of
-// one level is painted at least at that level across its wraps, never with a step toward 0
+// a looped voice at a pitch other than 1 (Doppler's) keeps its fractional phase and overshoot across wraps: painting
+// across several wraps matches reading the looped waveform directly at pitch > 1 and pitch < 1
 static void test_voice_loop_wrap (void)
 {
-	short	flat[32];
-	int		i, lowest = INT_MAX;
+	static const float	pitches[2] = {1.25f, 0.5f};
+	short				wave[32];
+	int					k, i, bad = 0;
 
 	for (i = 0 ; i < 32 ; i++)
+		wave[i] = (short)(1000 + (int)(600.0 * sin (2.0 * M_PI * i / 32.0)));
+	for (k = 0 ; k < 2 ; k++)
+	{
+		uint64_t	step = SndDsp_Step (pitches[k]);
+		uint64_t	pos = 0, period = (uint64_t)32 << 32;
+
+		mix_open (1);
+		mix_load (0, wave, 32);
+		sfx.cache->loopstart = 0;
+		mix_channel (&channels[0], OTHER);
+		channels[0].autosound = channels[0].kept_loop = true;
+		channels[0].voice.targets.pitch = pitches[k];
+		S_VoiceStart (&channels[0], sfx.cache, 0);
+		S_PaintChannels (VOICE_FRAMES);
+		for (i = 0 ; i < VOICE_FRAMES ; i++)
+		{
+			int		sample = SndDsp_ReadMono (wave, 2, 32, 0, pos);
+			int		want = (int)(((long long)sample * (255 * 256) * 65536) >> 24);
+
+			if (paintbuffer[i].left != want && bad++ < 5)
+				TEST_MSG ("pitch %g sample %d: %d, want %d", pitches[k], i, paintbuffer[i].left, want);
+			pos = (pos + step) % period;
+		}
+		TEST_CHECK (channels[0].sfx == &sfx);
+	}
+	TEST_CHECK (bad == 0);
+}
+
+// a very low pitch never overflows ch->end negative, and a non-pitch voice entering S_PaintVoice starts no pitch ramp
+static void test_voice_low_pitch_and_settle (void)
+{
+	short	flat[64];
+	int		i;
+
+	for (i = 0 ; i < 64 ; i++)
 		flat[i] = 1000;
+	mix_open (1);
+	mix_load (0, flat, 64);
+	sfx.cache->length = 64000;
+	mix_channel (&channels[0], OTHER);
+	channels[0].voice.targets.pitch = 1.0f / 64000.0f;
+	S_VoiceStart (&channels[0], sfx.cache, 1000);
+	TEST_CHECK (channels[0].end == INT_MAX);
+
 	mix_open (1);
 	mix_load (0, flat, 32);
 	sfx.cache->loopstart = 0;
 	mix_channel (&channels[0], OTHER);
-	channels[0].autosound = channels[0].kept_loop = true;
-	channels[0].voice.targets.pitch = 1.25f;
-	S_PaintChannels (VOICE_FRAMES);
-	for (i = 0 ; i < VOICE_FRAMES ; i++)
-		if (paintbuffer[i].left < lowest)
-			lowest = paintbuffer[i].left;
-	TEST_CHECK_ (lowest >= 1000 * 255, "lowest %d", lowest);
-	TEST_CHECK (channels[0].sfx == &sfx);
+	channels[0].voice.targets.dry = 128;
+	S_PaintChannels (48);
+	TEST_CHECK (channels[0].voice.step_ramp == 0);
+	channels[0].voice.targets.dry = 0;
+	S_PaintChannels (64);
+	TEST_CHECK (SndDsp_Neutral (&channels[0].voice));
 }
 
 // a stock voice at twice the pitch ends after half its sound, and at half the pitch after twice it: ch->end is the
@@ -827,6 +869,7 @@ TEST_LIST = {
 	{ "voice_set_pitched", test_voice_set_pitched },
 	{ "voice_start_at_targets", test_voice_start_at_targets },
 	{ "voice_loop_wrap", test_voice_loop_wrap },
+	{ "voice_low_pitch_and_settle", test_voice_low_pitch_and_settle },
 	{ "voice_pitch_ends", test_voice_pitch_ends },
 	{ "voice_release", test_voice_release },
 	{ NULL, NULL }

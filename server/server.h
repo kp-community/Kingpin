@@ -480,8 +480,8 @@ void SV_StartSound (vec3_t origin, edict_t *entity, int channel,
 // then the protocol 32 message and the KPNP event to the clients that hear it. channel may carry CHAN_NO_PHS_ADD
 // and CHAN_RELIABLE; without MSGK_SOUND_POSITIONED the sound is at its entity
 void SV_SendSound (edict_t *entity, int channel, const msgk_sound_t *sound);
-// whether SV_SendSound can send a sound this frame without overflowing the frame's multicast buffers
-qboolean SV_SoundFits (void);
+// whether SV_SendSound can send a sound this frame without overflowing the multicast or reliable buffers
+qboolean SV_SoundFits (qboolean reliable);
 // the one way a message for one client is added to what it is sent: protocol 32's reliable message or datagram, or the
 // KPNP connection; sound is the sound a svc_sound unit starts, or NULL
 void SV_ClientUnit (client_t *cl, const sizebuf_t *unit, qboolean reliable, const msgk_sound_t *sound);

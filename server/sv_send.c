@@ -432,13 +432,16 @@ void SV_StartSound (vec3_t origin, edict_t *entity, int channel,
 	SV_SendSound (entity, channel, &snd);
 }
 
-// whether a sound fits in sv.multicast after what the game has written there, and in the server demo's copy of the
-// frame's multicasts while a demo records: neither buffer may overflow
-qboolean SV_SoundFits (void)
+// whether a sound fits in sv.multicast (and a protocol 32 client's reliable buffer when reliable), and in the server
+// demo's copy of the frame's multicasts while a demo records: no buffer may overflow
+qboolean SV_SoundFits (qboolean reliable)
 {
 	int		pending = sv.multicast.cursize + SV_SOUND_MESSAGE_MAX;
+	int		limit = sv.multicast.maxsize;
 
-	if (pending > sv.multicast.maxsize)
+	if (reliable && (int)sizeof(((netchan_t *)0)->message_buf) < limit)
+		limit = (int)sizeof(((netchan_t *)0)->message_buf);
+	if (pending > limit)
 		return false;
 	return !svs.demofile || svs.demo_multicast.cursize + pending <= svs.demo_multicast.maxsize;
 }

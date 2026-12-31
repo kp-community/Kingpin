@@ -543,11 +543,13 @@ static kp_sound_t Test_Longest (void)
 	return s;
 }
 
-// a sound that would overflow sv.multicast after what the game has written there is NO_ROOM and sends nothing, where
-// gi.sound would end in the server's error; one that just fits is sent
+// a sound that would overflow sv.multicast (or a protocol 32 client's reliable buffer on CHAN_RELIABLE) after what the
+// game has written there is NO_ROOM and sends nothing, where gi.sound would end in the server's error; one that just
+// fits is sent
 static void test_no_room (void)
 {
 	kp_sound_t	s = Test_Longest ();
+	int			reliable_max = (int)sizeof(((netchan_t *)0)->message_buf);
 
 	Test_Reset ();
 	sv.multicast.cursize = sv.multicast.maxsize - TEST_MESSAGE_MAX + 1;
@@ -556,6 +558,15 @@ static void test_no_room (void)
 	sv.multicast.cursize = sv.multicast.maxsize - TEST_MESSAGE_MAX;
 	TEST_CHECK (Test_Start (&s) == KP_SOUND_OK);
 	TEST_CHECK (kpnp_sounds == 1 && test_clients[0].datagram.cursize == sv.multicast.maxsize);
+
+	Test_Reset ();
+	s.channel = 3 | CHAN_RELIABLE;
+	sv.multicast.cursize = reliable_max - TEST_MESSAGE_MAX + 1;
+	TEST_CHECK (Test_Start (&s) == KP_SOUND_NO_ROOM);
+	TEST_CHECK (kpnp_sounds == 0 && sv.multicast.cursize == reliable_max - TEST_MESSAGE_MAX + 1);
+	sv.multicast.cursize = reliable_max - TEST_MESSAGE_MAX;
+	TEST_CHECK (Test_Start (&s) == KP_SOUND_OK);
+	TEST_CHECK (kpnp_sounds == 1 && test_clients[0].netchan.message.cursize == reliable_max);
 }
 
 // while a demo records, the frame's multicasts are copied to the demo's buffer: a sound that would overflow it, with

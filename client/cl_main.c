@@ -3560,13 +3560,15 @@ static void CL_FrameDrawn (void)
 	KP_FrameEventsFire (KP_FRAMEDRAWN, &f, NULL);
 }
 
+#define CL_LISTENER_VEL_MS		50		// the client time the listener's velocity is measured over, at least
+
 /*
 =================
 CL_ListenerVelocity
 
-The view's velocity for the sound's listener: its origin's change over at least SND_LISTENER_VEL_MS of client time,
+The view's velocity for the sound's listener: its origin's change over at least CL_LISTENER_VEL_MS of client time,
 kept until the next measurement. Zero after a cut: a jump past SND_TELEPORT_STEP in one frame, a new level, a pause,
-client time going back, or a client that is not in the game
+a demo rewind, client time going back, or a client that is not in the game
 =================
 */
 static void CL_ListenerVelocity (vec3_t velocity)
@@ -3574,20 +3576,30 @@ static void CL_ListenerVelocity (vec3_t velocity)
 	static vec3_t	from, last;		// the view's origin at the measurement's start, and in the last frame
 	static vec3_t	measured;		// the last measurement
 	static int		from_time;		// cl.time at the measurement's start
-	static int		level;			// cl.servercount then
+	static int		level, epoch;	// cl.servercount and cls.epoch then
+	static qboolean	active;			// the last frame was in the game and unpaused
 	vec3_t			step;
 
+	if (cls.state != ca_active || cl_paused->value)
+	{
+		active = false;
+		VectorClear (measured);
+		VectorClear (velocity);
+		return;
+	}
 	VectorSubtract (cl.refdef.vieworg, last, step);
 	VectorCopy (cl.refdef.vieworg, last);
-	if (cls.state != ca_active || cl_paused->value || cl.servercount != level || cl.time < from_time
-		|| VectorLength (step) > SND_TELEPORT_STEP)
+	if (!active || cl.servercount != level || cls.epoch != epoch || cl.time < from_time
+		|| !(VectorLength (step) <= SND_TELEPORT_STEP))
 	{
 		VectorCopy (cl.refdef.vieworg, from);
 		VectorClear (measured);
 		from_time = cl.time;
 		level = cl.servercount;
+		epoch = cls.epoch;
+		active = true;
 	}
-	else if (cl.time - from_time >= SND_LISTENER_VEL_MS)
+	else if (cl.time - from_time >= CL_LISTENER_VEL_MS)
 	{
 		VectorSubtract (cl.refdef.vieworg, from, step);
 		VectorScale (step, 1000.0f / (cl.time - from_time), measured);
