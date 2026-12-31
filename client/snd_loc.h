@@ -19,11 +19,29 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 */
 // snd_loc.h -- private sound functions
 
+#include <limits.h>
+
 typedef struct
 {
 	int			left;
 	int			right;
 } portable_samplepair_t;
+
+// a + b, held at INT_MIN or INT_MAX when the sum is past the int range
+static inline int S_SumHeld (int a, int b)
+{
+	long long	sum = (long long)a + b;
+
+	return sum > INT_MAX ? INT_MAX : sum < INT_MIN ? INT_MIN : (int)sum;
+}
+
+// adds a channel's left and right samples to one pair of the paint buffer. A sum past the int range stays at INT_MAX or
+// INT_MIN, so the device gets the loudest sample of the right sign
+static inline void S_PaintAdd (portable_samplepair_t *samp, int left, int right)
+{
+	samp->left = S_SumHeld (samp->left, left);
+	samp->right = S_SumHeld (samp->right, right);
+}
 
 typedef struct
 {

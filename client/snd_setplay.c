@@ -1032,7 +1032,7 @@ static void S_SetPaintGeneral (setvoice_t *v, sfxcache_t *sc, int count, int off
 {
 	channel_t	*ch = &v->ch;
 	portable_samplepair_t	*samp = &paintbuffer[offset];
-	int			i, lv, rv, own, l, r;
+	int			i, lv, rv, own, l, r, left, right;
 	long long	g;
 
 	lv = ch->leftvol*snd_vol;
@@ -1083,8 +1083,9 @@ static void S_SetPaintGeneral (setvoice_t *v, sfxcache_t *sc, int count, int off
 			else
 				l = r = S_SetSampleAt (sc, 1, 0, k);
 		}
-		samp->left += (int)(((long long)l * lv * g) >> 24);
-		samp->right += (int)(((long long)r * rv * g) >> 24);
+		left = (int)(((long long)l * lv * g) >> 24);
+		right = (int)(((long long)r * rv * g) >> 24);
+		S_PaintAdd (samp, left, right);
 	}
 	if (v->pitched)
 		ch->pos = (int)(v->fpos >> 32);
@@ -1099,7 +1100,7 @@ static void S_SetPaintVoice (setvoice_t *v, sfxcache_t *sc, int count, int offse
 	channel_t	*ch = &v->ch;
 	portable_samplepair_t	*samp = &paintbuffer[offset];
 	long long	g = v->gq;
-	int			i, lv, rv, data;
+	int			i, lv, rv, data, left, right;
 
 	if (v->rel_len || v->pitched || v->gramp)
 	{
@@ -1116,15 +1117,17 @@ static void S_SetPaintVoice (setvoice_t *v, sfxcache_t *sc, int count, int offse
 		if (ch->entnum == cl.playernum+1 || (!ch->autosound && ch->dist_mult == 0))
 			for (i = 0; i < count; i++, samp++, sfx += 2)
 			{
-				samp->left += (int)(((long long)sfx[0] * lv * g) >> 24);
-				samp->right += (int)(((long long)sfx[1] * rv * g) >> 24);
+				left = (int)(((long long)sfx[0] * lv * g) >> 24);
+				right = (int)(((long long)sfx[1] * rv * g) >> 24);
+				S_PaintAdd (samp, left, right);
 			}
 		else
 			for (i = 0; i < count; i++, samp++, sfx += 2)
 			{
 				data = (sfx[0] + sfx[1]) >> 1;
-				samp->left += (int)(((long long)data * lv * g) >> 24);
-				samp->right += (int)(((long long)data * rv * g) >> 24);
+				left = (int)(((long long)data * lv * g) >> 24);
+				right = (int)(((long long)data * rv * g) >> 24);
+				S_PaintAdd (samp, left, right);
 			}
 	}
 	else if (sc->width == 1)
@@ -1142,8 +1145,9 @@ static void S_SetPaintVoice (setvoice_t *v, sfxcache_t *sc, int count, int offse
 		for (i = 0; i < count; i++, samp++)
 		{
 			data = (unsigned char)sfx[i];
-			samp->left += (int)(((long long)lscale[data] * g) >> 16);
-			samp->right += (int)(((long long)rscale[data] * g) >> 16);
+			left = (int)(((long long)lscale[data] * g) >> 16);
+			right = (int)(((long long)rscale[data] * g) >> 16);
+			S_PaintAdd (samp, left, right);
 		}
 	}
 	else
@@ -1155,8 +1159,9 @@ static void S_SetPaintVoice (setvoice_t *v, sfxcache_t *sc, int count, int offse
 		for (i = 0; i < count; i++, samp++)
 		{
 			data = sfx[i];
-			samp->left += (int)(((long long)data * lv * g) >> 24);
-			samp->right += (int)(((long long)data * rv * g) >> 24);
+			left = (int)(((long long)data * lv * g) >> 24);
+			right = (int)(((long long)data * rv * g) >> 24);
+			S_PaintAdd (samp, left, right);
 		}
 	}
 	ch->pos += count;

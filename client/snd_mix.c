@@ -412,8 +412,7 @@ void S_PaintChannelFrom8 (channel_t *ch, sfxcache_t *sc, int count, int offset)
 	for (i=0 ; i<count ; i++, samp++)
 	{
 		data = sfx[i];
-		samp->left += lscale[data];
-		samp->right += rscale[data];
+		S_PaintAdd (samp, lscale[data], rscale[data]);
 	}
 	
 	ch->pos += count;
@@ -451,8 +450,7 @@ void S_PaintChannelFrom16 (channel_t *ch, sfxcache_t *sc, int count, int offset)
 					data = sfx[j];
 					left = S_ScaleSample (data, leftvol);
 					right = S_ScaleSample (data, rightvol);
-					samp->left += left;
-					samp->right += right;
+					S_PaintAdd (samp, left, right);
 				}
 			}
 			scale *= S_Bounded (s_reverb_volscale->value, 1);
@@ -470,8 +468,7 @@ void S_PaintChannelFrom16 (channel_t *ch, sfxcache_t *sc, int count, int offset)
 		data = *sfx++;
 		left = S_ScaleSample (data, leftvol);
 		right = S_ScaleSample (data, rightvol);
-		samp->left += left;
-		samp->right += right;
+		S_PaintAdd (samp, left, right);
 	}
 	}
 	ch->pos += count;
@@ -496,8 +493,7 @@ void S_PaintChannelFromStereo16 (channel_t *ch, sfxcache_t *sc, int count, int o
 	{
 		for (i=0 ; i<count ; i++, samp++, sfx += 2)
 		{
-			samp->left += S_ScaleSample (sfx[0], leftvol);
-			samp->right += S_ScaleSample (sfx[1], rightvol);
+			S_PaintAdd (samp, S_ScaleSample (sfx[0], leftvol), S_ScaleSample (sfx[1], rightvol));
 		}
 	}
 	else
@@ -505,8 +501,7 @@ void S_PaintChannelFromStereo16 (channel_t *ch, sfxcache_t *sc, int count, int o
 		for (i=0 ; i<count ; i++, samp++, sfx += 2)
 		{
 			data = (sfx[0] + sfx[1]) >> 1;
-			samp->left += S_ScaleSample (data, leftvol);
-			samp->right += S_ScaleSample (data, rightvol);
+			S_PaintAdd (samp, S_ScaleSample (data, leftvol), S_ScaleSample (data, rightvol));
 		}
 	}
 	ch->pos += count;

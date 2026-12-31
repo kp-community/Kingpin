@@ -12,9 +12,9 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-// unit tests of the mixer's paints (client/snd_mix.c) at s_volume above 1: one channel painted by S_PaintChannels into
-// the paint buffer, which the test reads afterwards; and the room reverb (client/snd_reverb.c) on the music and on a
-// game sound
+// unit tests of the mixer's paints (client/snd_mix.c) at s_volume above 1: channels painted by S_PaintChannels into
+// the paint buffer and transferred to the device's buffer, which the test reads afterwards; and the room reverb
+// (client/snd_reverb.c) on the music and on a game sound
 #include <math.h>
 #include "acutest.h"
 #include "../../client/client.h"
@@ -86,8 +86,8 @@ static void mix_open (float vol)
 	reverb.value = 0;
 }
 
-// one channel at volume 255 on both sides playing count frames of a 16-bit sound (stereo: count pairs)
-static void mix_play (int entnum, int stereo, const short *samples, int count)
+// the sound the channels play: count frames of a 16-bit sound (stereo: count pairs)
+static void mix_load (int stereo, const short *samples, int count)
 {
 	sfxcache_t	*sc = (sfxcache_t *)cache_mem;
 
@@ -100,11 +100,23 @@ static void mix_play (int entnum, int stereo, const short *samples, int count)
 	memset (&sfx, 0, sizeof(sfx));
 	sfx.cache = sc;
 	sfx.kp_scale = 1;
-	channels[0].sfx = &sfx;
-	channels[0].leftvol = channels[0].rightvol = 255;
-	channels[0].entnum = entnum;
-	channels[0].dist_mult = 1;
-	channels[0].end = count;
+}
+
+// channel ch plays the loaded sound from its start, at volume 255 on both sides
+static void mix_channel (channel_t *ch, int entnum)
+{
+	ch->sfx = &sfx;
+	ch->leftvol = ch->rightvol = 255;
+	ch->entnum = entnum;
+	ch->dist_mult = 1;
+	ch->end = sfx.cache->length;
+}
+
+// one channel playing count frames of a 16-bit sound (stereo: count pairs)
+static void mix_play (int entnum, int stereo, const short *samples, int count)
+{
+	mix_load (stereo, samples, count);
+	mix_channel (&channels[0], entnum);
 	S_PaintChannels (count);
 }
 
@@ -234,6 +246,47 @@ static void test_volume_held (void)
 	TEST_CHECK (at0[0] == 0 && at0[1] == 0);
 }
 
+// the room reverb on (s_reverb 2), with a wall 64 units in front of the listener
+static void reverb_room (void)
+{
+	reverb.value = 2;
+	cls.state = ca_active;
+	dma.speed = 22050;
+	FakeCM_Reset ();
+	fake_wall_x = 64;
+	S_ReverbStop ();
+	S_ReverbListener (true, vec3_origin, false);
+}
+
+// every channel plays the listener's own full-scale sound at s_volume 4, each 16 times at no delay (s_reverb_count 16),
+// so the sums are far past the int range. They must stay at its ends, also after the room reverb when room is set,
+// and the device must get the loudest sample of each sign
+static void sum_held (qboolean room)
+{
+	int		i;
+
+	mix_open (4);
+	if (room)
+		reverb_room ();
+	reverb_test.value = 1;
+	reverb_count.value = 16;
+	reverb_volscale.value = 1;
+	mix_load (0, full, 2);
+	for (i = 0 ; i < MAX_CHANNELS ; i++)
+		mix_channel (&channels[i], PLAYER);
+	S_PaintChannels (2);
+	TEST_CHECK (paintbuffer[0].left == INT_MIN && paintbuffer[0].right == INT_MIN);
+	TEST_CHECK (paintbuffer[1].left == INT_MAX && paintbuffer[1].right == INT_MAX);
+	TEST_CHECK (dma_buffer[0] == -32768 && dma_buffer[1] == -32768);
+	TEST_CHECK (dma_buffer[2] == 32767 && dma_buffer[3] == 32767);
+}
+
+static void test_sum_held (void)
+{
+	sum_held (false);
+	sum_held (true);
+}
+
 // the 8-bit sounds' scale table keeps s_volume within 0..4 too
 static void test_scaletable_held (void)
 {
@@ -280,13 +333,7 @@ static int reverb_tail (qboolean music, int *first)
 	int		i, peak;
 
 	mix_open (1);
-	reverb.value = 2;
-	cls.state = ca_active;
-	dma.speed = 22050;
-	FakeCM_Reset ();
-	fake_wall_x = 64;
-	S_ReverbStop ();
-	S_ReverbListener (true, vec3_origin, false);
+	reverb_room ();
 	if (music)
 	{
 		s_rawsamples[0].left = s_rawsamples[0].right = 32767 * 256;
@@ -324,6 +371,7 @@ TEST_LIST = {
 	{ "echo_delay_held", test_echo_delay_held },
 	{ "echo_delay_max", test_echo_delay_max },
 	{ "volume_held", test_volume_held },
+	{ "sum_held", test_sum_held },
 	{ "scaletable_held", test_scaletable_held },
 	{ "reverb_music_dry", test_reverb_music_dry },
 	{ NULL, NULL }
