@@ -56,7 +56,7 @@ static struct
 // the sound table's entry of a layer (the pool loads it, and plays nothing of one with no samples); NULL: silent
 static sfx_t *S_VoiceSound (int index)
 {
-	if (index <= 0 || index >= MAX_SOUNDS)
+	if (index <= 0 || index >= CL_TableSize (RT_SOUNDS))
 		return NULL;
 	return cl.sound_precache[index];
 }
