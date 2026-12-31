@@ -31,9 +31,11 @@ def frame(letter: str) -> int:
 def world_monolightmap_case(s: Scene) -> None:
     """gen_rooms from room A with each gl_monolightmap letter in upper and lower case. The renderer restarts before
     each letter, because the lightmap pages take their format when the map loads. A lowercase letter must draw as its
-    uppercase one; L's grey pages and C's coloured ones must differ"""
+    uppercase one; L's grey pages and C's coloured ones must differ. Every frame is at the first one's time, so the
+    water seen through the doorway does not move between them"""
     for letter in LETTERS:
         s.cvar("gl_monolightmap", letter)
         s.restart()
         room(s)
-        s.frame(EYE, twod=caption(f"gl_monolightmap {letter}"), shot=True)
+        dt = 0.1 if letter == LETTERS[0] else 0.0
+        s.frame(EYE, dt=dt, twod=caption(f"gl_monolightmap {letter}"), shot=True)
