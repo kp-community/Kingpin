@@ -34,7 +34,7 @@ See the GNU General Public License for more details.
 //   P13 Netkpnp_Now        fixedtime, a frame         com_fixed_ms 10 on: 10 ms, two clocks same fixed_frame
 //   P14 Netkpnp_Now        fixedtime on, then off     no jump at either change; real steps full  fixed_switch
 //   P15 Netkpnp_Now        fixedtime, a long frame    com_fixed_ms 5000 on: a second             fixed_long
-//   P16 Netkpnp_Now        fixedtime, remote peer     curtime 250 ms on, a frame: 250 ms         fixed_remote
+//   P16 Netkpnp_Now        fixedtime, remote peer     curtime 250 ms, then 5 s on: in full       fixed_remote
 #include <limits.h>
 #include "acutest.h"
 #include "fakes.h"
@@ -205,7 +205,8 @@ static void test_fixed_long (void)
 	TEST_CHECK (step (0) == SECOND_US);
 }
 
-// a clock with a peer on another machine counts real time under fixedtime too: KPNP's time-outs and pacing need it
+// a clock with a peer on another machine counts real time in full, under fixedtime and past a second: KPNP's
+// time-outs, pacing and CLOSE repeats hold to real seconds
 static void test_fixed_remote (void)
 {
 	netkpnp_clock_t	remote;
@@ -217,6 +218,8 @@ static void test_fixed_remote (void)
 	com_fixed_ms += 10;
 	curtime = 250;
 	TEST_CHECK (Netkpnp_Now (&remote).v == 250000);
+	curtime = 5250;
+	TEST_CHECK (Netkpnp_Now (&remote).v == 5250000);
 }
 
 TEST_LIST = {

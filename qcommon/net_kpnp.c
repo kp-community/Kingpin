@@ -108,14 +108,16 @@ void Netkpnp_ClockStart (netkpnp_clock_t *clock, qboolean in_process)
 	clock->last = Netkpnp_ClockMs (clock);
 }
 
-// One step counts at most NETKPNP_STEP_MAX_MS. A longer step means the process was blocked (a long map load, a
-// debugger), which is not silence from the peer and must not time out a game whose peers are all in this process.
-// The frame loop reads the clock every frame, so a peer's real silence still counts in full.
+// For an in-process clock, one step counts at most NETKPNP_STEP_MAX_MS: a longer step means the process was blocked
+// (a long map load, a debugger), which is not silence from the peer and must not time out a local game. The frame
+// loop reads the clock every frame, so real silence still counts in full. A clock with a remote peer counts real time
+// whole, so KPNP's time-outs and CLOSE repeats hold to real seconds.
 kpnp_time_us Netkpnp_Now (netkpnp_clock_t *clock)
 {
 	const unsigned	ms = Netkpnp_ClockMs (clock), step = ms - clock->last;
+	const unsigned	capped = clock->in_process && step > NETKPNP_STEP_MAX_MS ? NETKPNP_STEP_MAX_MS : step;
 
-	clock->now += (uint64_t)(step < NETKPNP_STEP_MAX_MS ? step : NETKPNP_STEP_MAX_MS) * 1000u;
+	clock->now += (uint64_t)capped * 1000u;
 	clock->last = ms;
 	return kpnp_time_of (clock->now);
 }

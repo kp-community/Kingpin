@@ -70,6 +70,8 @@ reliable message or datagram, or its KPNP connection
 */
 void SV_ClientUnit (client_t *cl, const sizebuf_t *unit, qboolean reliable, const msgk_sound_t *sound)
 {
+	if (cl->awaiting_reconnect)
+		return;
 	if (cl->kpnp.id)
 		SV_KpnpUnit (cl, unit, reliable, sound);
 	else if (reliable)

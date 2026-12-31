@@ -147,10 +147,11 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // What clients see of them. Slot N's values and record go to the client in slot N and to no other, with its player
 // state in each snapshot: over KPNP (KP-RFC 0003) as the player class's fields pm.values.0 and pm.state.0 onwards, as
 // many as the module declares. The server's own player gets them that way like any client; a local protocol 32 client
-// (cl_kpnp 0, or a build without KPNP) gets them within the process. A snapshot carries the record as its movement
-// type finds it (zeros when it is another type's); StateGet answers what the last step or StateSet left, whatever a
-// snapshot carried. The client's prediction runs the commands it sent since the snapshot from those values and that
-// record, as the server ran them. A KPNP demo carries both as it carries the player state.
+// (cl_kpnp 0, a build without KPNP, or after a level KPNP could not declare) gets them within the process. A snapshot
+// carries the record as its movement type finds it (zeros when it is another type's); StateGet answers what the last
+// step or StateSet left, whatever a snapshot carried. The client's prediction runs the commands it sent since the
+// snapshot from those values and that record, as the server ran them. A KPNP demo carries both as it carries the player
+// state.
 //
 // Trust. On a client the values and the record come from the server and are given only to the module, which runs in
 // the engine's sandbox; a word that breaks the module's rules only makes the step fail. On the server, StateSet refuses
