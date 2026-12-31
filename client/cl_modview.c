@@ -24,6 +24,33 @@ See the GNU General Public License for more details.
 static camstate_t	modview_cam;			// the chase camera's state
 static int			modview_frame = -1;		// the cls.framecount the camera last moved in; -1: never
 
+// each effect's fraction of an emission carried to the next frame, for the entry the block was sized for
+static struct
+{
+	const kpm_effect_t	*effects;	// the entry's effects table (NULL: none)
+	int					count;
+	double				*due;		// count fractions
+	unsigned			next;		// the next entry of modview_puffs
+} modview_carry;
+
+// a puff's place from the effect's point and its velocity, units and units a second: the effects' fixed sequence
+typedef struct
+{
+	vec3_t	offset, vel;
+} modview_puff_t;
+
+static const modview_puff_t	modview_puffs[] =
+{
+	{ { 2, -3, 1 }, { 6, -9, 12 } },
+	{ { -3, 2, 2 }, { -10, 5, 8 } },
+	{ { 1, 4, 0 }, { 3, 11, 15 } },
+	{ { -2, -1, 3 }, { -7, -4, 10 } },
+	{ { 4, 1, 1 }, { 12, 2, 6 } },
+	{ { -1, -4, 2 }, { -2, -12, 14 } },
+	{ { 3, 3, 0 }, { 8, 8, 9 } },
+	{ { -4, 0, 1 }, { -12, -1, 11 } },
+};
+
 // the camera's numbers at this frame's signals into r: false when one it needs (the distance, height or a rate) cannot
 // be read. The course, look-ahead and shake are each left out for the frame when their signal cannot be read
 static qboolean CL_ModuleCamRules (const clpresent_t *p, camrules_t *r)
@@ -123,4 +150,88 @@ float CL_ModuleFov (const clpresent_t *p, float fov)
 	if (sum < MODVIEW_FOV_MIN)
 		return fov < MODVIEW_FOV_MIN ? fov : MODVIEW_FOV_MIN;
 	return sum;
+}
+
+/*
+===============
+CL_ModuleViewClear
+===============
+*/
+void CL_ModuleViewClear (void)
+{
+	if (modview_carry.due)
+		Z_Free (modview_carry.due);
+	memset (&modview_carry, 0, sizeof(modview_carry));
+	memset (&modview_cam, 0, sizeof(modview_cam));
+	modview_frame = 0;
+}
+
+// the carried fractions of the count effects of a table, all 0 when the block was sized for another (none: NULL)
+static double *CL_ModuleCarry (const kpm_effect_t *effects, int count)
+{
+	if (effects == modview_carry.effects && count == modview_carry.count)
+		return modview_carry.due;
+	if (modview_carry.due)
+		Z_Free (modview_carry.due);
+	modview_carry.effects = effects;
+	modview_carry.count = count;
+	modview_carry.due = count ? Z_Malloc (count * (int)sizeof(double)) : NULL;
+	modview_carry.next = 0;
+	return modview_carry.due;
+}
+
+// effect e this frame at the point axis turns it to: rate times the frame's time added to its carried fraction, held
+// to the particles the client has, and one emission from the next entry of the fixed sequence for each whole one. The
+// fraction left is carried; a pool that runs out drops it
+static void CL_ModuleEmit (const cleffect_t *e, vec3_t axis[3], double *due)
+{
+	const modview_puff_t	*puff;
+	vec3_t					org, pos;
+	int						j, n;
+
+	*due += e->rate * (double)cls.frametime;
+	if (*due > MAX_PARTICLES)
+		*due = MAX_PARTICLES;
+	for (j = 0; j < 3; j++)
+		org[j] = cl.pred.origin[j] + axis[0][j] * e->point[0] - axis[1][j] * e->point[1] + axis[2][j] * e->point[2];
+	for (n = (int)*due; n > 0; n--)
+	{
+		puff = &modview_puffs[modview_carry.next++ % (sizeof(modview_puffs) / sizeof(modview_puffs[0]))];
+		VectorAdd (org, puff->offset, pos);
+		if (!(e->effect == KPM_EFFECT_DUST ? CL_DustPuff (pos, puff->vel) : CL_SmokePuff (pos, puff->vel)))
+		{
+			*due = 0;
+			return;
+		}
+		*due -= 1;
+	}
+}
+
+/*
+===============
+CL_ModuleEffects
+===============
+*/
+void CL_ModuleEffects (const clpresent_t *p)
+{
+	cleffect_t	e;
+	vec3_t		angles, axis[3];
+	double		*due;
+	int			i;
+
+	due = p ? CL_ModuleCarry (p->effects, p->num_effects) : CL_ModuleCarry (NULL, 0);
+	if (!due)
+		return;
+
+	// the points turn with the player's model: the heading, and the predicted pitch and roll by the view flags
+	VectorSet (angles, (p->view & KPM_VIEW_PITCH) ? cl.pred.step_vehicle_vec[0] : 0, p->heading,
+		(p->view & KPM_VIEW_ROLL) ? cl.pred.step_vehicle_vec[2] : 0);
+	AngleVectors (angles, axis[0], axis[1], axis[2]);
+	for (i = 0; i < p->num_effects; i++)
+	{
+		if (CL_PresentEffect (p, i, &e) && e.rate > 0)
+			CL_ModuleEmit (&e, axis, &due[i]);
+		else
+			due[i] = 0;
+	}
 }

@@ -30,6 +30,8 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "cl_xdl.h"
 #include "cl_master.h"
 #include "../qcommon/movelevel.h"
+#include "cl_present.h"
+#include "cl_modview.h"
 #include <errno.h>
 
 char	parental_buf[32];
@@ -870,6 +872,7 @@ void CL_ClearState (void)
 	CL_FlamesClear ();
 	CL_ViewEaseClear ();
 	CL_CasingsClear ();
+	CL_ModuleViewClear ();
 
 	SZ_Clear (&cls.netchan.message);
 
