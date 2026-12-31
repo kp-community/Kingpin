@@ -13,18 +13,21 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 See the GNU General Public License for more details.
 */
 // unit tests of the mixer's paints (client/snd_mix.c) at s_volume above 1: one channel painted by S_PaintChannels into
-// the paint buffer, which the test reads afterwards
+// the paint buffer, which the test reads afterwards; and the room reverb (client/snd_reverb.c) on the music and on a
+// game sound
 #include <math.h>
 #include "acutest.h"
 #include "../../client/client.h"
 #include "../../client/snd_loc.h"
 #include "fakes.h"
+#include "fakes_cm.h"
 
 #define PLAYER		1			// cl.playernum + 1: the listener's own entity
 #define OTHER		2
 
 // what snd_mix.c takes from the client and the other sound files, as the test sets it
 client_state_t	cl;
+client_static_t	cls;
 dma_t			dma;
 channel_t		channels[MAX_CHANNELS];
 int				paintedtime;
@@ -33,7 +36,7 @@ portable_samplepair_t	s_rawsamples[MAX_RAW_SAMPLES];
 playsound_t		s_pendingplays;
 qboolean		s_capturing;
 
-static cvar_t	volume, testsound, reverb_test, khz, reverb_delay, reverb_count, reverb_volscale;
+static cvar_t	volume, testsound, reverb_test, khz, reverb_delay, reverb_count, reverb_volscale, reverb;
 cvar_t	*s_volume = &volume;
 cvar_t	*s_testsound = &testsound;
 cvar_t	*s_reverb_test = &reverb_test;
@@ -41,6 +44,7 @@ cvar_t	*s_khz = &khz;
 cvar_t	*s_reverb_delay = &reverb_delay;
 cvar_t	*s_reverb_count = &reverb_count;
 cvar_t	*s_reverb_volscale = &reverb_volscale;
+cvar_t	*s_reverb = &reverb;
 
 qboolean CL_DemoStopped (void) { return false; }
 float CL_DemoSpeed (void) { return 1; }
@@ -48,7 +52,6 @@ void S_IssuePlaysound (playsound_t *ps) { }
 int S_SetBlockStart (int end) { return end; }
 void S_SetPaint (int end) { }
 void S_CaptureWrite (portable_samplepair_t *pb, int count) { }
-void S_ReverbProcess (portable_samplepair_t *pb, int count) { }
 void Z_Free (void *ptr) { }
 
 sfxcache_t *S_LoadSound (sfx_t *s)
@@ -80,6 +83,7 @@ static void mix_open (float vol)
 	reverb_count.value = 0;
 	reverb_delay.value = 0;
 	reverb_volscale.value = 0;
+	reverb.value = 0;
 }
 
 // one channel at volume 255 on both sides playing count frames of a 16-bit sound (stereo: count pairs)
@@ -267,6 +271,49 @@ static void test_classic (void)
 	}
 }
 
+#define TAIL		2000		// samples painted after the one sample played: longer than the reverb's first echo
+
+// plays one sample of the music or of a game sound with the room reverb on (s_reverb 2) and a wall 64 units in front of
+// the listener; returns the loudest left value of the TAIL samples after it, and sets *first to that sample's own value
+static int reverb_tail (qboolean music, int *first)
+{
+	int		i, peak;
+
+	mix_open (1);
+	reverb.value = 2;
+	cls.state = ca_active;
+	dma.speed = 22050;
+	FakeCM_Reset ();
+	fake_wall_x = 64;
+	S_ReverbStop ();
+	S_ReverbListener (true, vec3_origin, false);
+	if (music)
+	{
+		s_rawsamples[0].left = s_rawsamples[0].right = 32767 * 256;
+		s_rawend = 1;
+		S_PaintChannels (1);
+	}
+	else
+		mix_play (OTHER, 0, &full[1], 1);
+	*first = paintbuffer[0].left;
+	S_PaintChannels (1 + TAIL);
+	peak = 0;
+	for (i = 0 ; i < TAIL ; i++)
+		if (abs (paintbuffer[i].left) > peak)
+			peak = abs (paintbuffer[i].left);
+	return peak;
+}
+
+// with the room reverb on, the music plays at its level with no echo and a game sound echoes
+static void test_reverb_music_dry (void)
+{
+	int		first;
+
+	TEST_CHECK (reverb_tail (true, &first) == 0);
+	TEST_CHECK (first == 32767 * 256);
+	TEST_CHECK (reverb_tail (false, &first) > 0);
+}
+
 TEST_LIST = {
 	{ "classic", test_classic },
 	{ "from16_largest", test_from16_largest },
@@ -278,5 +325,6 @@ TEST_LIST = {
 	{ "echo_delay_max", test_echo_delay_max },
 	{ "volume_held", test_volume_held },
 	{ "scaletable_held", test_scaletable_held },
+	{ "reverb_music_dry", test_reverb_music_dry },
 	{ NULL, NULL }
 };

@@ -283,11 +283,12 @@ static float S_ReverbAllpass (rv_line_t *a, float in)
 ==================
 S_ReverbProcess
 
-The mixed sound (count sample pairs, the full 24-bit scale of the mixer) with the reverb added. Under water the
-result is also smoothed, one value for the left and the right sample in turn, so it is dull.
+Adds the reverb to the mixed sound pb (count sample pairs at the mixer's full 24-bit scale). dry is the part of pb
+the reverb leaves out (NULL: none): it plays at its level with no echo. Under water the result is also smoothed, one
+value for the left and the right sample in turn, so it is dull.
 ==================
 */
-void S_ReverbProcess (portable_samplepair_t *pb, int count)
+void S_ReverbProcess (portable_samplepair_t *pb, const portable_samplepair_t *dry, int count)
 {
 	const float	scale = 1.0f / 8388608.0f;
 	const float	smooth = rv_underwater ? RV_UNDERWATER : 1.0f;
@@ -302,7 +303,7 @@ void S_ReverbProcess (portable_samplepair_t *pb, int count)
 
 	for (i = 0 ; i < count ; i++)
 	{
-		in = (pb[i].left + pb[i].right) * (0.5f * scale);
+		in = (pb[i].left + pb[i].right - (dry ? dry[i].left + dry[i].right : 0)) * (0.5f * scale);
 
 		rv_wet += (rv_wet_target - rv_wet) * 0.002f;	// the level moves to a new measurement over some milliseconds
 		for (e = 0 ; e < 2 ; e++)
