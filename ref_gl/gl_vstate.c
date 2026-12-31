@@ -208,7 +208,9 @@ static vertexarray_t *Draw_VertexArray (void)
 	return &layer_va;
 }
 
-void GLV_Draw (GLenum mode, int count, GLenum index_type, const glbuf_t *ibo, int index_offset)
+// sets up a draw: the vertex array with the recorded streams, the frame block and kp_Model for a GLSL 3.30 program, and
+// ibo (NULL: none) as the element buffer; outside a bracket it then audits GL's state
+static void Draw_Prepare (const glbuf_t *ibo)
 {
 	vertexarray_t *va = Draw_VertexArray ();
 
@@ -222,10 +224,23 @@ void GLV_Draw (GLenum mode, int count, GLenum index_type, const glbuf_t *ibo, in
 		GLV_BindBuffer (GLC_ELEMENT_ARRAY_BUFFER, ibo->id);
 	if (!legacy_depth)
 		GLV_Audit (GLP_CurrentName ());
+}
+
+void GLV_Draw (GLenum mode, int count, GLenum index_type, const glbuf_t *ibo, int index_offset)
+{
+	Draw_Prepare (ibo);
 	if (ibo)
 		qglDrawElements (mode, count, index_type, (const void *) (size_t) index_offset);
 	else
 		qglDrawArrays (mode, index_offset, count);
+}
+
+void GLV_MultiDraw (GLenum mode, GLenum index_type, const glbuf_t *ibo, const glvruns_t *runs)
+{
+	if (runs->num_runs <= 0)
+		return;
+	Draw_Prepare (ibo);
+	qglMultiDrawElements (mode, runs->counts, index_type, runs->offsets, runs->num_runs);
 }
 
 // Unbinds the program and drops the streams recorded for the next draw. In a compatibility context it also binds

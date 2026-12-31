@@ -214,6 +214,12 @@ void GL_TexEnv( GLenum mode )
 	}
 }
 
+// sets the bound texture's GL_TEXTURE_SWIZZLE_RGBA
+void GL_TexSwizzle (const GLint rgba[4])
+{
+	qglTexParameteriv (GL_TEXTURE_2D, GLC_TEXTURE_SWIZZLE_RGBA, rgba);
+}
+
 // Makes texture unit 0 active, in GL and in GL_SelectTexture's cache, whatever the cache believed.
 void GL_SelectUnit0 (void)
 {
