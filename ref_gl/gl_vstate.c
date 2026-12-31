@@ -14,8 +14,8 @@ See the GNU General Public License for more details.
 */
 
 /*
- * gl_vstate.c: vertex set-up, the bound-object cache, the legacy brackets and the state audit of the shared GL layer
- * (gl_core.h).
+ * gl_vstate.c: vertex set-up, the bound-object cache, the draw target, the legacy brackets and the state audit of the
+ * shared GL layer (gl_core.h).
  *
  * Cached: the bound vertex array, the bound array buffer, and for each vertex array its element buffer and its enabled
  * generic attribute arrays with their pointers; the current program is gl_program.c's. Textures stay GL_Bind's.
@@ -262,14 +262,8 @@ void GLV_Reset (void)
 	GLP_Use (NULL);
 }
 
-// the target in force: the one GLV_SetTarget was given, else the frame's own
-static void Current_Target (glvtarget_t *t)
+void GLV_FrameTarget (glvtarget_t *t)
 {
-	if (target_set)
-	{
-		*t = target_gl;
-		return;
-	}
 	t->depth_near = gldepthmin;
 	t->depth_far = gldepthmax;
 	if (gldepthmin == gldepthmax)		// both 0 until the first 3D frame sets them: GL's default range
@@ -281,20 +275,27 @@ static void Current_Target (glvtarget_t *t)
 	t->stencil_once = false;
 }
 
+// the target in force: the one GLV_SetTarget was given, else the frame's own
+static void Current_Target (glvtarget_t *t)
+{
+	if (target_set)
+		*t = target_gl;
+	else
+		GLV_FrameTarget (t);
+}
+
 // Flushes the queue, then sets the depth range, colour mask and stencil test where they differ from what was last set.
 void GLV_SetTarget (const glvtarget_t *t)
 {
 	glvtarget_t frame;
 
 	GLQ_Flush ();
-	target_set = false;
+	target_set = t != NULL;
 	if (!t)
 	{
-		Current_Target (&frame);
+		GLV_FrameTarget (&frame);
 		t = &frame;
 	}
-	else
-		target_set = true;
 	if (t->depth_near != target_gl.depth_near || t->depth_far != target_gl.depth_far)
 		qglDepthRange (t->depth_near, t->depth_far);
 	if (t->color_write != target_gl.color_write)

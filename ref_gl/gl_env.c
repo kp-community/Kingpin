@@ -15,7 +15,7 @@ See the GNU General Public License for more details.
 
 /*
  * gl_env.c: the base programs of the shared GL layer (gl_core.h), which stand in for the fixed-function texture
- * environments and the alpha test: one source, a variant per texture environment, all built at start.
+ * environments, fog and alpha test: one source, a variant per combination of the GLE_ flags, all built at start.
  */
 #include "gl_local.h"
 #include "gl_core.h"

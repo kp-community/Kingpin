@@ -796,6 +796,8 @@ static void RMG_ApplyAlphaMask (void)
 
 void RMG_SetAlphaMask (float cutoff)
 {
+	if (cutoff == rmg_alpha_cutoff)
+		return;
 	rmg_alpha_cutoff = cutoff;
 	if (rmg_cur.g)
 		RMG_ApplyAlphaMask ();

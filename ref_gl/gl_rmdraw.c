@@ -897,7 +897,7 @@ typedef struct
 	int				first, n, mat, pal, pal_set;
 	image_t			*skin;
 	int				rebind;					// a run bound another image than the entity's skin: a later run without one binds rm_base_skin again
-	float			am, am_set;				// alpha = mask: the run's cutoff and the alpha test state set (-1: off, the default state)
+	float			am;						// alpha = mask: the run's cutoff (-1: no alpha test)
 	int				gx, begun_gx;			// the glTF material whose extras (MATX) the run draws with: 1 + index, 0 none
 	int				own;					// the run shows the material's own base colour image (its texture transform applies)
 	int				ds, ds_set;				// the run is double-sided (no culling) / the culling state set for it
@@ -923,7 +923,7 @@ static void RM_SetMatx (const rmodel_t *rm, rmg_draw_t *g, int gx, int own, int 
 	memcpy (g->xf[0], own ? gm->xf[RM_TEX_BASE] : ident, sizeof(ident));
 	memcpy (g->xf[1], gm->xf[RM_TEX_MR], sizeof(ident));
 	memcpy (g->xf[2], gm->xf[RM_TEX_EMIS], sizeof(ident));
-	// emission: the image holds texture x factor x strength (Mod_PropsImages); without multitexture there is no emission
+	// emission: the image holds texture x factor x strength (Mod_PropsImages)
 	g->emis_tex = (gm->emis_image && !rm_test_hook) ? gm->emis_image : NULL;
 	for (k = 0; k < 3; k++)
 		g->emis[k] = g->emis_tex ? 1.0f : 0.0f;
@@ -976,11 +976,8 @@ static void RM_FlushRun (rm_runs_t *r)
 		r->begun_mat = r->mat;
 		r->pal_set = -1;
 	}
-	if (r->am != r->am_set && !r->g->shadow)
-	{
+	if (!r->g->shadow)
 		RMG_SetAlphaMask (r->am);
-		r->am_set = r->am;
-	}
 	if (r->ok && r->g->skin && !rm_test_hook && r->pal_set != r->pal)
 	{
 		RMG_SetPalette (r->g, r->pal);
@@ -1003,7 +1000,7 @@ static void RM_SubmitRuns (const rmodel_t *rm, entity_t *e, rmg_draw_t *g, int h
 	r.ok = 1;
 	r.begun_mat = -2;
 	r.pal_set = -1;
-	r.am = r.am_set = -1;
+	r.am = -1;
 	r.ds_set = 0;				// 0: culling as the draw found it
 	r.begun_ds = -1;
 	r.cull_mode = GL_FRONT;
@@ -1098,8 +1095,7 @@ static void RM_SubmitRuns (const rmodel_t *rm, entity_t *e, rmg_draw_t *g, int h
 	RM_FlushRun (&r);
 	if (r.ds_set > 0 && r.cull_was)
 		qglEnable (GL_CULL_FACE);			// (a later single-sided run already put it back otherwise)
-	if (r.am_set >= 0)
-		RMG_SetAlphaMask (-1);
+	RMG_SetAlphaMask (-1);
 	if (r.begun)
 	{
 		if (rm_test_hook)
@@ -1160,7 +1156,8 @@ static void RM_Blend3Check (const rmodel_t *rm, const entity_t *ent, const int *
 		ent->anim, frames[0], frames[1], frames[2], weights[0], weights[1], weights[2], count, max_diff);
 }
 
-// Draws gl's queue, then puts back the depth test and the depth mask that the queue leaves as 2D wants them.
+// Draws the quad queue, then turns the depth test on and sets the depth mask to depth_write: the queue leaves both as
+// 2D drawing wants them.
 void RM_QueueEnd (qboolean depth_write)
 {
 	GLQ_Flush ();
@@ -1313,21 +1310,13 @@ static int RM_DrawsDepthFirst (const entity_t *ent, int pass)
 	return pass == 0 && (ent->renderfx2 & RF2_SURF_ALPHA) && (ent->flags & RF_REFL_MAP) && !(ent->flags & RF_TRANSLUCENT);
 }
 
-// the frame's own target: its depth range, colour written, no stencil test
-static void RM_FrameTarget (glvtarget_t *target)
-{
-	target->depth_near = gldepthmin;
-	target->depth_far = gldepthmax;
-	target->color_write = true;
-	target->stencil_once = false;
-}
-
-// the target the entity's model is drawn to: a depth-hack entity's range is the frame's nearest 30 percent
+// the target an entity's model is drawn to: the frame's, with the nearest 30 percent of its depth range for a
+// depth-hack entity
 static void RM_EntityTarget (const entity_t *ent, glvtarget_t *target)
 {
-	RM_FrameTarget (target);
+	GLV_FrameTarget (target);
 	if (ent->flags & RF_DEPTHHACK)
-		target->depth_far = gldepthmin + 0.3 * (gldepthmax - gldepthmin);
+		target->depth_far = target->depth_near + 0.3 * (target->depth_far - target->depth_near);
 }
 
 // draws only the model's depth, where its skin is at least as opaque as alpha = mask's default cutoff
@@ -1946,15 +1935,18 @@ static void RM_ModelLights (const rmodel_t *rm, entity_t *ent, int pass, const f
 	EnvMap_EntityTransform (ent->origin, ent->angles);
 }
 
-// Whether the entity casts a planar shadow: the model has one, a light spot lies under the entity (a shell entity has none, as in
-// Kingpin 1.21) and the style allows it. The blended style's darkness comes back in *alpha.
+// Whether the entity casts a planar shadow. A shell entity casts none, as in Kingpin 1.21: it takes no light from the
+// map, so no light spot lies under it. Under the blended style *alpha takes the shadow's darkness.
 static qboolean RM_CastsShadow (const rmodel_t *rm, const entity_t *ent, qboolean blend, const float *light_point, float *alpha)
 {
 	if (rm->props.shadow == RMP_SHADOW_NONE)
 		return false;
 	if (rm_warm)
 		return true;
-	if ((ent->renderfx2 & RF2_NOSHADOW) || !(lightspot[0] || lightspot[1] || lightspot[2]) || gl_shadows->value < 1)
+	if ((ent->renderfx2 & RF2_NOSHADOW) || gl_shadows->value < 1)
+		return false;
+	// a shell entity casts no shadow, as in Kingpin 1.21; the shadow is the model entity's, drawn with it
+	if (!(lightspot[0] || lightspot[1] || lightspot[2]))
 		return false;
 	if (ent->flags & (RF_WEAPONMODEL | (blend ? 0 : RF_TRANSLUCENT)))
 		return false;
@@ -1964,7 +1956,7 @@ static qboolean RM_CastsShadow (const rmodel_t *rm, const entity_t *ent, qboolea
 	return *alpha > 0;
 }
 
-// quality 2 draws shadows only while the frame rate allows
+// gl_shadows 2 draws shadows only while the frame rate allows: from above 40 frames a second until it falls to 20
 static qboolean RM_ShadowQualityAllows (void)
 {
 	if (gl_shadows->value == 1 || rm_warm)
@@ -1979,8 +1971,8 @@ static qboolean RM_ShadowQualityAllows (void)
 	return ml_shadows_ok != 0;
 }
 
-// Draws the entity's planar shadow, after its model: the community patch's blended one (gl_shadowstyle), else the opaque one of
-// Kingpin 1.21.
+// Draws the entity's planar shadow, after its model: the community patch's blended one (gl_shadowstyle), else the
+// opaque one of Kingpin 1.21.
 static void RM_DrawShadow (rmodel_t *rm, entity_t *ent, const float *light_point)
 {
 	const qboolean	blend = gl_shadowstyle->value != 0;
@@ -2002,7 +1994,7 @@ static void RM_DrawShadow (rmodel_t *rm, entity_t *ent, const float *light_point
 		qglEnable (GL_BLEND);
 		qglGetBooleanv (GL_DEPTH_WRITEMASK, &depth_write);
 		qglDepthMask (GL_FALSE);
-		RM_FrameTarget (&target);
+		GLV_FrameTarget (&target);
 		target.stencil_once = true;
 		GLV_SetTarget (&target);
 	}
@@ -2050,8 +2042,8 @@ static void RM_WeaponProjectionEnd (qboolean left_handed)
 		qglCullFace (GL_FRONT);
 }
 
-// Sets an entity's frame for its model draw: its draw target, the view weapon's projection, and its placement and rigid
-// offset on a pushed model matrix.
+// Begins an entity's model draw: its draw target, the view weapon's projection, and a pushed model matrix holding its
+// placement and rigid offset.
 static void RM_EntityFrameBegin (entity_t *ent, qboolean posed)
 {
 	glvtarget_t	target;
@@ -2083,7 +2075,6 @@ static void RM_DrawEntity_ (entity_t *ent, int pass)
 	const rm_props_t	*props = &rm->props;
 	const rm_matprops_t	*first_mat = RM_FirstMat (rm);
 	const int			is_weapon = (ent->flags & RF_WEAPONMODEL) != 0;
-	const int			left_handed = is_weapon && r_lefthand->value == 1;
 	image_t				*skin;
 	GLenum				saved_src, saved_dst;
 	float				yaw_rad;

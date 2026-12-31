@@ -123,8 +123,8 @@ void	RMG_Shutdown (void);			// before the GL layer goes: programs and the shell-
 int		RMG_Begin (const rmg_draw_t *d);
 void	RMG_DrawRun (const rmodel_t *rm, int first_index, int num_indexes);
 void	RMG_End (void);
-// A glTF run's alpha mask: fragments below cutoff are not drawn; a negative cutoff turns it off. It applies to the
-// bound model program and to each one RMG_Begin or RMG_BeginPbr binds until it is turned off.
+// A run's alpha mask: fragments with alpha below cutoff are not drawn; a negative cutoff turns it off. It applies to
+// the model program now bound and to each one RMG_Begin binds, until it is turned off.
 void	RMG_SetAlphaMask (float cutoff);
 void	RMG_SetPalette (const rmg_draw_t *d, int palette);		// skin: uploads the joint matrices of palette `palette` (after RMG_Begin, before the runs that index it)
 // the stream the draws of posed entities read their points from, made at the first posed entity (once: a failure is not

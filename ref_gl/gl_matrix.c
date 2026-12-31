@@ -21,8 +21,8 @@ See the GNU General Public License for more details.
  * model. The arithmetic and the stacks are gl_matcore.c's.
  *
  * A GLM_ call that changes a matrix updates the stacks, then loads GL's matrix from them through the driver's entry
- * point, so both hold the same floats; GLM_Ortho, pushes and pops make the matching GL call instead. A core context has
- * no GL matrices: there only the stacks change.
+ * point, so both hold the same floats. GLM_Ortho, the GLM_Fixed calls, pushes and pops make the matching GL call
+ * instead, so GL holds the driver's own product. A core context has no GL matrices: there only the stacks change.
  *
  * The qgl matrix entry points are wrapped once after QGL_Init, so fixed-function code's calls update the stacks too and
  * still go to GL. Those calls belong inside a legacy bracket; KP_GL_CHECKS builds report one that is not

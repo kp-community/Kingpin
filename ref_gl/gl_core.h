@@ -20,8 +20,8 @@ See the GNU General Public License for more details.
  *   gl_matrix.c   projection, view and model matrices (their arithmetic: gl_matcore.c)
  *   gl_ublock.c   the frame uniform block KpFrame
  *   gl_program.c  program builds (GLSL 3.30 with the prelude, and the GLSL 1.20 ones not yet converted), cached uniforms
- *   gl_env.c      base programs standing in for the texture environments and the alpha test
- *   gl_vstate.c   vertex set-up, the bound-object cache, the legacy brackets and the state audit
+ *   gl_env.c      base programs standing in for the texture environments, the fog and the alpha test
+ *   gl_vstate.c   vertex set-up, the bound-object cache, the draw target, the legacy brackets and the state audit
  *   gl_buffer.c   static buffers and streamed rings
  *   gl_quad.c     the quad and triangle queue
  *   gl_selftest.c development console command gl_selftest
@@ -255,8 +255,9 @@ void         GLM_Translate (glmstack_t s, float x, float y, float z);
 void         GLM_Rotate (glmstack_t s, float degrees, float x, float y, float z);
 void         GLM_Scale (glmstack_t s, float x, float y, float z);
 /*
- * GLM_Translate, GLM_Rotate and GLM_Scale for the models until the core switch: the stacks change as with those, and in
- * a compatibility context the driver multiplies GL's matrix itself, as for fixed-function code, so models keep its pixels.
+ * GLM_Translate, GLM_Rotate and GLM_Scale as the models use them until the core switch. The stacks change the same
+ * way, but a compatibility context has the driver do the multiply, as a fixed-function call would, so a model lands on
+ * the pixels it has today. Not for GLM_VIEW. Between a model's push and pop, change its stack with these alone.
  */
 void         GLM_FixedTranslate (glmstack_t s, float x, float y, float z);
 void         GLM_FixedRotate (glmstack_t s, float degrees, float x, float y, float z);
@@ -437,7 +438,7 @@ void  GLP_InvalidateCache (void);						// after state was changed behind the lay
 
 extern int glp_stats_uniform_sets, glp_stats_uniform_skipped;	// uniform calls issued / skipped by the cache
 
-/* ---- base programs (gl_env.c): one source, a variant per texture environment ----------------------------- */
+/* ---- base programs (gl_env.c): one source, a variant per combination of the flags below ------------------- */
 
 #define GLE_TEXTURE		1	// unit 0's texture; without it the vertex colour alone
 #define GLE_REPLACE		2	// the texture alone (GL_REPLACE); without it texture * vertex colour (GL_MODULATE)
@@ -457,7 +458,7 @@ void GLE_Use (int flags, float alpha_ref);	// binds the variant and sets its alp
 void GLE_AlphaTest (glprog_t *p, GLenum func, float ref);
 enum { GLE_ALPHA_NONE, GLE_ALPHA_GREATER, GLE_ALPHA_GEQUAL };	// a core program's kp_AlphaFunc.x: the test's function
 
-/* ---- vertex set-up, state cache and the legacy brackets (gl_vstate.c) --------------------------------------- */
+/* ---- vertex set-up, state cache, the draw target and the legacy brackets (gl_vstate.c) ---------------------- */
 
 typedef struct { byte attrib; byte size; GLenum type; byte normalized; unsigned short offset; } glvattr_t;
 typedef struct { const glvattr_t *attrs; int num_attrs; int stride; } glvformat_t;
@@ -485,15 +486,17 @@ void GLV_Invalidate (void);													// forget what is bound (after code chan
 unsigned GLV_BoundBuffer (GLenum target);									// cached id, (unsigned)-1 if unknown
 
 /*
- * What a converted draw writes beyond the blend: the depth range, whether colour is written, and the planar shadows'
- * test that lets each pixel be drawn once (stencil equal to 0, then incremented). The audit compares GL with it.
+ * Where a converted draw writes, apart from its blend: the depth range, whether colour is written, and the planar
+ * shadows' stencil test, which lets each pixel be drawn once (equal to 0, then incremented). The audit compares GL
+ * with it.
  */
 typedef struct {
 	float		depth_near, depth_far;
 	qboolean	color_write;
 	qboolean	stencil_once;
 } glvtarget_t;
-void GLV_SetTarget (const glvtarget_t *t);		// NULL: the frame's own (gldepthmin to gldepthmax, colour, no stencil test)
+void GLV_SetTarget (const glvtarget_t *t);		// NULL: no target of the caller's; the frame's own is in force
+void GLV_FrameTarget (glvtarget_t *t);			// the frame's own target: its depth range, colour written, no stencil test
 
 /*
  * Fixed-function code (immediate mode, GL's matrix stack, texture environments, fixed fog and alpha test, client arrays,

@@ -92,15 +92,15 @@ static unsigned Prog_CompileParts (const char *name, GLenum type, const char **p
 {
 	GLint ok = 0;
 	unsigned sh = qglCreateShader (type);
+	const char *stage = type == GLC_VERTEX_SHADER ? "vertex shader" : "fragment shader";
 
 	qglShaderSource (sh, count, parts, NULL);
 	qglCompileShader (sh);
 	qglGetShaderiv (sh, GLC_COMPILE_STATUS, &ok);
-	Prog_PrintLog (name, type == GLC_VERTEX_SHADER ? "vertex shader" : "fragment shader", sh, 1);
+	Prog_PrintLog (name, stage, sh, 1);
 	if (!ok)
 	{
-		ri.Con_Printf (PRINT_ALL, "GLP %s: %s did not compile (%d source strings)\n", name,
-			type == GLC_VERTEX_SHADER ? "vertex shader" : "fragment shader", count);
+		ri.Con_Printf (PRINT_ALL, "GLP %s: %s did not compile (%d source strings)\n", name, stage, count);
 		qglDeleteShader (sh);
 		return 0;
 	}
@@ -361,7 +361,8 @@ const char *GLP_FmaDefines (void)
 // prelude and the defines. A list of more than GLP_MAX_PARTS parts is refused.
 static unsigned Prog_Compile330 (const char *name, GLenum type, const char *defines, const char *const *src)
 {
-	const char *parts[7 + GLP_MAX_PARTS];
+	enum { HEAD_PARTS = 7 };	// the version line, the fma line, the stage's define, the preludes and the defines
+	const char *parts[HEAD_PARTS + GLP_MAX_PARTS];
 	qboolean core = GLC_IsCoreProfile ();
 	int num_src;
 
@@ -379,9 +380,9 @@ static unsigned Prog_Compile330 (const char *name, GLenum type, const char *defi
 			ri.Con_Printf (PRINT_ALL, "GLP %s: more than %d source parts in one stage\n", name, GLP_MAX_PARTS);
 			return 0;
 		}
-		parts[7 + num_src] = src[num_src];
+		parts[HEAD_PARTS + num_src] = src[num_src];
 	}
-	return Prog_CompileParts (name, type, parts, 7 + num_src);
+	return Prog_CompileParts (name, type, parts, HEAD_PARTS + num_src);
 }
 
 // binds the frame block and sets the samplers s_tex0 .. s_tex7 to units 0 .. 7, leaving the bound program as it was

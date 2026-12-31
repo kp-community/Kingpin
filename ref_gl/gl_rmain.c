@@ -374,7 +374,7 @@ static void R_DrawSpriteModel_ (entity_t *ent)
 }
 
 
-// one triangle of the null model: the point on the axis at centre_z, then two points of the ring round the origin
+// one triangle of the null model: the point on the axis at centre_z, then the ring's points at quarter turns from and to
 static void R_NullTriangle (glqvert_t *v, float centre_z, int from, int to, const vec3_t color)
 {
 	const int	quarters[3] = { -1, from, to };
@@ -685,12 +685,12 @@ static void R_DrawBeams (void)
 // list (ent NULL); *open says whether it is open
 static void R_EntityBracket (qboolean *open, const entity_t *ent)
 {
-	qboolean	fixed = ent && (ent->flags & RF_BEAM);
+	qboolean	beam = ent && (ent->flags & RF_BEAM);
 
-	if (*open == fixed)
+	if (*open == beam)
 		return;
-	*open = fixed;
-	if (fixed)
+	*open = beam;
+	if (beam)
 		GLV_LegacyBegin ("R_DrawEntitiesOnList");
 	else
 		GLV_LegacyEnd ();
@@ -2034,6 +2034,7 @@ R_BeginFrame
 void R_BeginFrame (float camera_separation)
 {
 	GLV_LegacyReset ();
+	GLV_SetTarget (NULL);
 	GLQ_Flush ();
 	r_picture_finished = false;
 	gl_state.camera_separation = camera_separation;

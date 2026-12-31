@@ -7,7 +7,7 @@ vec4 kp_Transform () { return kp_ViewProjection * (kp_Model * vec4 (kp_Position,
 vec4 kp_TransformPoint (vec3 p) { return kp_ViewProjection * (kp_Model * vec4 (p, 1.0)); }
 float kp_FogDepth (vec3 p) { return abs ((kp_View * (kp_Model * vec4 (p, 1.0))).z); }
 vec4 kp_EyePoint (vec3 p) { return kp_View * (kp_Model * vec4 (p, 1.0)); }
-// the model's rotation and uniform scale carried to eye space; the caller normalises
+// n turned into eye space. Its length changes with the model's scale, so the caller normalises
 vec3 kp_EyeNormal (vec3 n) { return mat3 (kp_View) * (mat3 (kp_Model) * n); }
 vec4 kp_FixedTransform () { return kp_Transform (); }
 float kp_FixedFogDepth () { return kp_FogDepth (kp_Position); }
