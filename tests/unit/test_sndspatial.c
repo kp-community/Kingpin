@@ -190,7 +190,7 @@ static void test_off_keeps_start (void)
 
 	spatial_reset (0, 0);
 	ch = voice_at (0, SOURCE, &sfx_loop, 1000);
-	ch->voice.lowpass_hz = 800;
+	ch->voice.start_lowpass_hz = 800;
 	ch->voice.start_dry = 100;
 	S_SpatialTargets (ch, &listener);
 	TEST_CHECK (ch->voice.targets.pitch == 1);

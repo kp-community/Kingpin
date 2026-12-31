@@ -316,7 +316,7 @@ void S_SpatialTargets (channel_t *ch, const snd_listener_t *listener)
 
 	S_SpatialFrame (listener);
 	memset (&in, 0, sizeof(in));
-	in.lowpass_hz = v->lowpass_hz;
+	in.lowpass_hz = v->start_lowpass_hz;
 	in.rate = dma.speed;
 	v->targets.pitch = 1;
 	if ((factor > 0 || eq) && S_SpatialHeard (ch, listener))

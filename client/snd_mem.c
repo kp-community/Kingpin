@@ -574,6 +574,7 @@ static sfx_t *S_ScaleSfxStereo (sfx_t *sfx, float scale)
 	nsc->speed = dma.speed;
 	nsc->width = 2;
 	nsc->stereo = 1;
+	nsc->onset_ms = sc->onset_ms;		// in milliseconds as recorded, the same for the copy
 	out = (short *)nsc->data;
 	for (i = 0; i < n * 2; i++)
 	{
@@ -643,6 +644,7 @@ sfx_t *S_ScaleSfx (sfx_t *sfx, float scale)
 	else
 		ResampleSfx (copy, rate, sfx->cache->width, sfx->cache->data);
 	nsc->stereo = sfx->cache->stereo;
+	nsc->onset_ms = sfx->cache->onset_ms;		// in milliseconds as recorded, the same for the copy
 	strcpy (copy->name, sfx->name);
 	copy->registration_sequence = sfx->registration_sequence;
 	copy->kp_scale = scale;

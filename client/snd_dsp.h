@@ -14,7 +14,7 @@ See the GNU General Public License for more details.
 */
 // snd_dsp.h: the core of each voice's processing (snd_dsp.c): reading a sound at a 32.32 fixed-point position, a
 // two-pole low-pass filter, Doppler's pitch, the world's acoustics as a cut-off and a gain, where a start lands in a
-// sound and where a sound's first real audio is. No engine header and no state of its own; only + - * / and sqrtf, in a
+// sound and where a sound's first real audio is. No engine header and no state of its own; only + - * / and floor, in a
 // fixed order, so that every compiler paints the same samples. An input that is not a finite number gives the neutral
 // answer: pitch 1, no filter, gain 1.
 #ifndef SND_DSP_H
@@ -80,18 +80,20 @@ typedef struct
 	// the read position: with pitched set, it runs in 32.32 fixed point at step per output sample
 	int					pitched;
 	uint64_t			fpos, step;
-	float				pitch;			// the rate step was made from
+	float				pitch;			// the voice's own rate (a set layer's; 0 or 1: as recorded), before the frame's target
 	uint64_t			step_target;	// the step the pitch ramp moves to
 	int					step_ramp;		// the samples of the pitch ramp still to go (0: none)
 	// the gain ramp and the release
-	int					gq;				// the gain, Q16 (65536 = unity: the 1999 arithmetic)
+	// the gain, Q16 (65536: the 1999 arithmetic). A stock channel's is not read while it is neutral and is set to 65536
+	// when it leaves the 1999 paints
+	int					gq;
 	int					gq_target, gramp;	// a changed gain is reached linearly over gramp samples
 	int					cutfade;		// the samples a release lasts (0: the 1999 hard cut)
 	int					rel_len, rel_left;	// a release: a ramp from the gain to 0 over rel_len samples, rel_left to go
 	snd_filter_t		filter;
 	int					dry;			// the dry share being painted, 0 to 255
 	// what its start asked for (snd_start_t), kept for the shell
-	int					lowpass_hz;
+	int					start_lowpass_hz;
 	int					start_dry;
 	int					start_flags;	// SND_START_FIXED_PITCH, SND_START_UNOCCLUDED, SND_START_SKIP_SILENCE
 	snd_voicetargets_t	targets;		// this frame's, set by the shell
@@ -102,12 +104,13 @@ typedef struct
 	int					source_underwater;	// its source was in water at the last trace
 } snd_voice_t;
 
-// the 32.32 step of a pitch (1: as recorded)
+// the 32.32 step of a pitch (1: as recorded), never 0
 uint64_t	SndDsp_Step (float pitch);
-// a mono sound's sample at a 32.32 position, as a 16-bit value (width 1: 8-bit samples, stored signed); 0 outside it
-int			SndDsp_ReadMono (const void *data, int width, int length, uint64_t pos);
-// a 16-bit stereo sound's left and right samples at a 32.32 position; 0 outside it
-void		SndDsp_ReadStereo (const short *data, int length, uint64_t pos, int *left, int *right);
+// a mono sound's sample at a 32.32 position, as a 16-bit value (width 1: 8-bit samples, stored signed); 0 at or past
+// its end. loop is the sample a looped sound wraps to, where the read finds the samples after the last (-1: none, 0s)
+int			SndDsp_ReadMono (const void *data, int width, int length, int loop, uint64_t pos);
+// a 16-bit stereo sound's left and right samples at a 32.32 position, as SndDsp_ReadMono reads a mono one
+void		SndDsp_ReadStereo (const short *data, int length, int loop, uint64_t pos, int *left, int *right);
 // sets the filter's targets: cutoff in hertz (0: open) at the mixer's rate, and gain 0 to 1
 void		SndDsp_FilterTarget (snd_filter_t *f, int rate, float cutoff, float gain);
 // starts a block of count samples, across which the coefficient and the gain reach their targets

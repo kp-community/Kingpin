@@ -14,7 +14,8 @@ See the GNU General Public License for more details.
 */
 // unit tests of the stock channels (client/snd_dma.c): their allocation (S_PickChannel), how many sounds play at once
 // and which one a new sound cuts when every channel is taken; where a voice starts in its sound and what its start
-// adds to it (S_IssuePlaysound); and the kept entity loop sounds (S_AddLoopSounds)
+// adds to it (S_IssuePlaysound); and the kept entity loop sounds (S_AddLoopSounds): which entities keep one, the
+// channels from frame to frame, and one sound's volume kept and merged together
 #include <math.h>
 #include "acutest.h"
 #include "../../client/client.h"
@@ -37,11 +38,13 @@ cvar_t			*s_spatial_eq = &spatial_eq;
 
 void S_AddLoopSounds (void);		// snd_dma.c's, called by S_Update
 extern playsound_t	s_freeplays;		// snd_dma.c's free playsounds
+extern vec3_t		listener_origin;	// snd_dma.c's: where the listener is
 
 qboolean CL_AnimMuted (const char *sound) { return false; }
 void CL_CopyString (char *dst, const char *src, int size) { }
 qboolean CL_DemoGoingBack (void) { return false; }
-void CL_GetEntitySoundOrigin (int ent, vec3_t org) { }
+static vec3_t	entity_origins[MAX_EDICTS];		// where each entity's sounds play
+void CL_GetEntitySoundOrigin (int ent, vec3_t org) { VectorCopy (entity_origins[ent], org); }
 void Cmd_AddCommand (char *cmd_name, xcommand_t function) { }
 void Cmd_RemoveCommand (char *cmd_name) { }
 int Cmd_Argc (void) { return 0; }
@@ -79,7 +82,9 @@ void S_SetTrigger (const snd_start_t *start) { }
 void S_SetUpdate (const snd_listener_t *listener) { }
 void S_SpatialInit (void) { }
 void S_SpatialTargets (channel_t *ch, const snd_listener_t *listener) { }
-void Z_Free (void *ptr) { }
+void S_VoiceStart (channel_t *ch, const sfxcache_t *sc, int start) { }
+static int		z_frees;		// how many blocks have been freed
+void Z_Free (void *ptr) { z_frees++; }
 void (*snd_fatal) (const char *msg);
 
 static sfx_t	sfx;
@@ -191,7 +196,7 @@ static channel_t *start_issue (int start_ms, int flags, int lowpass_hz, int dry)
 	return NULL;
 }
 
-// the sample a start of ms lands on in the test sound, as the core says (0 with its stubs)
+// the sample a start of ms lands on in the test sound, as the core says
 static int start_pos (int ms)
 {
 	return SndDsp_StartPos (START_FRAMES, -1, START_FRAMES, START_RATE, ms);
@@ -199,8 +204,8 @@ static int start_pos (int ms)
 
 /*
 a voice starts at the start's start_ms when it gives one (the flag and the setting do nothing then); else at the
-sound's first real audio when the start's flag or s_skip_silence asks; else at its first sample. With the core's stubs
-every start lands on sample 0, so only its real answers tell the cases apart
+sound's first real audio when the start's flag or s_skip_silence asks; else at its first sample. A start past the end
+of a sound without a loop makes no voice and frees the private pitch copy it would have played
 */
 static void test_start_choice (void)
 {
@@ -219,8 +224,11 @@ static void test_start_choice (void)
 	start_reset (0);
 	TEST_CHECK (start_issue (0, 0, 0, 0)->pos == 0);
 	start_reset (0);
-	if (start_pos (1000) < 0)
-		TEST_CHECK (start_issue (1000, 0, 0, 0) == NULL);	// past the end of a sound without a loop: no voice
+	TEST_CHECK (start_pos (1000) < 0 && start_issue (1000, 0, 0, 0) == NULL);
+	start_reset (0);
+	sfx.kp_scale = 0.5f;		// a pitch copy: its sound and its cache are freed
+	z_frees = 0;
+	TEST_CHECK (start_issue (1000, 0, 0, 0) == NULL && z_frees == 2);
 }
 
 // a start's low-pass and dry share are the voice's targets before its first sample is painted
@@ -232,7 +240,7 @@ static void test_start_additions (void)
 	ch = start_issue (0, SND_START_UNOCCLUDED, 800, 200);
 	TEST_ASSERT (ch != NULL);
 	TEST_CHECK (ch->voice.targets.cutoff == 800 && ch->voice.targets.dry == 200);
-	TEST_CHECK (ch->voice.lowpass_hz == 800 && ch->voice.start_dry == 200 && ch->voice.start_flags == SND_START_UNOCCLUDED);
+	TEST_CHECK (ch->voice.start_lowpass_hz == 800 && ch->voice.start_dry == 200 && ch->voice.start_flags == SND_START_UNOCCLUDED);
 	TEST_CHECK (!SndDsp_Neutral (&ch->voice));
 }
 
@@ -283,11 +291,180 @@ static void test_kept_loop_freed (void)
 	TEST_CHECK (!channels[3].sfx);
 }
 
+#define LOOP_ENTITIES	10			// the loop sound tests' entities, FIRST_ENTITY on, each nearer than the next
+
+static sfx_t	loop_sfx, other_sfx;
+static sfx_t	*loop_table[3];			// the level's sound table: 1 is loop_sfx, 2 other_sfx
+static int		loop_cache[1 + 16];		// an sfxcache_t and a few silent samples, shared by both loop sounds
+
+// a level of count entities that play loop sound 1, the first nearest, all within full range of the listener at the
+// origin; a mono device, so each side gets the whole volume
+static void loop_level (int count)
+{
+	int		i;
+
+	kept_setup ();
+	memset (channels, 0, sizeof(channels));
+	memset (cl_entities, 0, sizeof(cl_entities));
+	memset (entity_origins, 0, sizeof(entity_origins));
+	memset (loop_cache, 0, sizeof(loop_cache));
+	((sfxcache_t *)loop_cache)->length = 16;
+	((sfxcache_t *)loop_cache)->width = 2;
+	memset (&loop_sfx, 0, sizeof(loop_sfx));
+	loop_sfx.cache = (sfxcache_t *)loop_cache;
+	loop_sfx.kp_scale = 1;
+	other_sfx = loop_sfx;
+	loop_table[1] = &loop_sfx;
+	loop_table[2] = &other_sfx;
+	cl.sound_precache = loop_table;
+	cl.num_sounds = 3;
+	cl.frame.num_entities = count;
+	cl.frame.parse_entities = 0;
+	dma.channels = 1;
+	dma.speed = START_RATE;
+	VectorClear (listener_origin);
+	for (i = 0 ; i < count ; i++)
+	{
+		cl_parse_entities[i].number = FIRST_ENTITY + i;
+		cl_parse_entities[i].sound = 1;
+		entity_origins[FIRST_ENTITY + i][0] = 100 + 30 * i;
+	}
+}
+
+// one frame of the loop sounds as S_Update runs it: the last frame's merged channels go, the kept ones are spatialized
+static void loop_frame (void)
+{
+	int		i;
+
+	for (i = 0 ; i < MAX_CHANNELS ; i++)
+	{
+		if (channels[i].autosound && !channels[i].kept_loop)
+			memset (&channels[i], 0, sizeof(channels[i]));
+		else if (channels[i].sfx)
+			S_Spatialize (&channels[i]);
+	}
+	S_AddLoopSounds ();
+}
+
+// the kept channel of entity entnum playing sfx, not fading out; NULL when there is none
+static channel_t *kept_of (int entnum, const sfx_t *sfx)
+{
+	int		i;
+
+	for (i = 0 ; i < MAX_CHANNELS ; i++)
+		if (channels[i].kept_loop && !channels[i].voice.rel_len && channels[i].entnum == entnum && channels[i].sfx == sfx)
+			return &channels[i];
+	return NULL;
+}
+
+// how many channels play loop sounds: kept ones not fading out, and merged ones
+static void loop_counts (int *kept, int *merged)
+{
+	int		i;
+
+	*kept = *merged = 0;
+	for (i = 0 ; i < MAX_CHANNELS ; i++)
+	{
+		*kept += channels[i].kept_loop && !channels[i].voice.rel_len;
+		*merged += channels[i].autosound && !channels[i].kept_loop;
+	}
+}
+
+// the volume a side of every channel playing sfx, summed
+static int loop_total (const sfx_t *sfx, qboolean right)
+{
+	int		i, total = 0;
+
+	for (i = 0 ; i < MAX_CHANNELS ; i++)
+		if (channels[i].sfx == sfx)
+			total += right ? channels[i].rightvol : channels[i].leftvol;
+	return total;
+}
+
+// the nearest SND_KEPT_LOOPS entities keep their loop sound on a channel of their own and the rest merge; the next
+// frame finds the same channels; an entity that comes nearer displaces the farthest kept one, which fades out; an
+// entity whose sound changes has its channel freed and a new one started
+static void test_kept_loops (void)
+{
+	channel_t	*first[SND_KEPT_LOOPS];
+	int			i, kept, merged, same = 1;
+
+	loop_level (LOOP_ENTITIES);
+	spatial_eq.value = 1;
+	doppler.value = 0;
+	loop_frame ();
+	loop_counts (&kept, &merged);
+	TEST_CHECK_ (kept == SND_KEPT_LOOPS && merged == 1, "%d kept, %d merged", kept, merged);
+	for (i = 0 ; i < SND_KEPT_LOOPS ; i++)
+	{
+		first[i] = kept_of (FIRST_ENTITY + i, &loop_sfx);
+		TEST_CHECK_ (first[i] != NULL, "entity %d kept", FIRST_ENTITY + i);
+	}
+	TEST_CHECK (!kept_of (FIRST_ENTITY + SND_KEPT_LOOPS, &loop_sfx));
+
+	loop_frame ();
+	loop_counts (&kept, &merged);
+	for (i = 0 ; i < SND_KEPT_LOOPS ; i++)
+		same &= kept_of (FIRST_ENTITY + i, &loop_sfx) == first[i];
+	TEST_CHECK (kept == SND_KEPT_LOOPS && merged == 1 && same);
+
+	entity_origins[FIRST_ENTITY + LOOP_ENTITIES - 1][0] = 50;		// the farthest comes nearest
+	loop_frame ();
+	TEST_CHECK (kept_of (FIRST_ENTITY + LOOP_ENTITIES - 1, &loop_sfx) != NULL);
+	TEST_CHECK (!kept_of (FIRST_ENTITY + SND_KEPT_LOOPS - 1, &loop_sfx));
+	TEST_CHECK (first[SND_KEPT_LOOPS - 1]->kept_loop && first[SND_KEPT_LOOPS - 1]->voice.rel_len > 0);
+
+	cl_parse_entities[0].sound = 2;		// the nearest entity plays another sound
+	loop_frame ();
+	TEST_CHECK (!kept_of (FIRST_ENTITY, &loop_sfx) && kept_of (FIRST_ENTITY, &other_sfx) != NULL);
+}
+
+// with s_doppler alone, an entity that does not move keeps its loop sound merged
+static void test_kept_loops_doppler_still (void)
+{
+	int		kept, merged;
+
+	loop_level (3);
+	spatial_eq.value = 0;
+	doppler.value = 1;
+	loop_frame ();
+	loop_counts (&kept, &merged);
+	TEST_CHECK_ (kept == 0 && merged == 1, "%d kept, %d merged", kept, merged);
+}
+
+// entities that play one loop sound are no louder together kept than merged: three at full volume give 255 a side in
+// all, with both settings 0 (merged) and with s_spatial_eq 1 (kept); with ten, the kept and the merged channels share it
+static void test_kept_loops_volume (void)
+{
+	int		eq, left, right;
+
+	for (eq = 0 ; eq < 2 ; eq++)
+	{
+		loop_level (3);
+		entity_origins[FIRST_ENTITY + 1][0] = entity_origins[FIRST_ENTITY + 2][0] = 0;
+		entity_origins[FIRST_ENTITY][0] = 0;
+		spatial_eq.value = (float)eq;
+		doppler.value = 0;
+		loop_frame ();
+		left = loop_total (&loop_sfx, false);
+		right = loop_total (&loop_sfx, true);
+		TEST_CHECK_ (left == 255 && right == 255, "s_spatial_eq %d: %d %d", eq, left, right);
+	}
+	loop_level (LOOP_ENTITIES);
+	spatial_eq.value = 1;
+	loop_frame ();
+	left = loop_total (&loop_sfx, false);
+	TEST_CHECK_ (left <= 255 && left > 255 - LOOP_ENTITIES, "ten entities: %d", left);
+}
+
 TEST_LIST = {
 	{ "sounds_at_once", test_sounds_at_once },
 	{ "full_cuts_nearest_end", test_full_cuts_nearest_end },
 	{ "start_choice", test_start_choice },
 	{ "start_additions", test_start_additions },
 	{ "kept_loop_freed", test_kept_loop_freed },
+	{ "kept_loops", test_kept_loops },
+	{ "kept_loops_doppler_still", test_kept_loops_doppler_still },
+	{ "kept_loops_volume", test_kept_loops_volume },
 	{ NULL, NULL }
 };

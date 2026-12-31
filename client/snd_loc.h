@@ -177,12 +177,17 @@ void	S_CaptureWrite (portable_samplepair_t *pb, int count);	// S_PaintChannels: 
 void	S_CaptureLogLine (const char *line);	// a set voice's start, in the capture log
 playsound_t	*S_AllocPlaysound (void);
 sfx_t	*S_FindNameTry (char *name);		// S_FindName for a set's names: NULL when the table cannot grow
+extern	const snd_listener_t	*s_listener;	// S_Update's listener while it runs (a new voice's first targets), else NULL
+void	S_FreePitchCopy (sfx_t *sfx);		// frees a sound that is a private pitch copy (S_ScaleSfx); any other is left alone
 // snd_mix.c
 extern	portable_samplepair_t	paintbuffer[];
 extern	int		snd_scaletable[32][256];
 extern	int		snd_vol;
-// paints a voice that is not neutral (SndDsp_Neutral) into count samples from paintbuffer[offset]
-void	S_PaintVoice (channel_t *ch, sfxcache_t *sc, int count, int offset);
+// paints a voice that is not neutral (SndDsp_Neutral) into count samples from paintbuffer[offset]; loop is the sample
+// its sound wraps to at its end (-1: it does not wrap)
+void	S_PaintVoice (channel_t *ch, sfxcache_t *sc, int count, int offset, int loop);
+// a new voice, heard from sample start on, takes its targets at once (no ramp from pitch 1 or an open filter)
+void	S_VoiceStart (channel_t *ch, const sfxcache_t *sc, int start);
 
 // a sound cvar's value kept within 0..max; a value that is not a number gives 0
 static inline float S_Bounded (float value, float max)
@@ -203,6 +208,15 @@ extern cvar_t	*s_mixahead;
 extern cvar_t	*s_testsound;
 extern cvar_t	*s_async;
 extern cvar_t	*s_skip_silence;	// 1: every sound starts at its first real audio (snd_dma.c)
+
+// where a voice starts in its sound, in milliseconds as recorded: the start's start_ms when above 0, else the sound's
+// first real audio (onset_ms) when the start's flag or s_skip_silence asks, else 0
+static inline int S_StartMs (int start_ms, int flags, int onset_ms)
+{
+	if (start_ms > 0)
+		return start_ms;
+	return (flags & SND_START_SKIP_SILENCE) || S_Bounded (s_skip_silence->value, 1) >= 1 ? onset_ms : 0;
+}
 
 // snd_spatial.c: each voice's targets once a frame, from the listener and the world: Doppler, occlusion, air and water
 extern cvar_t	*s_doppler;			// the Doppler factor, 0 to 4 (0: none)
@@ -230,7 +244,7 @@ int S_DeviceSpeed (void);		// the device rate s_khz asks for
 
 sfxcache_t *S_LoadSound (sfx_t *s);
 
-// snd_async.c: s_async, the loader thread. S_StartSound queues a sound that is not loaded yet; S_Update plays it once it is.
+// snd_async.c: s_async, the loader thread. S_StartSoundParams queues a start whose sound is not loaded yet; S_Update plays it once it is.
 qboolean	S_AsyncQueue (const snd_start_t *start);
 void		S_AsyncUpdate (void);			// S_Update: starts the queued sounds the thread has loaded
 void		S_AsyncFlush (void);			// drops the queue and waits for the thread (stopsound, registration, shut-down)

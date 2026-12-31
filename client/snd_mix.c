@@ -22,6 +22,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #define KPLOG_AREA	LA_SOUND		// this file's prints are in this log area (qcommon.h, kplog.h)
 #include "client.h"
 #include "snd_loc.h"
+#include "../game/kp_sound.h"		// KP_SOUND_DRY_MAX: a dry share is out of it
 
 #define	PAINTBUFFER_SIZE	2048
 portable_samplepair_t paintbuffer[PAINTBUFFER_SIZE];
@@ -36,7 +37,6 @@ short	*snd_out;
 #define	S_ECHO_COUNT_MAX	16			// the mixer treats a larger s_reverb_count as this (the default is 4, the client sets 1 to 3)
 #define	S_ECHO_DELAY_MAX	22050		// the mixer treats a larger s_reverb_delay as this many samples, 1 second at 22 kHz (the client sets 1000 to 2000)
 #define	S_GAIN_ONE			65536		// a voice's gain (snd_voice_t.gq) of 1, Q16
-#define	S_DRY_FULL			255			// a dry share that the room reverb hears none of
 
 // a sample scaled by vol, where 256 is full volume; the product is taken in 64 bits so that it cannot overflow
 static int S_ScaleSample (int data, int vol)
@@ -266,7 +266,7 @@ static int S_PaintChannelBlock (channel_t *ch, sfxcache_t *sc, int count, int of
 	}
 	if (!v->gq)
 		v->gq = S_GAIN_ONE;		// a record of zeros has gain 0; a stock voice plays at its channel's volume
-	S_PaintVoice (ch, sc, count, offset);
+	S_PaintVoice (ch, sc, count, offset, ch->autosound ? 0 : sc->loopstart);
 	if (v->rel_len && v->rel_left <= 0)
 		ch->leftvol = ch->rightvol = 0;		// released: silent until S_AddLoopSounds frees the channel
 	left = ch->end - paintedtime - offset;
@@ -367,21 +367,13 @@ void S_PaintChannels(int endtime)
 						{
 							if (ltime >= echo_tail + ch->end)
 							{
-								if (ch->sfx->kp_scale != 0.0f && ch->sfx->kp_scale != 1.0)
-								{
-									Z_Free (ch->sfx->cache);
-									Z_Free (ch->sfx);
-								}
+								S_FreePitchCopy (ch->sfx);
 								ch->sfx = NULL;
 							}
 						}
 						else
 						{
-							if (ch->sfx->kp_scale != 0.0f && ch->sfx->kp_scale != 1.0)
-							{
-								Z_Free (ch->sfx->cache);
-								Z_Free (ch->sfx);
-							}
+							S_FreePitchCopy (ch->sfx);
 							ch->sfx = NULL;
 						}
 					}
@@ -577,30 +569,31 @@ static void S_VoiceBlock (channel_t *ch, int count)
 	}
 	SndDsp_FilterTarget (&v->filter, dma.speed, t->cutoff, 1 - t->loss);
 	SndDsp_FilterBlock (&v->filter, count);
-	v->dry = t->dry;
+	v->dry = t->dry < 0 ? 0 : t->dry > KP_SOUND_DRY_MAX ? KP_SOUND_DRY_MAX : t->dry;
 }
 
-// the voice's sample at its position through its filter: a positional stereo sound is mixed down to mono
-static void S_VoiceRead (snd_voice_t *v, const sfxcache_t *sc, qboolean own, int *l, int *r)
+// the voice's sample at its position through its filter, past its end reading on from loop (-1: none); a positional
+// stereo sound is mixed down to mono
+static void S_VoiceRead (snd_voice_t *v, const sfxcache_t *sc, int loop, qboolean own, int *l, int *r)
 {
-	qboolean	two = sc->stereo && own;		// the left and the right side differ
+	qboolean	split = sc->stereo && own;		// the left and the right side differ
 	float		fl, fr;
 
 	if (sc->stereo)
 	{
-		SndDsp_ReadStereo ((const short *)sc->data, sc->length, v->fpos, l, r);
+		SndDsp_ReadStereo ((const short *)sc->data, sc->length, loop, v->fpos, l, r);
 		if (!own)
 			*l = *r = (*l + *r) >> 1;
 	}
 	else
-		*l = *r = SndDsp_ReadMono (sc->data, sc->width, sc->length, v->fpos);
+		*l = *r = SndDsp_ReadMono (sc->data, sc->width, sc->length, loop, v->fpos);
 	if (!v->filter.active)
 		return;
 	fl = (float)*l;
 	fr = (float)*r;
-	SndDsp_FilterSample (&v->filter, &fl, two ? &fr : NULL);
+	SndDsp_FilterSample (&v->filter, &fl, split ? &fr : NULL);
 	*l = S_Round (fl);
-	*r = two ? S_Round (fr) : *l;
+	*r = split ? S_Round (fr) : *l;
 }
 
 // moves the voice's position one sample on, and its step one sample along the pitch ramp
@@ -631,22 +624,35 @@ static void S_VoiceSettle (snd_voice_t *v)
 	if (v->step != SND_POS_ONE || v->step_ramp)
 		return;
 	v->pitched = 0;
-	if (!SndDsp_Neutral (v))
-	{
-		v->pitched = 1;
+	if (SndDsp_Neutral (v))
+		v->fpos = v->step = v->step_target = 0;
+	else
+		v->pitched = 1;		// a filter, a dry share or a ramp still needs the general paint
+}
+
+void S_VoiceStart (channel_t *ch, const sfxcache_t *sc, int start)
+{
+	snd_voice_t	*v = &ch->voice;
+
+	if (SndDsp_Neutral (v))
 		return;
-	}
-	v->fpos = v->step = v->step_target = 0;
+	v->pitched = 1;
+	v->fpos = (uint64_t)ch->pos << 32;
+	v->step = v->step_target = SndDsp_Step (S_Rate (v->pitch) * S_Rate (v->targets.pitch));
+	v->step_ramp = 0;
+	SndDsp_FilterTarget (&v->filter, dma.speed, v->targets.cutoff, 1 - v->targets.loss);
+	SndDsp_FilterBlock (&v->filter, 0);		// at its targets now
+	ch->end = start + S_VoiceSamplesLeft (v, sc->length);
 }
 
 /*
 S_PaintVoice
 
-paints count samples of a voice from paintbuffer[offset], stopping at its sound's end or its release's: per sample the
-core's read at the 32.32 position, the filter, the gain ramp and the release, then the 1999 integer gain,
-((data * vol) * gain) >> 24, and its dry share into paintdry. Afterwards ch->pos and ch->end follow the position
+paints count samples of a voice from paintbuffer[offset], up to its sound's end or its release's: the core's read at
+the 32.32 position, the filter, the gain ramp and release, then the 1999 integer gain; a dry share also goes into
+paintdry. Afterwards ch->pos and ch->end follow the position. loop is the sample its sound wraps to (-1: none)
 */
-void S_PaintVoice (channel_t *ch, sfxcache_t *sc, int count, int offset)
+void S_PaintVoice (channel_t *ch, sfxcache_t *sc, int count, int offset, int loop)
 {
 	snd_voice_t	*v = &ch->voice;
 	portable_samplepair_t	*samp = &paintbuffer[offset];
@@ -674,13 +680,13 @@ void S_PaintVoice (channel_t *ch, sfxcache_t *sc, int count, int offset)
 			g = g * v->rel_left / v->rel_len;
 			v->rel_left--;
 		}
-		S_VoiceRead (v, sc, own, &l, &r);
+		S_VoiceRead (v, sc, loop, own, &l, &r);
 		left = (int)(((long long)l * lv * g) >> 24);
 		right = (int)(((long long)r * rv * g) >> 24);
 		S_PaintAdd (samp, left, right);
 		if (v->dry)
-			S_PaintAdd (S_DryAt (offset + i), (int)((long long)left * v->dry / S_DRY_FULL),
-				(int)((long long)right * v->dry / S_DRY_FULL));
+			S_PaintAdd (S_DryAt (offset + i), (int)((long long)left * v->dry / KP_SOUND_DRY_MAX),
+				(int)((long long)right * v->dry / KP_SOUND_DRY_MAX));
 		S_VoiceStep (v);
 	}
 	ch->pos = (int)(v->fpos >> 32);

@@ -42,6 +42,7 @@ void S_StopAllSounds(void);
 #define		SOUND_LOOPATTENUATE	0.003
 
 #define		SND_KEPT_RELEASE_MS	20		// a kept loop displaced by a nearer one fades out over this time
+#define		SND_LOOP_VOLUME_MAX	255		// one loop sound's volume a side, at most, however many entities play it
 
 int			s_registration_sequence;
 
@@ -63,7 +64,7 @@ qboolean	s_registering;
 int			soundtime;		// sample PAIRS
 int   		paintedtime; 	// sample PAIRS
 
-static const snd_listener_t	*s_listener;	// S_Update's listener while it runs (a new voice's first targets), else NULL
+const snd_listener_t	*s_listener;
 
 // during registration it is possible to have more sounds
 // than could actually be referenced during gameplay,
@@ -734,15 +735,20 @@ channel_t *S_PickChannel(int entnum, int entchannel)
 		return NULL;
 
 	ch = &channels[first_to_die];
-	if (ch->sfx && ch->sfx->kp_scale != 0.0f && ch->sfx->kp_scale != 1.0)
-	{
-		Z_Free (ch->sfx->cache);
-		Z_Free (ch->sfx);
-	}
+	S_FreePitchCopy (ch->sfx);
 	memset (ch, 0, sizeof(*ch));
 
     return ch;
 }       
+
+void S_FreePitchCopy (sfx_t *sfx)
+{
+	if (sfx && sfx->kp_scale != 0.0f && sfx->kp_scale != 1.0f)
+	{
+		Z_Free (sfx->cache);
+		Z_Free (sfx);
+	}
+}
 
 /*
 =================
@@ -880,37 +886,26 @@ static const sfxcache_t *S_RecordedCache (sfx_t *sfx)
 	return original && original->cache ? original->cache : sfx->cache;
 }
 
-// where a stock voice starts in its sound, in milliseconds as recorded: the start's start_ms when above 0, else the
-// sound's first real audio when the start or s_skip_silence asks, else 0
-static int S_PlaysoundStartMs (const playsound_t *ps, const sfxcache_t *recorded)
-{
-	if (ps->start_ms > 0)
-		return ps->start_ms;
-	if ((ps->flags & SND_START_SKIP_SILENCE) || S_Bounded (s_skip_silence->value, 1) >= 1)
-		return recorded->onset_ms;
-	return 0;
-}
-
 // the sample a stock voice starts on in the sound it plays; -1 when a sound without a loop has ended by then
 static int S_PlaysoundStartPos (const playsound_t *ps, const sfxcache_t *sc)
 {
-	const sfxcache_t	*recorded = S_RecordedCache (ps->sfx);
-	int					ms = S_PlaysoundStartMs (ps, recorded);
+	int		ms = S_StartMs (ps->start_ms, ps->flags, sc->onset_ms);
 
-	return ms > 0 ? SndDsp_StartPos (sc->length, sc->loopstart, recorded->length, dma.speed, ms) : 0;
+	return ms > 0 ? SndDsp_StartPos (sc->length, sc->loopstart, S_RecordedCache (ps->sfx)->length, dma.speed, ms) : 0;
 }
 
-// a new voice takes what its start added, and its first targets at once when S_Update is running (else at the next)
-static void S_VoiceAdditions (channel_t *ch, const playsound_t *ps)
+// a new voice takes what its start added; while S_Update runs it gets its first targets at once
+static void S_VoiceAdditions (channel_t *ch, const playsound_t *ps, const sfxcache_t *sc)
 {
 	snd_voice_t	*v = &ch->voice;
 
-	v->lowpass_hz = ps->lowpass_hz;
+	v->start_lowpass_hz = ps->lowpass_hz;
 	v->targets.cutoff = (float)ps->lowpass_hz;
 	v->start_dry = v->targets.dry = ps->dry;
 	v->start_flags = ps->flags;
 	if (s_listener)
 		S_SpatialTargets (ch, s_listener);
+	S_VoiceStart (ch, sc, paintedtime);
 }
 
 /*
@@ -935,11 +930,7 @@ void S_IssuePlaysound (playsound_t *ps)
 	ch = pos >= 0 ? S_PickChannel(ps->entnum, ps->entchannel) : NULL;
 	if (!ch)
 	{
-		if (ps->sfx->kp_scale != 0.0f && ps->sfx->kp_scale != 1.0)
-		{	// a private pitch copy no voice plays
-			Z_Free (ps->sfx->cache);
-			Z_Free (ps->sfx);
-		}
+		S_FreePitchCopy (ps->sfx);		// a private pitch copy no voice plays
 		S_FreePlaysound (ps);
 		return;
 	}
@@ -964,7 +955,7 @@ void S_IssuePlaysound (playsound_t *ps)
 
 	ch->pos = pos;
 	ch->end = paintedtime + sc->length - pos;
-	S_VoiceAdditions (ch, ps);
+	S_VoiceAdditions (ch, ps, sc);
 
 	// free the playsound
 	S_FreePlaysound (ps);
@@ -1107,7 +1098,8 @@ positioned follows its entity; entity channel 0 never replaces a playing sound
 */
 void S_StartSoundParams (const snd_start_t *start)
 {
-	snd_start_t	st = *start;		// as it goes on: a player model's own sound, a pitch copy, no delay below 0
+	// a copy this function changes: the player model's own sound, a pitch copy, a delay of at least 0
+	snd_start_t	st = *start;
 	sfxcache_t	*sc;
 	int			vol;
 	playsound_t	*ps, *sort;
@@ -1406,7 +1398,7 @@ static qboolean S_KeptLoopCandidate (int i, int sound, float *dist)
 	return true;
 }
 
-// the frame's entities whose loop sounds play on kept channels, nearest first, at most SND_KEPT_LOOPS; how many
+// the frame's entities whose loop sounds play on kept channels, nearest first, at most SND_KEPT_LOOPS. Returns how many
 static int S_KeptLoopPicks (const int *sounds, int count, int *picks)
 {
 	float	dist[SND_KEPT_LOOPS], d;
@@ -1431,7 +1423,7 @@ static int S_KeptLoopPicks (const int *sounds, int count, int *picks)
 
 // one kept channel this frame: picked again, its entity's sound leaves the merge; displaced by a nearer entity, it
 // fades out while the merge takes the sound back; its entity gone or playing another sound, it is freed
-static void S_KeptLoopFrame (channel_t *ch, int *sounds, int count, const int *picks, int npicks)
+static void S_KeptLoopCheck (channel_t *ch, int *sounds, int count, const int *picks, int npicks)
 {
 	int		i;
 
@@ -1478,6 +1470,61 @@ static void S_StartKeptLoop (int i, int *sounds)
 	sounds[i] = 0;
 }
 
+// a side's volume v, when the side's volumes of one loop sound sum to more than SND_LOOP_VOLUME_MAX: its share of that
+static int S_LoopShare (int v, int sum)
+{
+	return sum > SND_LOOP_VOLUME_MAX ? (int)((long long)v * SND_LOOP_VOLUME_MAX / sum) : v;
+}
+
+/*
+The kept loops playing sfx and its merged channel's volumes (*left and *right, 0 for none) stay within
+SND_LOOP_VOLUME_MAX a side together, as the merge alone keeps one sound: on a side that sums past it, each takes its
+share. *left and *right become the merged channel's share
+*/
+static void S_LoopShares (const sfx_t *sfx, int *left, int *right)
+{
+	int		i, sum_left = *left, sum_right = *right;
+
+	for (i = 0 ; i < MAX_CHANNELS ; i++)
+		if (channels[i].kept_loop && channels[i].sfx == sfx)
+		{
+			sum_left += channels[i].leftvol;
+			sum_right += channels[i].rightvol;
+		}
+	for (i = 0 ; i < MAX_CHANNELS ; i++)
+		if (channels[i].kept_loop && channels[i].sfx == sfx)
+		{
+			channels[i].leftvol = S_LoopShare (channels[i].leftvol, sum_left);
+			channels[i].rightvol = S_LoopShare (channels[i].rightvol, sum_right);
+		}
+	*left = S_LoopShare (*left, sum_left);
+	*right = S_LoopShare (*right, sum_right);
+}
+
+// whether the merge plays sfx this frame
+static qboolean S_LoopMerged (const sfx_t *sfx)
+{
+	int		i;
+
+	for (i = 0 ; i < MAX_CHANNELS ; i++)
+		if (channels[i].autosound && !channels[i].kept_loop && channels[i].sfx == sfx)
+			return true;
+	return false;
+}
+
+// the kept loops of a sound the merge does not play share its volume among themselves
+static void S_KeptLoopsAlone (void)
+{
+	int		i, left, right;
+
+	for (i = 0 ; i < MAX_CHANNELS ; i++)
+		if (channels[i].kept_loop && !S_LoopMerged (channels[i].sfx))
+		{
+			left = right = 0;
+			S_LoopShares (channels[i].sfx, &left, &right);
+		}
+}
+
 // the kept loops of the frame; the sounds they play are set to 0 in sounds[], so the merge leaves them out
 static void S_AddKeptLoops (int *sounds, int count)
 {
@@ -1491,7 +1538,7 @@ static void S_AddKeptLoops (int *sounds, int count)
 	npicks = S_KeptLoopPicks (sounds, count, picks);
 	for (i = 0 ; i < MAX_CHANNELS ; i++)
 		if (channels[i].kept_loop)
-			S_KeptLoopFrame (&channels[i], sounds, count, picks, npicks);
+			S_KeptLoopCheck (&channels[i], sounds, count, picks, npicks);
 	for (i = 0 ; i < npicks ; i++)
 		if (sounds[picks[i]])
 			S_StartKeptLoop (picks[i], sounds);
@@ -1501,8 +1548,9 @@ static void S_AddKeptLoops (int *sounds, int count)
 ==================
 S_AddLoopSounds
 
-Starts the frame's entity loop sounds: the kept loops, then one merged channel for each other loop sound. Paused, not in
-a level or before the level's sounds are prepared, none plays
+Starts the frame's entity loop sounds: the kept loops, then one merged channel for each other loop sound, one sound no
+louder than SND_LOOP_VOLUME_MAX a side however many entities play it. Paused, not in a level or before the level's
+sounds are prepared, none plays
 ==================
 */
 void S_AddLoopSounds (void)
@@ -1557,12 +1605,9 @@ void S_AddLoopSounds (void)
 		// allocate a channel
 		ch = S_PickChannel(0, 0);
 		if (!ch)
-			return;
+			break;
 
-		if (left_total > 255)
-			left_total = 255;
-		if (right_total > 255)
-			right_total = 255;
+		S_LoopShares (sfx, &left_total, &right_total);	// at most SND_LOOP_VOLUME_MAX a side, kept loops of it included
 		ch->leftvol = left_total;
 		ch->rightvol = right_total;
 		ch->autosound = true;	// remove next frame
@@ -1570,6 +1615,7 @@ void S_AddLoopSounds (void)
 		ch->pos = paintedtime % sc->length;
 		ch->end = paintedtime + sc->length - ch->pos;
 	}
+	S_KeptLoopsAlone ();
 }
 
 //=============================================================================

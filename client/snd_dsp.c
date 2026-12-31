@@ -25,12 +25,13 @@ See the GNU General Public License for more details.
 #define SND_POS_SCALE			4294967296.0			// 2^32: a pitch times this is its step
 #define SND_FRACTION_SCALE		(1.0f / 4294967296.0f)	// a position's fraction bits times this is 0 to 1
 #define SND_PITCH_TOP			1048576.0f				// the highest pitch a step is made from
+#define SND_PITCH_BOTTOM		(1.0f / 1048576.0f)		// the lowest pitch a step is made from
 #define SND_SVF_DAMPING			1.41421356f				// 1 / Q, for Q = 1 / sqrt 2: a flat pass band with no peak
 #define SND_FILTER_FLUSH		1e-15f					// a filter state nearer 0 than this is set to 0 (no denormals)
-#define SND_DOPPLER_SHARE		0.5f					// a speed toward the listener counts as this share of the speed of sound at most
+#define SND_DOPPLER_SHARE		0.5f					// the most a speed toward the listener counts, as a share of the speed of sound
 #define SND_MS_PER_SECOND		1000
 
-// tan x as the ratio of two polynomials in x squared: Lambert's continued fraction of tan cut after its term in 11
+// tan x as one polynomial in x over another: Lambert's continued fraction for tan, six terms deep
 #define SND_TAN_N0				10395.0f
 #define SND_TAN_N1				-1260.0f
 #define SND_TAN_N2				21.0f
@@ -54,16 +55,16 @@ uint64_t SndDsp_Step (float pitch)
 {
 	if (!SndDsp_Finite (pitch) || pitch <= 0)
 		return SND_POS_ONE;
-	if (pitch > SND_PITCH_TOP)
-		pitch = SND_PITCH_TOP;
+	pitch = SndDsp_Clamp (pitch, SND_PITCH_BOTTOM, SND_PITCH_TOP);
 	return (uint64_t)((double)pitch * SND_POS_SCALE + 0.5);
 }
 
-// a sound's samples as the read sees them: width 1 or 2 bytes, stride sides interleaved, length samples of each side
+// a sound's samples as the read sees them: each width bytes (1 or 2), stride sides interleaved, length samples a side
 typedef struct
 {
 	const void	*data;
 	int			width, stride, length;
+	int			loop;		// the sample a looped sound wraps to, -1 for none
 } snd_samples_t;
 
 // sample i of side c, as a 16-bit value (8-bit samples are stored signed)
@@ -74,14 +75,22 @@ static int SndDsp_SampleAt (const snd_samples_t *s, int c, int64_t i)
 	return ((const short *)s->data)[i * s->stride + c];
 }
 
-// side c at position i + t (0 <= t < 1): Catmull-Rom over the four samples around it, 0 outside the sound
+// sample i of side c as the read takes it: past the end of a looped sound, the loop's samples go on from its start;
+// past the end of any other, and before the start, 0
+static float SndDsp_Tap (const snd_samples_t *s, int c, int64_t i)
+{
+	if (i >= s->length && s->loop >= 0 && s->loop < s->length)
+		i = s->loop + (i - s->length) % (s->length - s->loop);
+	return i >= 0 && i < s->length ? (float)SndDsp_SampleAt (s, c, i) : 0;
+}
+
+// side c at position i + t (0 <= t < 1): Catmull-Rom over the four samples around it
 static float SndDsp_Interp (const snd_samples_t *s, int c, int64_t i, float t)
 {
-	int		len = s->length;
-	float	xm1 = (i - 1 >= 0 && i - 1 < len) ? SndDsp_SampleAt (s, c, i - 1) : 0;
-	float	x0 = (i >= 0 && i < len) ? SndDsp_SampleAt (s, c, i) : 0;
-	float	x1 = (i + 1 < len) ? SndDsp_SampleAt (s, c, i + 1) : 0;
-	float	x2 = (i + 2 < len) ? SndDsp_SampleAt (s, c, i + 2) : 0;
+	float	xm1 = SndDsp_Tap (s, c, i - 1);
+	float	x0 = SndDsp_Tap (s, c, i);
+	float	x1 = SndDsp_Tap (s, c, i + 1);
+	float	x2 = SndDsp_Tap (s, c, i + 2);
 
 	return x0 + 0.5f * t * (x1 - xm1 + t * (2.0f * xm1 - 5.0f * x0 + 4.0f * x1 - x2 + t * (3.0f * (x0 - x1) + x2 - xm1)));
 }
@@ -97,9 +106,9 @@ static float SndDsp_Fraction (uint64_t pos)
 	return (float)(pos & SND_POS_FRACTION) * SND_FRACTION_SCALE;
 }
 
-int SndDsp_ReadMono (const void *data, int width, int length, uint64_t pos)
+int SndDsp_ReadMono (const void *data, int width, int length, int loop, uint64_t pos)
 {
-	snd_samples_t	s = {data, width, 1, length};
+	snd_samples_t	s = {data, width, 1, length, loop};
 	int64_t			i = (int64_t)(pos >> 32);
 
 	if (length <= 0 || i >= length)
@@ -107,9 +116,9 @@ int SndDsp_ReadMono (const void *data, int width, int length, uint64_t pos)
 	return SndDsp_Round (SndDsp_Interp (&s, 0, i, SndDsp_Fraction (pos)));
 }
 
-void SndDsp_ReadStereo (const short *data, int length, uint64_t pos, int *left, int *right)
+void SndDsp_ReadStereo (const short *data, int length, int loop, uint64_t pos, int *left, int *right)
 {
-	snd_samples_t	s = {data, 2, 2, length};
+	snd_samples_t	s = {data, 2, 2, length, loop};
 	int64_t			i = (int64_t)(pos >> 32);
 	float			t = SndDsp_Fraction (pos);
 
@@ -255,7 +264,8 @@ int SndDsp_Neutral (const snd_voice_t *v)
 	return !(SndDsp_Finite (t->cutoff) && t->cutoff > 0) && !(SndDsp_Finite (t->loss) && t->loss > 0);
 }
 
-// a speed toward the listener (along the unit vector to it) times the factor, held within half the speed of sound
+// a speed toward the listener (along the unit vector to it) times the factor, held within half the speed of sound; a
+// speed that is not a finite number is handed back as it is
 static float SndDsp_Toward (const float to_listener[3], const float v[3], float factor)
 {
 	float	along = (to_listener[0] * v[0] + to_listener[1] * v[1] + to_listener[2] * v[2]) * factor;
@@ -278,8 +288,8 @@ float SndDsp_DopplerPitch (const float to_listener[3], const float v_listener[3]
 		SND_DOPPLER_MAX);
 }
 
-// a cut-off share (0 to 1) of the way from top down to low, moving evenly in its period (1 / cut-off), so most of the
-// change comes early
+// the cut-off a share (0 to 1) of the way from top down to low. Its period (1 / cut-off) moves evenly, so the cut-off
+// falls fastest at first
 static float SndDsp_Between (float top, float low, float share)
 {
 	if (low >= top)
@@ -320,12 +330,14 @@ void SndDsp_Acoustics (const snd_acoustics_t *in, float *cutoff, float *gain)
 	}
 	if (in->lowpass_hz > 0)
 		c = SndDsp_Lowest (c, (float)in->lowpass_hz);
+	if (c >= top)
+		c = 0;		// a cut-off the filter cannot reach is no filter
 	*cutoff = c;
 	*gain = g;
 }
 
-// a position past a looped sound's end taken round its loop: pos is whole times length plus part, without forming
-// that product, so no start overflows or takes longer than another
+// a start past a looped sound's end, taken round its loop: whole lengths of the sound plus part samples. The
+// remainders are taken without that product, so no start overflows
 static int SndDsp_WrapLoop (int64_t whole, int64_t part, int length, int loopstart)
 {
 	int64_t	loop = length - loopstart;
@@ -353,7 +365,7 @@ int SndDsp_StartPos (int length, int loopstart, int recorded_length, int rate, i
 	return SndDsp_WrapLoop (whole, part, length, loopstart);
 }
 
-// the magnitude of sample i (of every side, one after another), as a 16-bit value
+// the magnitude of interleaved sample i (a stereo sound's sides come one after another), as a 16-bit value
 static int SndDsp_Magnitude (const snd_samples_t *s, int64_t i)
 {
 	int		x = SndDsp_SampleAt (s, 0, i);
@@ -376,7 +388,7 @@ static int SndDsp_Peak (const snd_samples_t *s, int64_t count)
 	return peak;
 }
 
-// the first sample at least a share of the peak as loud
+// the first sample at least a sixteenth as loud as the peak (count when there is none)
 static int64_t SndDsp_FirstLoud (const snd_samples_t *s, int64_t count, int peak)
 {
 	int64_t	i;
@@ -389,9 +401,9 @@ static int64_t SndDsp_FirstLoud (const snd_samples_t *s, int64_t count, int peak
 
 int SndDsp_Onset (const void *data, int width, int channels, int length, int loopstart, int rate)
 {
-	snd_samples_t	s = {data, width, 1, length};
-	int64_t			count = (int64_t)length * channels, first;
-	int				peak, quiet_ms;
+	snd_samples_t	s = {data, width, 1, length, -1};
+	int64_t			count = (int64_t)length * channels, first, quiet_ms;
+	int				peak;
 
 	if (!data || (width != 1 && width != 2) || (channels != 1 && channels != 2) || length <= 0 || rate <= 0)
 		return 0;
@@ -401,8 +413,8 @@ int SndDsp_Onset (const void *data, int width, int channels, int length, int loo
 	if (peak == 0)
 		return 0;
 	first = SndDsp_FirstLoud (&s, count, peak) / channels;
-	quiet_ms = (int)(first * SND_MS_PER_SECOND / rate);
+	quiet_ms = first * SND_MS_PER_SECOND / rate;
 	if (quiet_ms > SND_ONSET_MAX_MS || first * 2 > length)
 		return 0;
-	return quiet_ms > SND_ONSET_PREROLL_MS ? quiet_ms - SND_ONSET_PREROLL_MS : 0;
+	return quiet_ms > SND_ONSET_PREROLL_MS ? (int)quiet_ms - SND_ONSET_PREROLL_MS : 0;
 }
