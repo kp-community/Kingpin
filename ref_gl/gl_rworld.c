@@ -217,13 +217,13 @@ static const struct
 {
 	const char	*name, *vs, *fs, *defines;
 } rw_progtext[RW_PROGS] = {
-	{ "world", glsl_world_vert, glsl_world_frag, "" },
-	{ "world_lmonly", glsl_world_vert, glsl_world_frag, "#define WL_PAGE_ONLY 1\n" },
-	{ "world_styles", glsl_world_vert, glsl_world_frag, "#define WL_STYLES 1\n" },
-	{ "world_props", glsl_world_vert, glsl_world_frag, "#define WL_STYLES 1\n#define WL_PROPS 1\n" },
+	{ "world", glsl_world_page_vert, glsl_world_page_frag, "" },
+	{ "world_lmonly", glsl_world_page_vert, glsl_world_page_frag, "#define WL_PAGE_ONLY 1\n" },
+	{ "world_styles", glsl_world_styles_vert, glsl_world_styles_frag, "" },
+	{ "world_props", glsl_world_styles_vert, glsl_world_styles_frag, "#define WL_PROPS 1\n" },
 	{ "world_reflect", glsl_world_reflect_vert, glsl_world_reflect_frag, "" },
 	{ "world_reflect_styles", glsl_world_reflect_vert, glsl_world_reflect_frag, "#define OVER_STYLES 1\n" },
-	{ "world_outline", glsl_world_vert, glsl_world_outline_frag, "" },
+	{ "world_outline", glsl_world_page_vert, glsl_world_outline_frag, "" },
 };
 
 // builds every variant; a driver that cannot build one cannot draw the world, so the renderer does not start

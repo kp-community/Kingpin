@@ -1,8 +1,7 @@
-// The world's two vertex stages, each with the fragment stage WL_STYLES picks in world.frag.glsl.
+// The style variants' vertex stage: the position, and what the fragment stage's light needs.
 layout(location = 9) in vec4 a_tex_st;	// GLA_RW_TEX_ST and GLA_RW_PAGE_ST: (s, t, 0, 1)
 layout(location = 10) in vec4 a_page_st;
 out float v_fogz;
-#ifdef WL_STYLES
 layout(location = 7) in vec4 a_styles;	// GLA_LM_STYLES: the surface's four style numbers (255 none, 254 fullbright, no data)
 layout(location = 8) in vec4 a_lights;	// GLA_LM_LIGHTS: up to four dynamic light indices (255 none)
 layout(location = 2) in vec3 a_axis_s;	// GLA_LM_AXIS_S and GLA_LM_AXIS_T: the lightmap's axes (R_LightmapVecs)
@@ -36,16 +35,3 @@ void main ()
 	pass_light ();
 	v_fogz = kp_FogDepth (kp_Position);
 }
-#else
-uniform float u_colour_alpha;
-out vec4 v_t0, v_t1;
-out float v_colour_alpha;
-void main ()
-{
-	gl_Position = kp_FixedTransform ();
-	v_t0 = a_tex_st;
-	v_t1 = a_page_st;
-	v_colour_alpha = u_colour_alpha;	// interpolated as fixed function interpolates the current colour
-	v_fogz = kp_FixedFogDepth ();
-}
-#endif
