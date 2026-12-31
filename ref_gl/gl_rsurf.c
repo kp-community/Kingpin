@@ -349,7 +349,7 @@ qboolean R_SurfaceHasLightmap (const msurface_t *surf)
 ================
 R_RenderBrushPoly
 
-A warped face, its texture tinted by its material's lighting colour when it has one
+An opaque warped face: its texture on unit 0, tinted by its material's lighting colour when it has one
 ================
 */
 void R_RenderBrushPoly (msurface_t *surf)
@@ -361,13 +361,13 @@ void R_RenderBrushPoly (msurface_t *surf)
 
 	c_brush_polys++;
 
-	GL_Bind (R_TextureAnimation (surf->texinfo, currententity)->texnum);
-	GL_TexEnv (GL_MODULATE);
+	GL_MBind (GL_TEXTURE0_SGIS, R_TextureAnimation (surf->texinfo, currententity)->texnum);
 	if (mat->differs & RMW_D_RGB)
+	{
 		for (i = 0; i < 3; i++)
 			face.colour[i] = inv_intensity * mat->rgb[i];
+	}
 	EmitWaterPolys (surf, &face);
-	GL_TexEnv (GL_REPLACE);
 }
 
 
@@ -462,20 +462,6 @@ static void R_DrawAlphaSurface (msurface_t *surf, float intensity);
 static GLenum R_AlphaTestFunc (const rm_wmat_t *mat)
 {
 	return (mat->differs & RMW_D_ALPHA) ? GL_GEQUAL : GL_GREATER;
-}
-
-// fixed function's alpha test of a face the alpha pass draws warped
-static void R_AlphaTestOn (const rwface_t *face)
-{
-	qglEnable (GL_ALPHA_TEST);
-	qglAlphaFunc (face->alpha_func, face->alpha_ref);
-}
-
-// the alpha test off, with the engine's default test (GL_GREATER 0.666) set again
-static void R_AlphaTestOff (void)
-{
-	qglDisable (GL_ALPHA_TEST);
-	qglAlphaFunc (GL_GREATER, 0.666f);
 }
 
 static entity_t	*alpha_space;		// the brush entity whose matrix is loaded (NULL = the world's)
@@ -807,19 +793,12 @@ static void R_AlphaFace (const rm_wmat_t *mat, qboolean lit, float intensity, rw
 	}
 }
 
-// a warped face with fixed function, in a bracket of its own. Unit 1 goes off and unit 0 is made active first: inside the
-// overlay group's bracket nothing else does that
+// a translucent warped face, its texture on unit 0, in a bracket of its own
 static void R_DrawAlphaWarped (msurface_t *surf, const image_t *image, const rwface_t *face)
 {
 	GLV_LegacyBegin ("R_DrawAlphaWarped");
-	GL_EnableMultitexture (false);
-	GL_Bind (image->texnum);
-	GL_TexEnv (GL_MODULATE);
-	if (face->alpha_func)
-		R_AlphaTestOn (face);
+	GL_MBind (GL_TEXTURE0_SGIS, image->texnum);
 	EmitWaterPolys (surf, face);
-	if (face->alpha_func)
-		R_AlphaTestOff ();
 	GLV_LegacyEnd ();
 }
 

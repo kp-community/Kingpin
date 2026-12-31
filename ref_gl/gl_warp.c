@@ -391,13 +391,8 @@ float	r_turbsin[] =
 };
 #define TURBSCALE (256.0 / (2 * M_PI))
 
-/*
-=============
-EmitWaterPolys
-
-Does a water warp on the pre-fragmented glpoly_t chain
-=============
-*/
+// a warped face's pieces with the water's waves and scroll on their texture coordinates, drawn from the frame stream
+// with face's colour and alpha test
 static void EmitWaterPolys_ (msurface_t *fa, const rwface_t *face);
 void EmitWaterPolys (msurface_t *fa, const rwface_t *face)
 {
@@ -409,34 +404,36 @@ void EmitWaterPolys (msurface_t *fa, const rwface_t *face)
 	PROF_END (flow ? PROF_FLOWING : PROF_WATER);
 }
 
-static void EmitWaterPolys_ (msurface_t *fa, const rwface_t *face)
+// how far a warped face's texture has scrolled: by its .props flow speed, else 32 units a second for a SURF_FLOWING
+// face. No other map face scrolls; the map overlay's water has its own flow (OVL_DrawAlpha)
+static float R_WaterScroll (const msurface_t *fa)
 {
-	glpoly_t	*p, *bp;
-	float		*v;
-	int			i;
-	float		s, t, os, ot;
-	float		scroll;
-	float		rdt = r_newrefdef.time;
-
-	// the texture's .props flow speed scrolls the face; without one, a SURF_FLOWING face scrolls 32 units a second. No
-	// other map face scrolls; the map overlay's water has its own flow (OVL_DrawAlpha)
 	if (fa->texinfo->wmat->differs & RMW_D_FLOW)
 	{
 		float	cyc = r_newrefdef.time * fa->texinfo->wmat->flow / 64.0f;
 
-		scroll = -64 * (cyc - (int)cyc);
+		return -64 * (cyc - (int)cyc);
 	}
-	else if (fa->texinfo->wmat->flow != 0)
-		scroll = -64 * ( (r_newrefdef.time*0.5) - (int)(r_newrefdef.time*0.5) );
-	else
-		scroll = 0;
-	qglColor4fv (face->colour);
-	for (bp=fa->polys ; bp ; bp=bp->next)
-	{
-		p = bp;
+	if (fa->texinfo->wmat->flow != 0)
+		return -64 * ( (r_newrefdef.time*0.5) - (int)(r_newrefdef.time*0.5) );
+	return 0;
+}
 
-		qglBegin (GL_TRIANGLE_FAN);
-		for (i=0,v=p->verts[0] ; i<p->numverts ; i++, v+=VERTEXSIZE)
+static void EmitWaterPolys_ (msurface_t *fa, const rwface_t *face)
+{
+	glpoly_t		*p;
+	float			*v;
+	int				i, offset;
+	float			s, t, os, ot;
+	float			scroll = R_WaterScroll (fa);
+	float			rdt = r_newrefdef.time;
+	rwframevertex_t	*out = RW_FrameVertices (RW_WarpedVertices (fa), &offset);
+
+	if (!out)
+		return;
+	for (p = fa->polys; p; p = p->next)
+	{
+		for (i=0,v=p->verts[0] ; i<p->numverts ; i++, v+=VERTEXSIZE, out++)
 		{
 			os = v[3];
 			ot = v[4];
@@ -449,11 +446,12 @@ static void EmitWaterPolys_ (msurface_t *fa, const rwface_t *face)
 			t = ot + r_turbsin[Q_ftol( ((os*0.125+rdt) * TURBSCALE) ) & 255];
 			t *= (1.0/64);
 
-			qglTexCoord2f (s, t);
-			qglVertex3fv (v);
+			out->st[0] = s;
+			out->st[1] = t;
+			VectorCopy (v, out->xyz);
 		}
-		qglEnd ();
 	}
+	RW_DrawWarped (fa, offset, face);
 }
 
 
