@@ -361,7 +361,8 @@ sfxcache_t *S_LoadSound (sfx_t *s)
 	return r;
 }
 
-static sfxcache_t *S_LoadSound_ (sfx_t *s, snd_load_t *ld)
+// the sound's samples from its file, in a cache at the mixer's rate; NULL when it does not load
+static sfxcache_t *S_LoadSoundFile (sfx_t *s, snd_load_t *ld)
 {
     char	namebuffer[MAX_QPATH];
 	byte	*data;
@@ -377,11 +378,6 @@ static sfxcache_t *S_LoadSound_ (sfx_t *s, snd_load_t *ld)
 
 	if (s->name[0] == '*')
 		return NULL;
-
-// see if still in memory
-	sc = s->cache;
-	if (sc)
-		return sc;
 
 	// refused once (the console said why), not tried again until the sound is registered anew
 	if (s->kp_refused)
@@ -484,6 +480,19 @@ static sfxcache_t *S_LoadSound_ (sfx_t *s, snd_load_t *ld)
 	return sc;
 }
 
+// loads a sound on either thread; a new load also finds where the sound's first real audio is (SndDsp_Onset)
+static sfxcache_t *S_LoadSound_ (sfx_t *s, snd_load_t *ld)
+{
+	sfxcache_t	*sc = s->cache;
+
+	if (sc)
+		return sc;
+	sc = S_LoadSoundFile (s, ld);
+	if (sc)
+		sc->onset_ms = SndDsp_Onset (sc->data, sc->width, sc->stereo + 1, sc->length, sc->loopstart, dma.speed);
+	return sc;
+}
+
 /*
 The loader thread's S_LoadSound of the sound called name: the cache in malloc'ed memory (ld->cachesize bytes) or NULL, and
 whether the file was refused. The sound itself belongs to the main thread, so the load works on a copy of its name.
@@ -560,6 +569,7 @@ static sfx_t *S_ScaleSfxStereo (sfx_t *sfx, float scale)
 	nsc->speed = dma.speed;
 	nsc->width = 2;
 	nsc->stereo = 1;
+	nsc->onset_ms = sc->onset_ms;		// in milliseconds as recorded, the same for the copy
 	out = (short *)nsc->data;
 	for (i = 0; i < n * 2; i++)
 	{
@@ -629,6 +639,7 @@ sfx_t *S_ScaleSfx (sfx_t *sfx, float scale)
 	else
 		ResampleSfx (copy, rate, sfx->cache->width, sfx->cache->data);
 	nsc->stereo = sfx->cache->stereo;
+	nsc->onset_ms = sfx->cache->onset_ms;		// in milliseconds as recorded, the same for the copy
 	strcpy (copy->name, sfx->name);
 	copy->registration_sequence = sfx->registration_sequence;
 	copy->kp_scale = scale;

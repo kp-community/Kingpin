@@ -216,14 +216,15 @@ static void SVK_TableSizes (int sizes[RT_NUM])
 }
 
 // what the level's classes declare beyond protocol 32's fields, as MSGK_DECLARE_* flags, kept for the level's rows:
-// parts.wide for a model table past protocol 32's, and every group of the entity extension's fields once the game
-// library has looked it up
+// parts.wide for a model table past protocol 32's, every group of the entity extension's fields once the game
+// library has looked it up, and kp.sound's KP_sound fields once it has looked KP_DRAFT_SOUND_1 up
 static int SVK_DeclareFlags (const int sizes[RT_NUM])
 {
 	svk_wideparts = sizes[RT_MODELS] > MAX_MODELS;
 	svk_entity_fields = SV_EntityUsed ();
 	return (svk_wideparts ? MSGK_DECLARE_WIDEPARTS : 0)
-		| (svk_entity_fields ? MSGK_DECLARE_DIRECTION | MSGK_DECLARE_SHAPE | MSGK_DECLARE_LAYOUT : 0);
+		| (svk_entity_fields ? MSGK_DECLARE_DIRECTION | MSGK_DECLARE_SHAPE | MSGK_DECLARE_LAYOUT : 0)
+		| (SV_SoundUsed () ? MSGK_DECLARE_SOUND : 0);
 }
 
 kpnp_result SV_KpnpDeclare (kpnp_server *svk, msgk_level_log_t *decl)

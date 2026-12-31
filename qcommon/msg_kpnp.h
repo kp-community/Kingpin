@@ -93,6 +93,12 @@ typedef struct msgk_sound_s
 	float		volume;			// 0 to 1
 	float		attenuation;
 	float		offset;			// seconds after the frame's start; below 0, Kingpin's voice pitch
+	// what a game's KP_DRAFT_SOUND_1 Start adds (game/kp_sound.h), each 0 for none; sent only on a level that declares
+	// them (MSGK_DECLARE_SOUND). 32 bits each, so that every value a server sends reaches the receiver's own check
+	uint32_t	start_ms;		// the milliseconds of the sound the client skips
+	uint32_t	lowpass_hz;		// the cut-off of a low-pass filter
+	uint32_t	dry;			// how much of it the room reverb does not hear, out of 255
+	uint32_t	play_flags;		// KP_SOUND_FIXED_PITCH, KP_SOUND_UNOCCLUDED, KP_SOUND_SKIP_SILENCE
 } msgk_sound_t;
 
 // the class numbers
@@ -115,6 +121,7 @@ typedef struct
 #define	MSGK_DECLARE_DIRECTION	2	// MSG_KpnpClasses: the entity class declares the direction's three fields
 #define	MSGK_DECLARE_SHAPE		4	// MSG_KpnpClasses: the entity class declares the shape's seven fields
 #define	MSGK_DECLARE_LAYOUT		8	// MSG_KpnpClasses: the entity class declares KP_part_layout
+#define	MSGK_DECLARE_SOUND		16	// MSG_KpnpClasses: the sound class declares its four KP_sound fields
 
 #define	MSGK_T_PART_LAYOUTS		12	// KP_part_layouts' number (not a configuration string table)
 
@@ -124,8 +131,10 @@ typedef struct
 // movement module declares (0 and 0 without a module). declare holds MSGK_DECLARE_* flags. MSGK_DECLARE_WIDEPARTS is
 // for a level whose model table holds more than 256 entries, and applies to both classes. Each of the others adds a
 // group of KP_DRAFT_ENTITY_1's fields (game/kp_entity.h) after the entity class's other fields, direction, then shape,
-// then layout, for a level whose game library looked the extension up. A client binds every field always, and reads
-// zeros where they are not declared. The classes returned are good until the next call
+// then layout, for a level whose game library looked the extension up. MSGK_DECLARE_SOUND adds KP_DRAFT_SOUND_1's
+// four fields (game/kp_sound.h) after kp.sound's other fields, for a level whose library looked that extension up.
+// A client binds every field always, and reads zeros where they are not declared. The classes returned are good
+// until the next call
 struct kpnp_class_desc;
 struct kpnp_class_bind;
 struct kpnp_table_desc;
@@ -133,6 +142,9 @@ const struct kpnp_class_desc *MSG_KpnpClasses (int numvalues, int numstate, int 
 const struct kpnp_class_bind *MSG_KpnpBinds (size_t *count);
 // a class's fields in declared order, each with its form, encoding and parameter, for the log
 void MSG_KpnpClassText (const struct kpnp_class_desc *c, char *text, size_t size);
+// a sound event's KP_sound values as a receiver takes them: unknown flag bits are cleared, and a value outside
+// KP_DRAFT_SOUND_1's range becomes 0, so the sound plays without it. Returns whether a value was left out
+qboolean MSG_KpnpSoundAdditions (msgk_sound_t *s);
 
 // the tables, one for each range of configuration strings. Strings 8 to 28 are the status bar's tail, which entry 7 of
 // kp.level holds: they belong to no table (MSG_KpnpTableOf gives NULL). Beside them KP_part_layouts

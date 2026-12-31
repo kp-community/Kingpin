@@ -44,15 +44,10 @@ work: S_AsyncQueue starts it, and it ends when the queue is empty.
 
 typedef struct
 {
-	sfx_t		*sfx;			// the main thread's: the loader thread only reads name
+	snd_start_t	start;			// the start as queued; the loader thread never reads it, only name
 	char		name[MAX_QPATH];
 	qboolean	load;			// false: an earlier slot loads this sound
 	qboolean	refused;		// out: the load refused the file
-	vec3_t		origin;
-	qboolean	has_origin;
-	int			entnum, entchannel;
-	float		volume, attenuation;
-	float		timeofs;
 	qboolean	delayed;		// timeofs > 0: it is due when the mixer reaches the time
 	int			due;			// that time (paintedtime)
 	sfxcache_t	*cache;			// out: the loaded sound (malloc'ed), NULL when the load made none
@@ -122,12 +117,13 @@ void S_AsyncFatal (const char *msg)
 }
 
 /*
-S_StartSound's sound is not loaded: queue it, as it is to start, for the loader thread. False: load it now, as ever (s_async
-is off, the client is not in the game, a capture is being made (it starts every sound at the same time on every run), or the
-sound was refused already). True: the sound is in the queue, or the queue was full and it is dropped.
+Queues a start whose sound is not loaded for the loader thread. Returns false when the caller must load the sound
+itself: s_async is off, the client is not in the game, a capture is being made (its starts must fall on the same
+samples every run), or the sound was refused already. Returns true when the start is queued, or dropped by a full queue.
 */
-qboolean S_AsyncQueue (vec3_t origin, int entnum, int entchannel, sfx_t *sfx, float fvol, float attenuation, float timeofs)
+qboolean S_AsyncQueue (const snd_start_t *start)
 {
+	sfx_t		*sfx = start->sfx;
 	sa_slot_t	*sl;
 	int			head, i, idle = 0;
 
@@ -140,24 +136,16 @@ qboolean S_AsyncQueue (vec3_t origin, int entnum, int entchannel, sfx_t *sfx, fl
 		return true;
 	}
 	sl = &sa_slots[head & SA_MASK];
-	sl->sfx = sfx;
+	sl->start = *start;
 	strcpy (sl->name, sfx->name);
 	sl->load = true;
 	for (i = sa_done; i != head; i++)
-		if (sa_slots[i & SA_MASK].sfx == sfx)
+		if (sa_slots[i & SA_MASK].start.sfx == sfx)
 			sl->load = false;
 	sl->refused = false;
-	sl->has_origin = origin != NULL;
-	if (origin)
-		VectorCopy (origin, sl->origin);
-	sl->entnum = entnum;
-	sl->entchannel = entchannel;
-	sl->volume = fvol;
-	sl->attenuation = attenuation;
-	sl->timeofs = timeofs;
-	sl->delayed = timeofs > 0;
+	sl->delayed = start->timeofs > 0;
 	if (sl->delayed)
-		sl->due = paintedtime + (int)(timeofs * dma.speed);
+		sl->due = paintedtime + (int)(start->timeofs * dma.speed);
 	sl->cache = NULL;
 	atomic_store (&sa_head, head + 1);
 	if (atomic_compare_exchange_strong (&sa_running, &idle, 1))
@@ -181,32 +169,32 @@ started with; a delayed one with the time it has left. One that did not load is 
 void S_AsyncUpdate (void)
 {
 	sa_slot_t	*sl;
-	float		timeofs;
+	sfx_t		*sfx;
 
 	if (atomic_load (&sa_fatal))
 		Com_Error (ERR_FATAL, "%s", sa_fatalmsg);
 	while (sa_done != atomic_load (&sa_loaded))
 	{
 		sl = &sa_slots[sa_done++ & SA_MASK];
+		sfx = sl->start.sfx;
 		if (sl->load && sl->ld.onmain)
 		{
 			// a lookup met a module source: the whole load is dropped (cache, refused flag, kept lines), the sound loads here
 			free (sl->cache);
-			S_LoadSound (sl->sfx);
+			S_LoadSound (sfx);
 		}
 		else if (sl->load)
-			S_LoadSoundDone (sl->sfx, sl->cache, sl->refused, &sl->ld);
+			S_LoadSoundDone (sfx, sl->cache, sl->refused, &sl->ld);
 		sl->cache = NULL;
-		if (!sl->sfx->cache)
+		if (!sfx->cache)
 			continue;
-		timeofs = sl->timeofs;
 		if (sl->delayed)
 		{
-			timeofs = (float)(sl->due - paintedtime) / dma.speed;
-			if (timeofs < 0)
-				timeofs = 0;
+			sl->start.timeofs = (float)(sl->due - paintedtime) / dma.speed;
+			if (sl->start.timeofs < 0)
+				sl->start.timeofs = 0;
 		}
-		S_StartSound (sl->has_origin ? sl->origin : NULL, sl->entnum, sl->entchannel, sl->sfx, sl->volume, sl->attenuation, timeofs);
+		S_StartSoundParams (&sl->start);
 	}
 }
 
