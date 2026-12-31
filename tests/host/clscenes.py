@@ -4893,14 +4893,16 @@ def kpnp_tables_late() -> Scene:
     return s
 
 
-def part_past_table(s: Scene, index: int) -> Scene:
+def part_past_table(s: Scene, index: int, player: int = 0) -> Scene:
     """from the second level on the server declares parts.wide and gives part 0 of every entity row the model index
-    index, past the client's model table (host_kpnp_part, a setting of the host): the client refuses the snapshot with
-    reason 1 and a line, and joins its own server again, which sends the same rows"""
+    index, past the client's model table (host_kpnp_part, a setting of the host), and the player's model 255 as player
+    when it is not 0: the client refuses the snapshot with reason 1 and a line, and joins its own server again, which
+    sends the same rows"""
     s.kpnp, s.twin = True, False
-    s.cl(5, f'set host_kpnp_part "{index}"')
+    s.cl(5, f'set host_kpnp_part "{index} {player}"' if player else f'set host_kpnp_part "{index}"')
     s.sv(ENTER + 10, "changemap", MAP)
-    s.prints.append("entity 1: model 255, sound 0 or a part's model is past the level's tables")  # the player's entity
+    model = player or 255
+    s.prints.append(f"entity 1: model {model}, sound 0 or a part's model is past the level's tables")  # the player
     s.log += [CLIENT_CLOSED + r".* reason=protocol "]
     return s
 
@@ -4923,14 +4925,11 @@ def kpnp_part_int_max() -> Scene:
 def kpnp_part_past_declared() -> Scene:
     """A part's model index inside the client's model table but past the entries the level declares for kp.models: the
     second level declares kp.models with 200 entries (host_kpnp_widen) and gives part 0 of every entity row the model
-    index 220. The player is given the box model as it enters, since the server sends no row whose own model is past
-    the declared entries. The client holds a part to the declared entries, not to its own table, and refuses the
-    snapshot with reason 1 and a line."""
+    index 220, and the player's model 255, which the declared entries do not hold, the model index 1. The client holds
+    a part to the declared entries, not to its own table, and refuses the snapshot with reason 1 and a line."""
     s = new(kpnp_part_past_declared)
     s.cl(5, 'set host_kpnp_widen "kp.models 200"')
-    part_past_table(s, 220)
-    s.sv(3, "set", 1, "model", BOX)  # (the second level's line)
-    return s
+    return part_past_table(s, 220, player=1)
 
 
 # ---- the local game over KPNP: single player and a listen server's host, whatever sv_kpnp says ----

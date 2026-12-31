@@ -28,9 +28,10 @@ See the GNU General Public License for more details.
  * module still keeps and sends nothing of (the scene kpnp_vehicle_withheld). With --wrap=kpnp_server_tick, the setting
  * host_kpnp_late "NAME ENTRIES" makes the server declare a further table of that name with that many entries, once, after
  * the tick that follows the setting, which reaches a client after READY (the scene kpnp_tables_late). With
- * --wrap=MSG_KpnpEntityRow, the setting host_kpnp_part N makes the server declare parts.wide from its next level on and
- * give part 0 of every entity row the model index N, which no honest server sends past its table (the scenes
- * kpnp_part_past_table and kpnp_part_int_max). With --wrap=MSG_KpnpDirectionRow, the server's staging of an entity's
+ * --wrap=MSG_KpnpEntityRow, the setting host_kpnp_part "N [M]" makes the server declare parts.wide from its next level
+ * on and give part 0 of every entity row the model index N, which no honest server sends past its table (the scenes
+ * kpnp_part_past_table and kpnp_part_int_max); M, when given, stands in for the players' model 255, which a level that
+ * declares fewer than 256 models has no entry for (the scene kpnp_part_past_declared). With --wrap=MSG_KpnpDirectionRow, the server's staging of an entity's
  * direction comes here, and is passed on as it is; with the setting host_kpnp_dirreal (non-zero) a level declared after
  * it declares KP_direction.y and .x as reals, as a server may, and each snapshot of that level stages 1e30, 400 and
  * -400 in turn for every entity, with the direction set: values no angle holds, which the client reads as no direction
@@ -200,24 +201,29 @@ qboolean __real_MSG_KpnpEntityRow (msgk_entity_t *row, const entity_state_t *s, 
 qboolean __wrap_MSG_KpnpEntityRow (msgk_entity_t *row, const entity_state_t *s, const int sizes[RT_NUM]);
 
 // with host_kpnp_part, the row is staged as on a wide level whose model table holds every index, and its parts.wide
-// run is written here with part 0's model index as it is, so that any index reaches the client, INT_MAX too
+// run is written here with part 0's model index as it is, so that any index reaches the client, INT_MAX too; a
+// player's model 255 is staged as the setting's second number when it has one
 qboolean __wrap_MSG_KpnpEntityRow (msgk_entity_t *row, const entity_state_t *s, const int sizes[RT_NUM])
 {
 	static const model_part_t	empty[MAX_MODEL_PARTS];
 	const char		*part = Cvar_VariableString ("host_kpnp_part");
-	entity_state_t	hostile = *s;
+	entity_state_t	shown = *s;
 	int				every[RT_NUM] = { [RT_MODELS] = INT_MAX, [RT_SOUNDS] = INT_MAX, [RT_IMAGES] = INT_MAX,
 		[RT_MODELSKINS] = INT_MAX };
+	int				index = 0, player = 0;
 	qboolean		changed;
 	sizebuf_t		sb;
 
 	if (!part[0])
 		return __real_MSG_KpnpEntityRow (row, s, sizes);
-	hostile.model_parts[0].modelindex = atoi (part);
-	changed = __real_MSG_KpnpEntityRow (row, &hostile, every);
+	sscanf (part, "%d %d", &index, &player);
+	if (player && shown.modelindex == 255)
+		shown.modelindex = player;
+	changed = __real_MSG_KpnpEntityRow (row, &shown, every);
+	shown.model_parts[0].modelindex = index;
 	SZ_Init (&sb, row->wparts.data, sizeof(row->wparts.data));
-	MSG_WriteByte (&sb, hostile.num_parts);
-	MSG_WriteModelParts (&sb, empty, hostile.model_parts, true);
+	MSG_WriteByte (&sb, shown.num_parts);
+	MSG_WriteModelParts (&sb, empty, shown.model_parts, true);
 	row->wparts.len = (uint32_t)sb.cursize;
 	return changed;
 }
