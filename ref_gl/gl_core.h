@@ -254,6 +254,13 @@ void         GLM_Pop (glmstack_t s);
 void         GLM_Translate (glmstack_t s, float x, float y, float z);
 void         GLM_Rotate (glmstack_t s, float degrees, float x, float y, float z);
 void         GLM_Scale (glmstack_t s, float x, float y, float z);
+/*
+ * GLM_Translate, GLM_Rotate and GLM_Scale for the models until the core switch: the stacks change as with those, and in
+ * a compatibility context the driver multiplies GL's matrix itself, as for fixed-function code, so models keep its pixels.
+ */
+void         GLM_FixedTranslate (glmstack_t s, float x, float y, float z);
+void         GLM_FixedRotate (glmstack_t s, float degrees, float x, float y, float z);
+void         GLM_FixedScale (glmstack_t s, float x, float y, float z);
 void         GLM_MulTop (glmstack_t s, const double *b);	// top = top * b (a frustum the scene built)
 void         GLM_Ortho (float left, float right, float bottom, float top, float znear, float zfar);	// on the projection's top
 const float *GLM_Top (glmstack_t s);
