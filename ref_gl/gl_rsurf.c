@@ -924,8 +924,8 @@ void R_DrawInlineBModel (void)
 			}
 			else if (surf->flags & SURF_DRAWTURB)
 			{
-				// a warped face: fixed function, with unit 1 off (the alpha pass, which draws a translucent entity, may
-				// have it on)
+				// a warped face: fixed function, with unit 1 off and unit 0 active (in the alpha pass's overlay group
+				// this bracket is nested, and a lit face before it leaves unit 1 active)
 				GLV_LegacyBegin ("R_DrawInlineBModel");
 				GL_EnableMultitexture (false);
 				R_RenderBrushPoly (surf);
@@ -933,16 +933,7 @@ void R_DrawInlineBModel (void)
 			}
 			else if (surf->texinfo->flags & SURF_SKY)
 			{
-				// a sky face on a brush entity is flat white, untextured and unlit, at the entity's alpha
-				GLV_LegacyBegin ("R_DrawInlineBModel");
-				GL_EnableMultitexture (false);
-				qglDisable (GL_TEXTURE_2D);
-				qglColor4f (1, 1, 1, R_SurfaceColourAlpha ());
-				DrawGLPoly (surf->polys);
-				qglColor4f (1, 1, 1, 1);
-				qglEnable (GL_TEXTURE_2D);
-				GLV_LegacyEnd ();
-				c_brush_polys++;
+				R_DrawFlatSky (surf, R_SurfaceColourAlpha ());
 			}
 			else
 			{
