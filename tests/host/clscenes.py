@@ -4398,7 +4398,7 @@ def kpnp_sound_pitch() -> Scene:
     return s
 
 
-# the client's developer line, once a level, for a server's KP_sound values it left out (client/cl_kpnpstate.c)
+# the client's console line, once a level, for a server's KP_sound values it left out (client/cl_kpnpstate.c)
 SOUND_DROPPED = "kp.sound: KP_sound values out of range are left out of this level's sounds"
 
 
@@ -4407,19 +4407,21 @@ def kpnp_sound_bounds() -> Scene:
     """A server that sends kp.sound's KP_sound fields out of the range KP_DRAFT_SOUND_1 allows (host_kpnp_sound: a
     start of 4,000,000,000 ms, a low-pass of 20,001 Hz, a dry share of 300, and flags with every bit the header does
     not define, which a receiver ignores) on three sounds: the client plays each without those values, prints one
-    developer line for the level, keeps the connection and plays on. The level declares the fields: the stub game looks
-    the extension up while the map spawns (soundext)."""
+    console line for the level, keeps the connection and plays on. The stub game looks the extension up on the first
+    level (soundext), after that level's classes are declared, so the second level is the one that declares the
+    fields, and the sounds are sent there."""
     k = KPNP_FIRST
-    s = new_kpnp(kpnp_sound_bounds, twin=False)
+    s = new_kpnp(kpnp_sound_bounds, frames=500, twin=False)
     s.home_files["sound/gen/short.wav"] = wav(ms=200)
-    s.cl(5, "set developer 1")
     s.cl(5, 'set host_kpnp_sound "4000000000 20001 300 4294967288"')
-    s.sv(0, "soundext")
+    s.sv(ENTER, "soundext")
+    s.sv(ENTER + 2, "changemap", MAP)
     s.sv(0, "spawn", k, BOX, 160, 96, 0)
     for i in range(3):
         s.sv(ENTER + 2 * i, "sound", k, 3 + i, "gen/short.wav", 1, 1, 0)
     s.once.append(SOUND_DROPPED)
-    s.log_never.append(CLIENT_CLOSED)
+    s.log_count[CLIENT_CLOSED] = 1  # the connection is closed once, at the end
+    s.log += [CLIENT_CLOSED + r".* reason=finished "]
     return s
 
 
