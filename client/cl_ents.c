@@ -578,19 +578,19 @@ static qboolean CL_LerpBroken (const centity_t *ent, const entity_state_t *state
 CL_EntityLink
 
 Makes an entity's state of the current frame its current state, and the direction and the
-part layout number of sides (NULL: none) its current ones. continued: lerp from the state it
+part layout number of extras (NULL: none) its current ones. continued: lerp from the state it
 had, even across dropped frames
 ==================
 */
-static void CL_EntityLink (int number, const entity_state_t *state, const entsides_t *sides, qboolean continued)
+static void CL_EntityLink (int number, const entity_state_t *state, const entextras_t *extras, qboolean continued)
 {
-	static const entsides_t	none;
+	static const entextras_t	none;
 	centity_t	*ent;
 	centdir_t	*dirs = &cl_entdirs[number];
 
 	ent = &cl_entities[number];
-	if (!sides)
-		sides = &none;
+	if (!extras)
+		extras = &none;
 
 	if (continued)
 		ent->serverframe = cl.frame.serverframe - 1;
@@ -602,7 +602,7 @@ static void CL_EntityLink (int number, const entity_state_t *state, const entsid
 		ent->trailcount = 1024;		// for diminishing rocket / grenade trails
 		// duplicate the current state so lerping doesn't hurt anything
 		ent->prev = *state;
-		dirs->prev = sides->dir;
+		dirs->prev = extras->dir;
 		CL_FrameReset (&ent->blend);
 		if (state->event == EV_OTHER_TELEPORT)
 		{
@@ -625,8 +625,8 @@ static void CL_EntityLink (int number, const entity_state_t *state, const entsid
 
 	ent->serverframe = cl.frame.serverframe;
 	ent->current = *state;
-	dirs->current = sides->dir;
-	cl_entlayouts[number] = (byte)sides->layout;
+	dirs->current = extras->dir;
+	cl_entlayouts[number] = (byte)extras->layout;
 }
 
 /*
@@ -656,13 +656,13 @@ CL_FrameEntity
 Adds an entity's whole state to a frame
 ==================
 */
-void CL_FrameEntity (frame_t *frame, const entity_state_t *s, const entsides_t *sides, qboolean continued)
+void CL_FrameEntity (frame_t *frame, const entity_state_t *s, const entextras_t *extras, qboolean continued)
 {
 	entity_state_t	*state;
 
-	state = CL_FrameState (frame, sides ? &sides->shape : NULL);
+	state = CL_FrameState (frame, extras ? &extras->shape : NULL);
 	*state = *s;
-	CL_EntityLink (s->number, state, sides, continued);
+	CL_EntityLink (s->number, state, extras, continued);
 }
 
 /*

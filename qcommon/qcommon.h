@@ -815,7 +815,7 @@ trace_t		CM_TransformedShapeTrace (const vec3_t start, const vec3_t end, const c
 #define	CM_ENTSHAPE_NONE	0		// none: the entity's upright box, or its inline model
 #define	CM_ENTSHAPE_BOX		1		// a box along the entity's own axes, about its origin
 #define	CM_ENTSHAPE_BALL	2		// a ball: its centre the middle of mins..maxs, its radius half of maxs[0] - mins[0]
-#define	CM_ENTSHAPE_MAX		4096	// each of mins and maxs within this of 0, in units (KPM_MAX_EXTENT)
+#define	CM_ENTSHAPE_MAX		4096	// each of mins and maxs within this of 0, in units (KP_ENTITY_SHAPE_MAX)
 #define	CM_ENTSHAPE_STEP	0.125f	// each of mins and maxs a multiple of this, each max above its min by this or more
 
 typedef struct
@@ -839,6 +839,9 @@ static inline qboolean CM_EntityShapeApplies (const cmentshape_t *entity, const 
 // position test when start equals end
 trace_t		CM_EntityShapeTrace (const vec3_t start, const vec3_t end, const cmshape_t *shape,
 						  const cmentshape_t *entity, const vec3_t origin, const vec3_t angles, int brushmask);
+// a ball shape turned by angles: offset is its centre (the middle of mins..maxs) from the entity's origin, radius half
+// of maxs[0] - mins[0]
+void		CM_EntityBall (const cmentshape_t *entity, const vec3_t angles, vec3_t offset, float *radius);
 // the bounds along the world's axes of an entity's own shape at origin, turned by angles
 void		CM_EntityShapeBounds (const cmentshape_t *entity, const vec3_t origin, const vec3_t angles,
 						  vec3_t mins, vec3_t maxs);

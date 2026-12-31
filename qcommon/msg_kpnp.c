@@ -546,8 +546,8 @@ const struct kpnp_table_desc *MSG_KpnpTableDescs (const int sizes[RT_NUM], int l
 			msgk_table_sized[i].entries = (uint64_t)size;
 	}
 	if (layouts > 0)
-		msgk_table_sized[(*count)++] = (kpnp_table_desc){sizeof(kpnp_table_desc), {MSGK_T_PART_LAYOUTS},
-			(uint64_t)layouts, PL_TEXT_MAX, msgk_layout_table.name};
+		msgk_table_sized[(*count)++] = (kpnp_table_desc){sizeof(kpnp_table_desc), {msgk_layout_table.table},
+			(uint64_t)layouts, (uint64_t)msgk_layout_table.length, msgk_layout_table.name};
 	return msgk_table_sized;
 }
 

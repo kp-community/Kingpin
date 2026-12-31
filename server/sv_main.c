@@ -1219,7 +1219,8 @@ void SV_PrepWorldFrame (void)
 }
 
 
-// the game's frame, timed as the library's own share, then what the server keeps of the library's entities
+// runs the game's frame, timed as the library's own share, then clears the direction, shape and layout number of each
+// entity the frame left not in use
 static void SV_CallRunFrame (void)
 {
 	double	lag_t0 = cl_lag_on ? CL_LagMs () : 0;
@@ -1230,9 +1231,7 @@ static void SV_CallRunFrame (void)
 		cl_lag_game_ms += CL_LagMs () - lag_t0;
 	if (perf_on)
 		perf_game_s += KPLog_Time () - perf_t;
-	SV_EntityDirectionSweep ();
-	SV_EntityShapeExpire ();
-	SV_PartLayoutSweep ();
+	SV_EntityFrameEnd ();
 }
 
 /*

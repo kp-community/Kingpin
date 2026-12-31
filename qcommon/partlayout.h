@@ -21,21 +21,22 @@ See the GNU General Public License for more details.
 #define QCOMMON_PARTLAYOUT_H
 
 #include "../game/q_shared.h"
+#include "../game/kp_entity.h"
 
 #define	PL_PART_BITS		10		// model parts 0 to 7, the model, the attached models
-#define	PL_PART_MODEL		(1u << 8)
-#define	PL_PART_ATTACHED	(1u << 9)
-#define	PL_PART_ALL			0x3ffu
-#define	PL_MAX_GROUPS		PL_PART_BITS	// masks are disjoint and not empty
-#define	PL_MAX_LAYOUTS		255
+#define	PL_PART_MODEL		KP_ENTITY_LAYOUT_MODEL
+#define	PL_PART_ATTACHED	KP_ENTITY_LAYOUT_ATTACHED
+#define	PL_PART_ALL			KP_ENTITY_LAYOUT_ALL
+#define	PL_MAX_GROUPS		KP_ENTITY_LAYOUT_GROUPS
+#define	PL_MAX_LAYOUTS		KP_ENTITY_LAYOUT_MAX
 #define	PL_TABLE_ENTRIES	(PL_MAX_LAYOUTS + 1)
-#define	PL_TURN_ENTITY		0u
-#define	PL_TURN_DIRECTION	1u
-#define	PL_FRAME_ENTITY		0u
-#define	PL_FRAME_FIXED		1u
-#define	PL_MAX_FACTOR		16.0f
-#define	PL_MAX_LENGTH		4096.0f
-#define	PL_MAX_FRAME		65535u
+#define	PL_TURN_ENTITY		KP_ENTITY_LAYOUT_TURN_ENTITY
+#define	PL_TURN_DIRECTION	KP_ENTITY_LAYOUT_TURN_DIRECTION
+#define	PL_FRAME_ENTITY		KP_ENTITY_LAYOUT_FRAME_ENTITY
+#define	PL_FRAME_FIXED		KP_ENTITY_LAYOUT_FRAME_FIXED
+#define	PL_MAX_FACTOR		KP_ENTITY_LAYOUT_MAX_FACTOR
+#define	PL_MAX_LENGTH		KP_ENTITY_LAYOUT_MAX_LENGTH
+#define	PL_MAX_FRAME		KP_ENTITY_LAYOUT_MAX_FRAME
 #define	PL_GROUP_WORDS		16
 #define	PL_GROUP_TEXT		(PL_GROUP_WORDS * 8)			// 128 hexadecimal digits a group
 #define	PL_TEXT_MAX			(PL_MAX_GROUPS * PL_GROUP_TEXT)	// 1280

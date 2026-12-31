@@ -20,28 +20,8 @@ See the GNU General Public License for more details.
 
 #define	PL_WORD_TEXT	(PL_GROUP_TEXT / PL_GROUP_WORDS)	// hexadecimal digits a word
 
-// where each word of a group's text lies in the record, in the text's order: the unsigned members are their values,
-// the reals their binary32 bits
-static const size_t pl_words[PL_GROUP_WORDS] =
-{
-	offsetof (partgroup_t, parts),
-	offsetof (partgroup_t, turn),
-	offsetof (partgroup_t, yaw_factor),
-	offsetof (partgroup_t, pitch_factor),
-	offsetof (partgroup_t, yaw_min),
-	offsetof (partgroup_t, yaw_max),
-	offsetof (partgroup_t, pitch_min),
-	offsetof (partgroup_t, pitch_max),
-	offsetof (partgroup_t, pivot),
-	offsetof (partgroup_t, pivot) + sizeof(float),
-	offsetof (partgroup_t, pivot) + 2 * sizeof(float),
-	offsetof (partgroup_t, offset),
-	offsetof (partgroup_t, offset) + sizeof(float),
-	offsetof (partgroup_t, offset) + 2 * sizeof(float),
-	offsetof (partgroup_t, frame_rule),
-	offsetof (partgroup_t, frame)
-};
-
+// a group's text is its record's members in order, one word each: the unsigned members their values, the reals their
+// binary32 bits. So word w lies w words into the record
 _Static_assert (sizeof(unsigned) == sizeof(uint32_t) && sizeof(float) == sizeof(uint32_t),
 	"each member of a group is one word of its text");
 _Static_assert (sizeof(partgroup_t) == PL_GROUP_WORDS * sizeof(uint32_t), "a group's words are the whole record");
@@ -116,7 +96,7 @@ int PL_LayoutText (const partgroup_t *groups, int count, char *text, size_t size
 	{
 		for (w = 0; w < PL_GROUP_WORDS; w++, out += PL_WORD_TEXT)
 		{
-			memcpy (&word, (const byte *)&groups[i] + pl_words[w], sizeof(word));
+			memcpy (&word, (const byte *)&groups[i] + w * sizeof(uint32_t), sizeof(word));
 			PL_WriteWord (word, out);
 		}
 	}
@@ -158,7 +138,7 @@ int PL_ParseLayout (const char *text, size_t n, partgroup_t groups[PL_MAX_GROUPS
 		{
 			if (!PL_ReadWord (text, &word))
 				return 0;
-			memcpy ((byte *)&parsed[i] + pl_words[w], &word, sizeof(word));
+			memcpy ((byte *)&parsed[i] + w * sizeof(uint32_t), &word, sizeof(word));
 		}
 	}
 	if (!PL_GroupsValid (parsed, count))

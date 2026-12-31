@@ -369,6 +369,22 @@ trace_t CM_EntityShapeTrace (const vec3_t start, const vec3_t end, const cmshape
 	return fake_shape (&call);
 }
 
+// the ball as cmodel.c gives it: the middle of mins..maxs turned out of the entity's frame (CMO_EntityAxes' frame:
+// AngleVectors with the roll negated, left minus right), and half of maxs[0] - mins[0]
+void CM_EntityBall (const cmentshape_t *entity, const vec3_t angles, vec3_t offset, float *radius)
+{
+	vec3_t	turn, forward, right, up, middle;
+	int		i;
+
+	VectorSet (turn, angles[PITCH], angles[YAW], -angles[ROLL]);
+	AngleVectors (turn, forward, right, up);
+	for (i = 0 ; i < 3 ; i++)
+		middle[i] = (entity->mins[i] + entity->maxs[i]) * 0.5f;
+	for (i = 0 ; i < 3 ; i++)
+		offset[i] = middle[0] * forward[i] - middle[1] * right[i] + middle[2] * up[i];
+	*radius = (entity->maxs[0] - entity->mins[0]) * 0.5f;
+}
+
 void CM_EntityShapeBounds (const cmentshape_t *entity, const vec3_t origin, const vec3_t angles, vec3_t mins,
 	vec3_t maxs)
 {

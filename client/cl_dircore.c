@@ -16,21 +16,11 @@ See the GNU General Public License for more details.
 
 #include <math.h>
 #include "cl_dircore.h"
+#include "../qcommon/cmobox.h"
 
 #define DIR_RAD2DEG		(180.0f / (float)M_PI)
 #define DIR_LEVEL_EPSILON	1e-6f	// below this, the square of the forward axis's level length: the axis is vertical
 #define DIR_LIFT		24.0f	// the renderer lifts a model by this many units for each unit of its scale value
-
-// an angle taken to -180 to 180
-static float CL_DirWrap (float a)
-{
-	a = fmodf (a, 360);
-	if (a >= 180)
-		return a - 360;
-	if (a < -180)
-		return a + 360;
-	return a;
-}
 
 qboolean CL_DirLerp (const entdir_t *prev, const entdir_t *current, float frac, float out[2])
 {
@@ -39,24 +29,11 @@ qboolean CL_DirLerp (const entdir_t *prev, const entdir_t *current, float frac, 
 	if (!current->set)
 		return false;
 	for (i=PITCH ; i<=YAW ; i++)
-		out[i] = prev->set ? CL_DirWrap (LerpAngle (prev->angles[i], current->angles[i], frac)) : current->angles[i];
+		out[i] = prev->set ? DirAngleReduced (LerpAngle (prev->angles[i], current->angles[i], frac)) : current->angles[i];
 	return true;
 }
 
-// the axes a model with these angles is drawn along: forward, left and up. The renderer turns a model as a view by its
-// yaw and pitch (a positive pitch puts the nose down) and the other way by its roll (a positive roll the right side up)
-static void CL_DirModelAxes (const vec3_t angles, vec3_t axes[3])
-{
-	vec3_t	view, right;
-
-	view[PITCH] = angles[PITCH];
-	view[YAW] = angles[YAW];
-	view[ROLL] = -angles[ROLL];
-	AngleVectors (view, axes[0], right, axes[2]);
-	VectorNegate (right, axes[1]);
-}
-
-// the model angles of axes (forward, left and up, as CL_DirModelAxes gives them): the pitch from -90 to 90, from the
+// the model angles of axes (forward, left and up, as CMO_EntityAxes gives them): the pitch from -90 to 90, from the
 // forward axis's fall against its level length. With the forward axis vertical the yaw comes from the left axis and
 // the roll is 0
 static void CL_DirModelAngles (vec3_t axes[3], vec3_t out)
@@ -116,9 +93,9 @@ static void CL_DirLevelTurn (float yaw, const float dir[2], float turn[2], float
 	if (dir[PITCH] > 90 || dir[PITCH] < -90)
 	{
 		turn[PITCH] = (dir[PITCH] > 0 ? 180 : -180) - dir[PITCH];
-		*line_yaw = CL_DirWrap (dir[YAW] + 180);
+		*line_yaw = DirAngleReduced (dir[YAW] + 180);
 	}
-	turn[YAW] = CL_DirWrap (*line_yaw - yaw);
+	turn[YAW] = DirAngleReduced (*line_yaw - yaw);
 }
 
 // the local turn by dir of an entity drawn along entity at yaw: dir's forward axis taken along the entity's axes. Along
@@ -136,7 +113,7 @@ static void CL_DirLocalTurn (vec3_t entity[3], float yaw, const float dir[2], fl
 	level = f * f + l * l;
 	turn[PITCH] = -atan2f (u, sqrtf (level)) * DIR_RAD2DEG;
 	if (level < DIR_LEVEL_EPSILON)
-		turn[YAW] = CL_DirWrap (dir[YAW] + (dir[PITCH] > 90 || dir[PITCH] < -90 ? 180 : 0) - yaw);
+		turn[YAW] = DirAngleReduced (dir[YAW] + (dir[PITCH] > 90 || dir[PITCH] < -90 ? 180 : 0) - yaw);
 	else
 		turn[YAW] = atan2f (l, f) * DIR_RAD2DEG;
 }
@@ -171,7 +148,7 @@ static qboolean CL_DirTurn (const vec3_t angles, vec3_t entity[3], const float d
 		return true;
 	}
 	VectorSet (local, turn[PITCH], turn[YAW], 0);
-	CL_DirModelAxes (local, axes);
+	CMO_EntityAxes (local, axes);
 	for (i=0 ; i<3 ; i++)
 		CL_DirApply (entity, axes[i], turned[i]);
 	CL_DirModelAngles (turned, out);
@@ -189,7 +166,7 @@ static void CL_DirShift (vec3_t entity[3], const vec3_t angles, float scale, con
 	CL_DirApply (entity, moved, shift);
 	if (!CL_DirZero (about))
 	{
-		CL_DirModelAxes (angles, axes);
+		CMO_EntityAxes (angles, axes);
 		CL_DirApply (axes, about, back);
 		VectorSubtract (shift, back, shift);
 	}
@@ -228,7 +205,7 @@ void CL_DirGroupPose (const vec3_t angles, float scale, const float *dir, const 
 	if (!turned && CL_DirZero (group->offset))
 		return;		// with no arithmetic
 	if (moves || angles[PITCH] != 0 || angles[ROLL] != 0)
-		CL_DirModelAxes (angles, entity);
+		CMO_EntityAxes (angles, entity);
 	if (turned && CL_DirTurn (angles, entity, dir, group, out->angles))
 	{
 		if (moves)

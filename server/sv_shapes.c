@@ -25,26 +25,12 @@ void SV_EntityShapesClear (void)
 	sv_shape_count = 0;
 }
 
-static void SV_EntityShapeDrop (int number)
+void SV_EntityShapeDrop (int number)
 {
 	if (sv_shapes[number].kind == CM_ENTSHAPE_NONE)
 		return;
 	memset (&sv_shapes[number], 0, sizeof(sv_shapes[number]));
 	sv_shape_count--;
-}
-
-void SV_EntityShapeExpire (void)
-{
-	int		e, end;
-
-	if (!sv_shape_count || !ge || !ge->edicts)
-		return;
-	end = ge->num_edicts < MAX_EDICTS ? ge->num_edicts : MAX_EDICTS;
-	for (e = 0; e < end; e++)
-	{
-		if (!EDICT_NUM (e)->inuse)
-			SV_EntityShapeDrop (e);
-	}
 }
 
 void SV_SetEntityShape (int number, const cmentshape_t *shape)

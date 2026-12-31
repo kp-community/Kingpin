@@ -410,7 +410,7 @@ typedef struct
 	entdir_t		dir;		// its direction (dir.set false: none)
 	cmentshape_t	shape;		// the shape it collides as (kind CM_ENTSHAPE_NONE: none)
 	int				layout;		// its part layout number, 0 none
-} entsides_t;
+} entextras_t;
 
 // Kingpin client globals (CL_ClearState resets the first three)
 extern	int			cl_num_lightflares;	// lightflares[] fill count, from CS_LIGHTFLARES strings ("%i %i %f %f %f %f", in cl_lightflare_pool)
@@ -891,10 +891,10 @@ void CL_RegisterModelSkins (int index);		// every skin in model index's list (cl
 void CL_RegisterModelEntry (int index, char *name);
 void CL_SetModelLighting (entity_state_t *s, unsigned lightbits);	// from the light bits (MSG_ModelLightingBits)
 void CL_FrameClock (void);					// cl.frame's server time, and the client's clock against it
-// continued: in the last frame read; sides: the entity's direction, shape and part layout number in it, NULL for none
+// continued: in the last frame read; extras: the entity's direction, shape and part layout number in it, NULL for none
 // of them. The caller checks s->number is below MAX_EDICTS, and sets frame->parse_entities to cl.parse_entities and
 // frame->num_entities to 0 before the frame's first entity.
-void CL_FrameEntity (frame_t *frame, const entity_state_t *s, const entsides_t *sides, qboolean continued);
+void CL_FrameEntity (frame_t *frame, const entity_state_t *s, const entextras_t *extras, qboolean continued);
 void CL_FrameArrived (void);				// cl.frame is complete
 void CL_ServerCommand (const char *text);	// a console command to the server
 qboolean CL_LoadLevel (unsigned *checksum);	// loads the collision map: false when checksum is not the server's

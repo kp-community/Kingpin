@@ -456,7 +456,7 @@ typedef struct
 } moveclip_t;
 
 
-static const cmshape_t	sv_point = { NULL, 0 };	// a shape of no size: CM_EntityShapeTrace's point
+const cmshape_t	sv_point = { NULL, 0 };
 
 /*
 =============
@@ -836,29 +836,22 @@ NULL for its box, upright
 static const cmshape_t *SV_MoverShape (const edict_t *ent, cmshape_t *shape, cmobox_t *box, vec3_t offset)
 {
 	const cmentshape_t	*own;
-	vec3_t				axis[3], centre;
-	int					i;
 
 	VectorClear (offset);
 	own = SV_EntityShapeRecord ((int)NUM_FOR_EDICT (ent));
 	if (!CM_EntityShapeApplies (own, ent->s.angles))
 		return NULL;
-	CMO_EntityAxes (ent->s.angles, axis);
 	if (own->kind == CM_ENTSHAPE_BOX)
 	{
-		memcpy (box->axis, axis, sizeof(box->axis));
+		CMO_EntityAxes (ent->s.angles, box->axis);
 		VectorCopy (own->mins, box->mins);
 		VectorCopy (own->maxs, box->maxs);
 		shape->box = box;
 		shape->radius = 0;
 		return shape;
 	}
-	for (i = 0 ; i < 3 ; i++)
-		centre[i] = 0.5f * (own->mins[i] + own->maxs[i]);
-	for (i = 0 ; i < 3 ; i++)
-		offset[i] = centre[0] * axis[0][i] + centre[1] * axis[1][i] + centre[2] * axis[2][i];
+	CM_EntityBall (own, ent->s.angles, offset, &shape->radius);
 	shape->box = NULL;
-	shape->radius = 0.5f * (own->maxs[0] - own->mins[0]);
 	return shape;
 }
 

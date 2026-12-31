@@ -25,6 +25,9 @@ See the GNU General Public License for more details.
 //                       absent; size 0 and -1: none
 //                       each member reaches its call with its arguments and returns its status      members
 //   SV_EntityUsed       the flag SV_ExtensionRequested answers, asked for KP_DRAFT_ENTITY_1         used
+//   SV_EntityFrameEnd   each entity 1 to num_edicts - 1 not in use dropped from the three stores;   frame_end
+//                       num_edicts above MAX_EDICTS: to MAX_EDICTS - 1 only; entity 0 never; nothing
+//                       before the extension is looked up, without edicts or without a game
 #include "acutest.h"
 #include "fakes.h"
 #include "../../server/server.h"
@@ -140,6 +143,27 @@ int32_t KP_EXT_CALL SV_LayoutSet (int32_t entity, int32_t layout)
 	called.layout = layout;
 	return 19;
 }
+
+// the stores' drops: how many times each entity was dropped from each (0 direction, 1 shape, 2 layout number)
+static int				dropped[3][MAX_EDICTS];
+
+void SV_EntityDirectionDrop (int number)
+{
+	dropped[0][number]++;
+}
+
+void SV_EntityShapeDrop (int number)
+{
+	dropped[1][number]++;
+}
+
+void SV_EntityPartLayoutDrop (int number)
+{
+	dropped[2][number]++;
+}
+
+game_export_t			*ge;
+static game_export_t	test_ge;
 
 // the table SV_EntityRegister gives
 static const kp_entity_draft1_t *Table (void)
@@ -268,10 +292,54 @@ static void test_used (void)
 	TEST_CHECK (requested_name && !strcmp (requested_name, KP_ENTITY_DRAFT1));
 }
 
+// whether entity e was dropped from all three stores count times
+static qboolean DroppedFromAll (int e, int count)
+{
+	return dropped[0][e] == count && dropped[1][e] == count && dropped[2][e] == count;
+}
+
+// after the library's frame each entity from 1 to num_edicts - 1 (MAX_EDICTS - 1 at most) that is not in use is
+// dropped from the three stores; nothing is read while the library has not looked the extension up, or has no edicts
+static void test_frame_end (void)
+{
+	edict_t	*edicts = calloc (MAX_EDICTS, sizeof(edict_t));	// exactly MAX_EDICTS: a read past it is one a sanitizer sees
+	int		e;
+
+	TEST_ASSERT (edicts != NULL);
+	for (e = 0; e < MAX_EDICTS; e++)
+		edicts[e].inuse = e != 3 && e != 7;
+	edicts[0].inuse = false;
+	test_ge.edicts = edicts;
+	test_ge.edict_size = (int)sizeof(edict_t);
+	test_ge.num_edicts = 7;
+	ge = &test_ge;
+	memset (dropped, 0, sizeof(dropped));
+	requested = false;
+	SV_EntityFrameEnd ();
+	TEST_CHECK (DroppedFromAll (3, 0));
+	requested = true;
+	SV_EntityFrameEnd ();
+	for (e = 0; e < MAX_EDICTS; e++)
+		TEST_CHECK_ (DroppedFromAll (e, e == 3), "entity %d", e);
+	test_ge.num_edicts = MAX_EDICTS + 2;
+	edicts[MAX_EDICTS - 1].inuse = false;
+	SV_EntityFrameEnd ();
+	TEST_CHECK (DroppedFromAll (3, 2) && DroppedFromAll (7, 1) && DroppedFromAll (MAX_EDICTS - 1, 1));
+	TEST_CHECK (DroppedFromAll (0, 0));
+	test_ge.edicts = NULL;
+	SV_EntityFrameEnd ();
+	ge = NULL;
+	SV_EntityFrameEnd ();
+	TEST_CHECK (DroppedFromAll (3, 2));
+	requested = false;
+	free (edicts);
+}
+
 TEST_LIST = {
 	{ "registered", test_registered },
 	{ "cut_short", test_cut_short },
 	{ "members", test_members },
 	{ "used", test_used },
+	{ "frame_end", test_frame_end },
 	{ NULL, NULL }
 };

@@ -110,9 +110,9 @@ kp_unit_test(movelevel ../../qcommon/movelevel.c ../../qcommon/movewatch.c ${_mo
 # module's tape (movecode_vehicle)
 kp_unit_test(svmove ../../server/sv_move.c ../../qcommon/movelevel.c ../../qcommon/movewatch.c ${_movecode} ../../qcommon/pmove.c)
 kp_unit_test(movecode_vehicle ${_movecode})
-# the entity extension's table for game libraries (sv_entity.c): its name, size and members
+# the entity extension's table for game libraries (sv_entity.c): its name, size and members, and the end of a frame
 kp_unit_test(sventity ../../server/sv_entity.c)
-# an entity's direction for game libraries (sv_entdir.c): the calls' statuses, the level and the sweep, with the
+# an entity's direction for game libraries (sv_entdir.c): the calls' statuses, the level and a drop, with the
 # extension registry and its entity check (sv_ext.c)
 kp_unit_test(sventdir ../../server/sv_entdir.c ../../server/sv_ext.c)
 # an entity's own shape for game libraries (sv_entshape.c): the calls' checks and statuses, with the registry

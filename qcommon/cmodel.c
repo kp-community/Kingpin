@@ -2069,6 +2069,20 @@ static void CM_EntityMiddle (const cmentshape_t *entity, const cmplaced_t *frame
 
 /*
 ==================
+CM_EntityBall
+==================
+*/
+void		CM_EntityBall (const cmentshape_t *entity, const vec3_t angles, vec3_t offset, float *radius)
+{
+	cmplaced_t	frame;
+
+	CM_EntityFrame (vec3_origin, angles, &frame);
+	CM_EntityMiddle (entity, &frame, offset);
+	*radius = (entity->maxs[0] - entity->mins[0]) * 0.5f;
+}
+
+/*
+==================
 CM_EntityReach
 
 Whether a sweep can reach an entity's shape, by bounds alone (no trigonometry): the box from start to end grown by the
@@ -2215,9 +2229,9 @@ static trace_t CM_EntityShapeSweep (const vec3_t start, const vec3_t end, const 
 	vec3_t		mins, maxs;
 	trace_t		trace;
 
-	CM_EntityFrame (origin, angles, &frame);
 	if (entity->kind == CM_ENTSHAPE_BOX)
 	{
+		CM_EntityFrame (origin, angles, &frame);
 		VectorCopy (entity->mins, mins);
 		VectorCopy (entity->maxs, maxs);
 		frame.headnode = CM_HeadnodeForBox (mins, maxs);
@@ -2227,9 +2241,8 @@ static trace_t CM_EntityShapeSweep (const vec3_t start, const vec3_t end, const 
 		return trace;
 	}
 
-	CM_EntityMiddle (entity, &frame, ball.middle);
+	CM_EntityBall (entity, angles, ball.middle, &ball.radius);
 	VectorAdd (origin, ball.middle, ball.centre);
-	ball.radius = (entity->maxs[0] - entity->mins[0]) * 0.5f;
 	if (shape->box && !CM_BoxPoint (shape->box))
 		trace = CM_BallFromBox (start, end, shape->box, &ball);
 	else

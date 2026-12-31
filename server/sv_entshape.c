@@ -14,8 +14,8 @@ See the GNU General Public License for more details.
 */
 // sv_entshape.c: the shape calls of KP_DRAFT_ENTITY_1 (game/kp_entity.h, whose comments are their rules). Each call
 // checks its entity with SV_LibraryEntity (sv_ext.c), then its values in the header's order, and hands what passes to
-// the world (sv_world.c: SV_SetEntityShape, SV_EntitiesTouch, SV_SweepEntity), which keeps each entity's shape and
-// collides with it. Nothing is kept here.
+// the shape store (sv_shapes.c: SV_SetEntityShape) and the world (sv_world.c: SV_EntitiesTouch, SV_SweepEntity).
+// Nothing is kept here.
 
 #include "server.h"
 #include "sv_entity.h"

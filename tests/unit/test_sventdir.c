@@ -25,12 +25,10 @@ See the GNU General Public License for more details.
 //                                Set: NaN, +inf, -inf in either angle: BAD_VALUE; finite: OK
 //                                a refused Set keeps the direction the entity had                   refused_keeps
 //                                Set's angles kept from -180 to 180 (725, -190, 180, -180, 1e9)     angles
-//                                Clear of an entity with a direction and of one without             clear, count_kept
+//                                Clear of an entity with a direction and of one without             clear
 //   SV_EntityDirection           -1, MAX_EDICTS: none; 0 and MAX_EDICTS - 1: by what was set        lookup_edges
 //   SV_EntityDirectionsClear     every direction cleared                                            begin
-//   SV_EntityDirectionSweep      only an entity not in use loses its direction; nothing with none   sweep
-//                                no game: nothing                                                   statuses
-//                                with num_edicts above MAX_EDICTS, up to MAX_EDICTS - 1 only        sweep_cap
+//   SV_EntityDirectionDrop       the entity's direction dropped, the others' kept; none: nothing    drop
 #include "acutest.h"
 #include "fakes.h"
 #include "../../server/server.h"
@@ -116,7 +114,6 @@ static void test_statuses (void)
 	ge = NULL;
 	TEST_CHECK (SV_DirectionSet (2, 0, 0) == KP_ENTITY_BAD_ENTITY);
 	TEST_CHECK (SV_DirectionClear (2) == KP_ENTITY_BAD_ENTITY);
-	SV_EntityDirectionSweep ();
 	Check (2, true, 10, 30);
 }
 
@@ -166,22 +163,6 @@ static void test_clear (void)
 	Check (3, false, 0, 0);
 }
 
-// Clear of an entity without a direction, and a second Set of one, leave the count of those with one right: the
-// sweep still finds the entity that has one
-static void test_count_kept (void)
-{
-	Start (TEST_EDICTS);
-	TEST_CHECK (SV_DirectionSet (2, 30, 10) == KP_ENTITY_OK);
-	TEST_CHECK (SV_DirectionSet (2, 40, 10) == KP_ENTITY_OK);
-	TEST_CHECK (SV_DirectionSet (3, 50, 10) == KP_ENTITY_OK);
-	TEST_CHECK (SV_DirectionClear (3) == KP_ENTITY_OK);
-	TEST_CHECK (SV_DirectionClear (3) == KP_ENTITY_OK);
-	TEST_CHECK (SV_DirectionClear (4) == KP_ENTITY_OK);
-	test_edicts[2].inuse = false;
-	SV_EntityDirectionSweep ();
-	Check (2, false, 0, 0);
-}
-
 // the snapshot's lookup: none outside 0 to MAX_EDICTS - 1, and the last entity's direction at the end of the range
 static void test_lookup_edges (void)
 {
@@ -202,40 +183,19 @@ static void test_begin (void)
 	SV_EntityDirectionsClear ();
 	Check (1, false, 0, 0);
 	Check (TEST_EDICTS - 1, false, 0, 0);
-	test_edicts[1].inuse = false;
-	SV_EntityDirectionSweep ();
-	Check (1, false, 0, 0);
 }
 
-// after the library's frame, an entity not in use loses its direction and one in use keeps it; with none, nothing
-static void test_sweep (void)
+// Drop takes one entity's direction and leaves the others'; dropping an entity without one changes nothing
+static void test_drop (void)
 {
 	Start (TEST_EDICTS);
-	SV_EntityDirectionSweep ();
-	Check (2, false, 0, 0);
 	TEST_CHECK (SV_DirectionSet (2, 30, 10) == KP_ENTITY_OK);
-	TEST_CHECK (SV_DirectionSet (3, 60, 20) == KP_ENTITY_OK);
 	TEST_CHECK (SV_DirectionSet (TEST_EDICTS - 1, 90, 30) == KP_ENTITY_OK);
-	test_edicts[3].inuse = false;
-	test_edicts[TEST_EDICTS - 1].inuse = false;
-	SV_EntityDirectionSweep ();
+	SV_EntityDirectionDrop (TEST_EDICTS - 1);
+	SV_EntityDirectionDrop (3);
 	Check (2, true, 10, 30);
 	Check (3, false, 0, 0);
 	Check (TEST_EDICTS - 1, false, 0, 0);
-	test_edicts[3].inuse = true;		// the number used again: it has no direction
-	Check (3, false, 0, 0);
-}
-
-// with num_edicts above MAX_EDICTS the sweep reads the edicts up to MAX_EDICTS - 1 only (the fake game has no more)
-static void test_sweep_cap (void)
-{
-	Start (MAX_EDICTS + 2);
-	TEST_CHECK (SV_DirectionSet (MAX_EDICTS - 2, 30, 10) == KP_ENTITY_OK);
-	TEST_CHECK (SV_DirectionSet (MAX_EDICTS - 1, 30, 10) == KP_ENTITY_OK);
-	test_edicts[MAX_EDICTS - 1].inuse = false;
-	SV_EntityDirectionSweep ();
-	Check (MAX_EDICTS - 2, true, 10, 30);
-	Check (MAX_EDICTS - 1, false, 0, 0);
 }
 
 TEST_LIST =
@@ -244,10 +204,8 @@ TEST_LIST =
 	{ "refused_keeps", test_refused_keeps },
 	{ "angles", test_angles },
 	{ "clear", test_clear },
-	{ "count_kept", test_count_kept },
 	{ "lookup_edges", test_lookup_edges },
 	{ "begin", test_begin },
-	{ "sweep", test_sweep },
-	{ "sweep_cap", test_sweep_cap },
+	{ "drop", test_drop },
 	{ NULL, NULL }
 };

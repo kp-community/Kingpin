@@ -242,11 +242,9 @@ static int SV_AntilagShotTime (const edict_t *shooter, const vec3_t mins, const 
 // shape, ent's solid SOLID_BBOX or SOLID_TRIGGER and finite angles, as SV_EntityShape decides), else its box
 static qboolean SV_AntilagInside (const edict_t *ent, const lagbox_t *box, const vec3_t start)
 {
-	static const cmshape_t	point = { NULL, 0 };
-
 	if ((ent->solid != SOLID_BBOX && ent->solid != SOLID_TRIGGER) || !CM_EntityShapeApplies (&box->shape, box->angles))
 		return SV_LagBoxContains (box, start);
-	return CM_EntityShapeTrace (start, start, &point, &box->shape, box->origin, box->angles, MASK_ALL).startsolid;
+	return CM_EntityShapeTrace (start, start, &sv_point, &box->shape, box->origin, box->angles, MASK_ALL).startsolid;
 }
 
 static qboolean SV_AntilagSameShape (const cmentshape_t *a, const cmentshape_t *b)

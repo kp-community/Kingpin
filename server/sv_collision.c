@@ -55,10 +55,9 @@ static qboolean SV_SweepBox (const float *mins, const float *maxs, vec3_t mn, ve
 ===============
 SV_CollisionShape
 
-What a sweep meets in an entity that can be hit: the clip tree SV_TouchHullForEntity gives (a trigger volume's inline
-model when its model index names one, else its box; a SOLID_BSP or SOLID_BBOX entity's gi.trace hull) and the angles
-it is turned by (only a SOLID_BSP entity's), and the entity's own shape when it has one (SV_EntityShape; NULL
-otherwise), which then takes the tree's place. False when the entity cannot be hit now.
+What a sweep meets in an entity that can be hit: its own shape when it has one (SV_EntityShape), else the clip tree
+SV_TouchHullForEntity gives, turned by angles (zeros unless the entity is SOLID_BSP). False when the entity cannot be
+hit now.
 ===============
 */
 static qboolean SV_CollisionShape (edict_t *ent, int *headnode, float **angles, const cmentshape_t **shape)
@@ -69,11 +68,13 @@ static qboolean SV_CollisionShape (edict_t *ent, int *headnode, float **angles, 
 		return false;
 	if (ent->solid != SOLID_TRIGGER && ent->solid != SOLID_BBOX && ent->solid != SOLID_BSP)
 		return false;
+	*shape = SV_EntityShape (ent);
+	if (*shape)
+		return true;
 	if (!SV_TouchHullForEntity (ent, headnode))
 		return false;
 	if (ent->solid == SOLID_BSP)
 		*angles = ent->s.angles;
-	*shape = SV_EntityShape (ent);
 	return true;
 }
 

@@ -20,8 +20,7 @@ See the GNU General Public License for more details.
 // Partitions (what is tested, the classes, case):
 //
 //   the store            set, kind none clears, numbers outside the store, clear all           store_set_and_clear
-//   expiry               in use kept, freed lost, the last number of the store, numbers at or     store_expire
-//                        past num_edicts or MAX_EDICTS not read, no game
+//   Drop                 the entity's shape lost, the others' kept; one without a shape: none  store_drop
 //   the target rule      SOLID_BBOX, SOLID_TRIGGER: the shape; SOLID_BSP, SOLID_NOT, not in use,   target_rule
 //                        an angle NaN or infinite: none, the record kept
 //   linking              every solid kind without a shape: the base's abs box and packed solid    link_without_shapes
@@ -244,40 +243,26 @@ static void test_store_set_and_clear (void)
 	TEST_CHECK (SV_EntityShapeRecord (5)->kind == CM_ENTSHAPE_NONE);
 }
 
-static void test_store_expire (void)
+// Drop takes one entity's shape and keeps the others; dropping one without a shape keeps the count, so a shaped entity
+// still collides as its shape
+static void test_store_drop (void)
 {
 	cmentshape_t	box = shape_box (8);
-	static const int	shaped[] = {3, 4, 60, MAX_EDICTS - 1};
-	int				i;
+	edict_t			*ent;
 
 	world ();
-	for (i = 0 ; i < (int)(sizeof(shaped) / sizeof(shaped[0])) ; i++)
-	{
-		edicts[shaped[i]].inuse = true;
-		SV_SetEntityShape (shaped[i], &box);
-	}
-	edicts[4].inuse = false;
-	edicts[60].inuse = false;		// at or past num_edicts (100): not read
-	game.num_edicts = 60;
-	SV_EntityShapeExpire ();
-	TEST_CHECK (SV_EntityShapeRecord (3)->kind == CM_ENTSHAPE_BOX);
+	ent = standing (3, 0, 0, 0);
+	standing (4, 100, 0, 0);
+	SV_SetEntityShape (3, &box);
+	SV_SetEntityShape (4, &box);
+	SV_EntityShapeDrop (4);
+	SV_EntityShapeDrop (5);
+	SV_EntityShapeDrop (4);
 	TEST_CHECK (SV_EntityShapeRecord (4)->kind == CM_ENTSHAPE_NONE);
-	TEST_CHECK (SV_EntityShapeRecord (60)->kind == CM_ENTSHAPE_BOX);
-
-	// num_edicts past the store: the store's last number is read, nothing past it
-	game.num_edicts = NUM_EDICTS;
-	edicts[MAX_EDICTS - 1].inuse = false;
-	SV_EntityShapeExpire ();
-	TEST_CHECK (SV_EntityShapeRecord (60)->kind == CM_ENTSHAPE_NONE);
-	TEST_CHECK (SV_EntityShapeRecord (MAX_EDICTS - 1)->kind == CM_ENTSHAPE_NONE);
 	TEST_CHECK (SV_EntityShapeRecord (3)->kind == CM_ENTSHAPE_BOX);
-
-	// no game library: nothing read
-	edicts[3].inuse = false;
-	ge = NULL;
-	SV_EntityShapeExpire ();
-	ge = &game;
-	TEST_CHECK (SV_EntityShapeRecord (3)->kind == CM_ENTSHAPE_BOX);
+	TEST_CHECK (SV_EntityShape (ent) == SV_EntityShapeRecord (3));
+	SV_EntityShapeDrop (3);
+	TEST_CHECK (SV_EntityShape (ent) == NULL);
 }
 
 static void test_target_rule (void)
@@ -927,7 +912,7 @@ TEST_LIST =
 {
 	{ "record_outside", test_record_outside },
 	{ "store_set_and_clear", test_store_set_and_clear },
-	{ "store_expire", test_store_expire },
+	{ "store_drop", test_store_drop },
 	{ "target_rule", test_target_rule },
 	{ "link_without_shapes", test_link_without_shapes },
 	{ "link_with_shape", test_link_with_shape },

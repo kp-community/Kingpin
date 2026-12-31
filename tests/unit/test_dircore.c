@@ -13,18 +13,16 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 See the GNU General Public License for more details.
 */
 // unit tests of an entity's direction as the scene draws it (client/cl_dircore.c). The header is included alone: it
-// compiles with nothing but game/q_shared.h and qcommon/partlayout.h, which it includes itself.
+// compiles with nothing but the headers it includes itself.
 //
-// A group's pose is checked against game/kp_entity.h's words, worked out here in doubles from rotation matrices in
-// the frame the renderer draws a model in:
-// a model is turned by its yaw about z, then by its pitch about y (a positive pitch puts the nose down), then by minus
-// its roll about x. Its columns are the model's forward, left and up axes in the world. The frame the scene draws a
-// model in is also the one an entity's own collision shape turns by (qcommon/cmobox.c, CMO_EntityAxes): the two are
-// pinned together.
+// A group's pose is checked against the rules of game/kp_entity.h, worked out here in doubles from rotation matrices
+// in the frame the renderer draws a model in: turned by its yaw about z, then by its pitch about y (a positive pitch
+// puts the nose down), then by minus its roll about x. The matrix's columns are the model's forward, left and up axes
+// in the world.
 #include <math.h>
 #include "acutest.h"
 #include "../../client/cl_dircore.h"
-// the unit under test, with its static CL_DirModelAxes
+// the unit under test, with its static helpers
 #include "../../client/cl_dircore.c"	// NOLINT(bugprone-suspicious-include): a unit under test, not one of the fakes
 #include "../../qcommon/cmobox.h"
 
@@ -398,7 +396,7 @@ static void test_vertical (void)
 		mat3_t		got, want, entity, local;
 		int			i, j;
 
-		CL_DirModelAxes (tilts[t], axes);
+		CMO_EntityAxes (tilts[t], axes);
 		if (tilts[t][PITCH] != 0 || tilts[t][ROLL] != 0)
 		{
 			dir[PITCH] = -atan2f (axes[2][2], sqrtf (axes[2][0] * axes[2][0] + axes[2][1] * axes[2][1])) * DIR_RAD2DEG;
@@ -598,26 +596,6 @@ static void test_finite (void)
 			}
 }
 
-// the axes a model is drawn along are, bit for bit, those its collision shape turns by (CMO_EntityAxes)
-static void test_collision_frame (void)
-{
-	static const float	steps[] = { -180, -90, -45, -30.1f, 0, 10, 30, 45, 89.5f, 90, 135, 179.9f };
-	const int			count = (int)(sizeof (steps) / sizeof (steps[0]));
-	vec3_t				angles, drawn[3], shape[3];
-	int					n, i;
-
-	for (n = 0 ; n < count * count * count ; n++)
-	{
-		VectorSet (angles, steps[n % count], steps[n / count % count], steps[n / count / count]);
-		CL_DirModelAxes (angles, drawn);
-		CMO_EntityAxes (angles, shape);
-		for (i = 0 ; i < 3 ; i++)
-			if (!TEST_CHECK (drawn[i][0] == shape[i][0] && drawn[i][1] == shape[i][1] && drawn[i][2] == shape[i][2]))
-				TEST_MSG ("angles %g %g %g, axis %d", angles[0], angles[1], angles[2], i);
-	}
-}
-
-
 TEST_LIST =
 {
 	{ "header", test_header },
@@ -634,6 +612,5 @@ TEST_LIST =
 	{ "turned", test_turned },
 	{ "not_finite", test_not_finite },
 	{ "finite", test_finite },
-	{ "collision_frame", test_collision_frame },
 	{ NULL, NULL }
 };

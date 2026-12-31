@@ -686,10 +686,12 @@ pmstate_t *SV_ClientMoveState (int client);
 // sv_entity.c: a game library's entities (game/kp_entity.h)
 void SV_EntityRegister (void);			// offers KP_DRAFT_ENTITY_1; at start-up
 qboolean SV_EntityUsed (void);			// the loaded game library has looked the extension up
+// after the library's frame: each entity it left not in use loses its direction, shape and layout number
+void SV_EntityFrameEnd (void);
 // sv_entdir.c: an entity's direction (the direction calls of game/kp_entity.h)
 // no entity has a direction: a level starts (before the library's SpawnEntities) or its saved entities are read
 void SV_EntityDirectionsClear (void);
-void SV_EntityDirectionSweep (void);		// after the game's frame: an entity not in use has no direction
+void SV_EntityDirectionDrop (int number);	// entity number (1 to MAX_EDICTS - 1) has no direction
 // entity number's direction, [PITCH] and [YAW] from -180 to 180; false, with angles 0, for none or a number outside
 // 0 to MAX_EDICTS - 1
 qboolean SV_EntityDirection (int number, float angles[2]);
@@ -699,7 +701,7 @@ qboolean SV_EntityDirection (int number, float angles[2]);
 void SV_PartLayoutBegin (void);
 void SV_PartLayoutSpawned (void);		// SpawnEntities has returned: LayoutDefine answers BAD_TIME
 void SV_PartLayoutNumbersClear (void);	// the level's saved entities are read: no entity has a number; layouts stay
-void SV_PartLayoutSweep (void);			// after the game's frame: an entity not in use has no number
+void SV_EntityPartLayoutDrop (int number);	// entity number (1 to MAX_EDICTS - 1) has no layout number
 // the three below answer for the running level only: none once the next level's server is set up, before its Begin
 // layout's groups and their count; NULL, with count 0, for a layout not defined, empty, or outside 1 to 255
 const partgroup_t *SV_PartLayout (int layout, int *count);
@@ -783,10 +785,12 @@ trace_t SV_Trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, edict_t *p
 // the brush models
 trace_t SV_MoveShapeTrace (const vec3_t start, const vec3_t end, const cmshape_t *shape, int mask, int mover);
 
+extern const cmshape_t	sv_point;	// a shape of no size, for a position test against an entity's own shape
+
 // each entity's own shape (the shape calls of game/kp_entity.h): the store (sv_shapes.c) and what collides with it
 // (sv_world.c)
 void SV_EntityShapesClear (void);		// no entity has a shape (SV_ClearWorld: a level starts, a game is loaded)
-void SV_EntityShapeExpire (void);		// after the game's frame: an entity not in use has no shape
+void SV_EntityShapeDrop (int number);	// entity number (0 to MAX_EDICTS - 1) has no shape
 void SV_SetEntityShape (int number, const cmentshape_t *shape);	// a checked record; kind NONE clears; no relink
 // the stored record (kind NONE for none, and outside 0 to MAX_EDICTS - 1)
 const cmentshape_t *SV_EntityShapeRecord (int number);

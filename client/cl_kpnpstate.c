@@ -198,19 +198,11 @@ static qboolean KS_TableHeld (const msgk_table_t *t, uint64_t entries, clk_close
 	return true;
 }
 
-/*
-Whether table t is KP_part_layouts and is left unbound, with a line: one of more entries than this client holds
-layouts for, or a second of that name in the level. The level then has no layouts, and the connection stays.
-*/
+// prints why and is true when t is KP_part_layouts with more entries than this client holds layouts for; the level
+// then has no layouts and the connection stays
 static qboolean KS_LayoutsUnbound (const msgk_table_t *t, uint64_t entries)
 {
-	int		i;
-
-	if (t->table != MSGK_T_PART_LAYOUTS)
-		return false;
-	for (i = 0; i < ks_num_tables && ks_tables[i].table != t; i++)
-		;
-	if (entries <= PL_TABLE_ENTRIES && i == ks_num_tables)
+	if (t->table != MSGK_T_PART_LAYOUTS || entries <= PL_TABLE_ENTRIES)
 		return false;
 	Com_Printf ("KPNP: %s of %llu entries is not used: the level has no part layouts here\n", t->name,
 		(unsigned long long)entries);
@@ -281,12 +273,11 @@ static qboolean KS_SetEntry (const msgk_table_t *t, uint32_t index, const char *
 	return true;
 }
 
-// an entry of KP_part_layouts: layout index's groups; a text PL_ParseLayout refuses (one longer than PL_TEXT_MAX among
-// them) gives no layout. True: no entry of the table closes the connection
-static qboolean KS_SetLayout (uint32_t index, kpnp_span value)
+// parses entry index of KP_part_layouts into that layout's groups; a text PL_ParseLayout refuses leaves the layout
+// empty
+static void KS_SetLayout (uint32_t index, kpnp_span value)
 {
 	ks_layouts[index].count = PL_ParseLayout ((const char *)value.p, value.n, ks_layouts[index].groups);
-	return true;
 }
 
 // TABLE_SET: one entry of a table the level declared; an entry of KP_part_layouts is parsed as its groups
@@ -309,7 +300,10 @@ qboolean CL_KpnpTableSet (const kpnp_client_event *ev, clk_close_t *why)
 		return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "entry %u of %s: the table has %i", (unsigned)index, t->name,
 			KS_TableSize (t));
 	if (t->table == MSGK_T_PART_LAYOUTS)
-		return KS_SetLayout (index, ev->u.table_set.value);
+	{
+		KS_SetLayout (index, ev->u.table_set.value);
+		return true;		// no entry of this table closes the connection
+	}
 	if (ev->u.table_set.value.n > (size_t)t->length || !KS_CopySpan (value, sizeof(value), ev->u.table_set.value))
 		return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "entry %u of %s: a value of %llu bytes, the most held is %i",
 			(unsigned)index, t->name, (unsigned long long)ev->u.table_set.value.n, t->length);
@@ -390,11 +384,11 @@ static qboolean KS_Continued (unsigned number, msgk_counts_t *counts)
 }
 
 // a row's direction, shape and part layout number, each none when the row has none or one no reader takes
-static void KS_EntitySides (const msgk_entity_t *row, entsides_t *sides)
+static void KS_EntityExtras (const msgk_entity_t *row, entextras_t *extras)
 {
-	sides->dir.set = MSG_KpnpRowDirection (row, sides->dir.angles);
-	MSG_KpnpRowShape (row, &sides->shape.kind, sides->shape.mins, sides->shape.maxs);
-	sides->layout = row->part_layout;
+	extras->dir.set = MSG_KpnpRowDirection (row, extras->dir.angles);
+	MSG_KpnpRowShape (row, &extras->shape.kind, extras->shape.mins, extras->shape.maxs);
+	extras->layout = row->part_layout;
 }
 
 // entity i of the rows read, into the frame, with its direction, its shape and its part layout number
@@ -402,7 +396,7 @@ static qboolean KS_FrameEntity (size_t i, msgk_counts_t *counts, clk_close_t *wh
 {
 	const unsigned	number = ks_entities[i].v;
 	entity_state_t	s;
-	entsides_t		sides;
+	entextras_t		extras;
 	unsigned		lightbits;
 	qboolean		continued;
 
@@ -424,8 +418,8 @@ static qboolean KS_FrameEntity (size_t i, msgk_counts_t *counts, clk_close_t *wh
 	if (continued && !(s.renderfx & RF_BEAM))
 		VectorCopy (cl_entities[number].current.origin, s.old_origin);
 	CL_LiftGrenadeFromSolid (continued ? &cl_entities[number].current : &cl_entities[number].baseline, &s);
-	KS_EntitySides (&ks_rows[i].entity, &sides);
-	CL_FrameEntity (&cl.frame, &s, &sides, continued);
+	KS_EntityExtras (&ks_rows[i].entity, &extras);
+	CL_FrameEntity (&cl.frame, &s, &extras, continued);
 	return true;
 }
 

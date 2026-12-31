@@ -12,8 +12,8 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-// sv_entity.c: the table of the entity extension KP_DRAFT_ENTITY_1 (game/kp_entity.h) and its registration.
-// sv_entity.h declares the calls in it.
+// sv_entity.c: the table of the entity extension KP_DRAFT_ENTITY_1 (game/kp_entity.h), its registration, and the end
+// of each of the library's frames for the three stores its calls fill. sv_entity.h declares the calls in it.
 #include "server.h"
 #include "sv_entity.h"
 
@@ -44,4 +44,20 @@ void SV_EntityRegister (void)
 qboolean SV_EntityUsed (void)
 {
 	return SV_ExtensionRequested (KP_ENTITY_DRAFT1);
+}
+
+void SV_EntityFrameEnd (void)
+{
+	int		e, end;
+
+	if (!SV_EntityUsed () || !ge || !ge->edicts)
+		return;
+	end = ge->num_edicts < MAX_EDICTS ? ge->num_edicts : MAX_EDICTS;
+	for (e = 1; e < end; e++)
+		if (!EDICT_NUM (e)->inuse)
+		{
+			SV_EntityDirectionDrop (e);
+			SV_EntityShapeDrop (e);
+			SV_EntityPartLayoutDrop (e);
+		}
 }

@@ -17,7 +17,8 @@ See the GNU General Public License for more details.
  * around it: the direction between two frames and the pose of a part layout's group, by which a player's own parts
  * also turn.
  *
- * The core has no engine state and calls no engine function; everything a pointer names is borrowed for the call.
+ * The core has no engine state and calls only pure functions (game/q_shared.c, qcommon/cmobox.c); everything a
+ * pointer names is borrowed for the call.
  * Angles are in degrees. The share of the pitch a player's own parts turn by is this client's drawing, not the
  * extension's contract; a group's pose is the extension's.
  */
@@ -25,16 +26,11 @@ See the GNU General Public License for more details.
 #define CLIENT_CL_DIRCORE_H
 
 #include "../game/q_shared.h"
+#include "../qcommon/entdir.h"
 #include "../qcommon/partlayout.h"
 
 // the share of its direction's pitch this client turns a player's own parts by
 #define CL_DIR_PITCH_SHARE	(1.0f / 3.0f)
-
-typedef struct
-{
-	qboolean	set;			// the entity has a direction
-	float		angles[2];		// [PITCH] and [YAW], degrees from -180 to 180
-} entdir_t;
 
 // the direction at frac between the frame before (prev) and the last (current), each angle the shortest way round
 // (LerpAngle); current's alone when prev has none. False, out untouched, when current has none

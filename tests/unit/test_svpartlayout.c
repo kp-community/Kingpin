@@ -22,7 +22,6 @@ See the GNU General Public License for more details.
 //
 // Partitions (function, partition, case):
 //
-//   the limits              the engine's part bits and real limits are the header's                limits
 //   SV_LayoutDefine         BAD_TIME after Spawned with every other argument bad; open again at the  window
 //                           next Begin
 //                           BAD_LAYOUT 0, 256, -1, INT_MIN, INT_MAX, with a bad count and NULL     bad_layout
@@ -44,10 +43,7 @@ See the GNU General Public License for more details.
 //   SV_PartLayoutNumbersClear every number cleared; layouts and the closed window kept             numbers_clear
 //   the level               sv cleared for the next level (serial 0): no layout, entries 0, no     next_level
 //                           number, until the next Begin
-//   SV_PartLayoutSweep      an entity not in use loses its number, one in use keeps it; the count   sweep
-//                           kept through a second set, a 0 and a 0 of one without
-//                           nothing read when no entity carries one                                sweep_none
-//                           with num_edicts above MAX_EDICTS, up to MAX_EDICTS - 1 only            sweep_cap
+//   SV_EntityPartLayoutDrop  the entity's number dropped, the others' kept; none: nothing          drop
 //   SV_PartLayout,          0, -1, 256: none; SV_EntityPartLayout -1, MAX_EDICTS: 0; 0 and         lookup_edges
 //   SV_EntityPartLayout     MAX_EDICTS - 1 by what was set
 #include <limits.h>
@@ -163,22 +159,6 @@ static void CheckLayout (int layout, const kp_entity_layout_group_t *in, int cou
 	TEST_CHECK_ ((g != NULL) == (count > 0), "layout %d: groups %s", layout, g ? "given" : "NULL");
 	for (i = 0; g && i < count && i < n; i++)
 		TEST_CHECK_ (Same (&in[i], &g[i]), "layout %d group %d", layout, i);
-}
-
-// the engine's record gives the header's numbers: the part bits and the real limits here, the integer constants at
-// compile time in sv_partlayout.c
-static void test_limits (void)
-{
-	int		n;
-
-	for (n = 0; n < 8; n++)
-		TEST_CHECK_ (KP_ENTITY_LAYOUT_PART (n) == 1u << n, "part %d", n);
-	TEST_CHECK (PL_PART_MODEL == KP_ENTITY_LAYOUT_MODEL && PL_PART_ATTACHED == KP_ENTITY_LAYOUT_ATTACHED);
-	TEST_CHECK (PL_PART_ALL == (1u << PL_PART_BITS) - 1);
-	TEST_CHECK (Bits (PL_MAX_FACTOR) == Bits (KP_ENTITY_LAYOUT_MAX_FACTOR));
-	TEST_CHECK (Bits (PL_MAX_LENGTH) == Bits (KP_ENTITY_LAYOUT_MAX_LENGTH));
-	TEST_CHECK (PL_TABLE_ENTRIES == KP_ENTITY_LAYOUT_MAX + 1);
-	TEST_CHECK (PL_GROUP_TEXT == 128 && PL_TEXT_MAX == 1280);
 }
 
 // LayoutDefine only within the level's SpawnEntities: BAD_TIME first, whatever else the call gets wrong; the next
@@ -422,7 +402,6 @@ static void test_entity_statuses (void)
 	TEST_CHECK (SV_LayoutSet (TEST_EDICTS - 1, 0) == KP_ENTITY_BAD_ENTITY);
 	ge = NULL;
 	TEST_CHECK (SV_LayoutSet (TEST_EDICTS - 1, 0) == KP_ENTITY_BAD_ENTITY);
-	SV_PartLayoutSweep ();
 	TEST_CHECK (SV_EntityPartLayout (TEST_EDICTS - 1) == 9);
 }
 
@@ -460,9 +439,6 @@ static void test_begin (void)
 	CheckLayout (3, NULL, 0);
 	TEST_CHECK (SV_PartLayoutEntries () == 0);
 	TEST_CHECK (SV_EntityPartLayout (1) == 0 && SV_EntityPartLayout (TEST_EDICTS - 1) == 0);
-	test_edicts[1].inuse = false;
-	SV_PartLayoutSweep ();
-	TEST_CHECK (SV_EntityPartLayout (1) == 0);
 }
 
 // the level's saved entities are read: every entity's number is cleared, and the layouts and the closed window stay
@@ -508,58 +484,17 @@ static void test_next_level (void)
 	TEST_CHECK (SV_PartLayoutEntries () == 0 && SV_EntityPartLayout (2) == 0);
 }
 
-// after the library's frame, an entity not in use loses its number and one in use keeps it; a second set, a 0 and a 0
-// of an entity without one keep the count of those with one right, so the sweep still finds them
-static void test_sweep (void)
+// Drop takes one entity's number and leaves the others'; dropping an entity without one changes nothing
+static void test_drop (void)
 {
 	Start (TEST_EDICTS);
-
-	TEST_CHECK (SV_LayoutSet (2, 1) == KP_ENTITY_OK);
 	TEST_CHECK (SV_LayoutSet (2, 4) == KP_ENTITY_OK);
-	TEST_CHECK (SV_LayoutSet (3, 1) == KP_ENTITY_OK);
-	TEST_CHECK (SV_LayoutSet (3, 0) == KP_ENTITY_OK);
-	TEST_CHECK (SV_LayoutSet (3, 0) == KP_ENTITY_OK);
-	TEST_CHECK (SV_LayoutSet (4, 0) == KP_ENTITY_OK);
 	TEST_CHECK (SV_LayoutSet (TEST_EDICTS - 1, 2) == KP_ENTITY_OK);
-	test_edicts[TEST_EDICTS - 1].inuse = false;
-	SV_PartLayoutSweep ();
+	SV_EntityPartLayoutDrop (TEST_EDICTS - 1);
+	SV_EntityPartLayoutDrop (3);
 	TEST_CHECK (SV_EntityPartLayout (2) == 4);
+	TEST_CHECK (SV_EntityPartLayout (3) == 0);
 	TEST_CHECK (SV_EntityPartLayout (TEST_EDICTS - 1) == 0);
-	test_edicts[2].inuse = false;
-	SV_PartLayoutSweep ();
-	TEST_CHECK (SV_EntityPartLayout (2) == 0);
-	test_edicts[2].inuse = true;		// the number used again: it has none
-	TEST_CHECK (SV_EntityPartLayout (2) == 0);
-}
-
-// with no entity carrying a number the sweep reads no edict: the game here has one edict and claims more (a read past
-// it is one a sanitizer sees)
-static void test_sweep_none (void)
-{
-	edict_t	*one = calloc (1, sizeof(edict_t));
-
-	Start (TEST_EDICTS);
-	TEST_ASSERT (one != NULL);
-	TEST_CHECK (SV_LayoutSet (2, 1) == KP_ENTITY_OK);
-	TEST_CHECK (SV_LayoutSet (2, 0) == KP_ENTITY_OK);
-	test_ge.edicts = one;
-	test_ge.num_edicts = MAX_EDICTS + 2;
-	SV_PartLayoutSweep ();
-	test_ge.edicts = test_edicts;
-	free (one);
-}
-
-// with num_edicts above MAX_EDICTS the sweep reads the edicts up to MAX_EDICTS - 1 only (the fake game has no more)
-static void test_sweep_cap (void)
-{
-	Start (MAX_EDICTS + 2);
-
-	TEST_CHECK (SV_LayoutSet (MAX_EDICTS - 2, 1) == KP_ENTITY_OK);
-	TEST_CHECK (SV_LayoutSet (MAX_EDICTS - 1, 1) == KP_ENTITY_OK);
-	test_edicts[MAX_EDICTS - 1].inuse = false;
-	SV_PartLayoutSweep ();
-	TEST_CHECK (SV_EntityPartLayout (MAX_EDICTS - 2) == 1);
-	TEST_CHECK (SV_EntityPartLayout (MAX_EDICTS - 1) == 0);
 }
 
 // the queries outside their ranges answer none; the ends of the entity range by what was set
@@ -585,7 +520,6 @@ static void test_lookup_edges (void)
 
 TEST_LIST =
 {
-	{ "limits", test_limits },
 	{ "window", test_window },
 	{ "bad_layout", test_bad_layout },
 	{ "bad_value", test_bad_value },
@@ -598,9 +532,7 @@ TEST_LIST =
 	{ "begin", test_begin },
 	{ "numbers_clear", test_numbers_clear },
 	{ "next_level", test_next_level },
-	{ "sweep", test_sweep },
-	{ "sweep_none", test_sweep_none },
-	{ "sweep_cap", test_sweep_cap },
+	{ "drop", test_drop },
 	{ "lookup_edges", test_lookup_edges },
 	{ NULL, NULL }
 };
