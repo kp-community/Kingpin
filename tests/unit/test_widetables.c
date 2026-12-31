@@ -504,6 +504,11 @@ static void test_trailer_smaller (void)
 	TEST_CHECK (!strcmp (SV_TableName (RT_MODELS, 256), "models/saved.md2"));
 	TEST_CHECK (!SV_TableName (RT_MODELS, 280)[0] && !SV_TableName (RT_SOUNDS, 390)[0]);
 	fclose (f);
+
+	f = Trailer (NULL);											// no trailer: classic save empties every wide entry
+	TEST_CHECK (SV_WideTablesRead (f));
+	TEST_CHECK (!SV_TableName (RT_MODELS, 256)[0]);
+	fclose (f);
 	SV_WideTablesShutdown ();
 }
 
