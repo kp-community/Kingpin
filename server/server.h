@@ -734,9 +734,6 @@ void SV_EntityLightSpawned (void);		// SpawnEntities has returned: LightDefine a
 void SV_EntityLightShutdown (void);		// the game is shut down: lights and numbers cleared, LightDefine closed
 void SV_EntityLightNumbersClear (void);	// the level's saved entities are read: no entity has a number; lights stay
 void SV_EntityLightDrop (int number);	// entity number (1 to MAX_EDICTS - 1) has no light number
-// the map's entities as the game library is given them: without the kp_light blocks, in a copy kept until the next
-// Begin; entities itself for a map with none, or for a text that is not blocks
-char *SV_EntityLightGameText (char *entities);
 // the five below answer for the running level only, as the part layouts' do
 // light number light's lights and their count; NULL, with count 0, for a number not defined, empty, or outside 1 to 255
 const kplight_t *SV_EntityLights (int light, int *count);

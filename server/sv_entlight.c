@@ -15,8 +15,7 @@ See the GNU General Public License for more details.
 // sv_entlight.c: the light calls of KP_DRAFT_ENTITY_1 (game/kp_entity.h, whose comments are their rules), and what
 // they give: the level's lights by number (qcommon/kplight.h's record, checked by its rule) and each entity's light
 // number. A level starts with none, lights are defined only until its SpawnEntities returns, and an entity no longer in
-// use loses its number after the library's frame. Also the map's entities as the game library is given them, without
-// the map's own lights.
+// use loses its number after the library's frame.
 
 #include "server.h"
 #include "sv_entity.h"
@@ -37,7 +36,6 @@ static sellights_t	sel_lights[KL_TABLE_ENTRIES];	// by light number; 0 is never 
 static byte			sel_entity[MAX_EDICTS];			// each entity's light number, 0 for none
 static int			sel_level;						// the serial (sv.lev) of the level they are kept for
 static qboolean		sel_spawning;					// LightDefine's window: the level's SpawnEntities
-static char			*sel_gametext;					// the map's entities without its lights, when it had any
 
 // whether the lights kept are the running level's. A new level's server clears sv.lev before its Begin, so its tables,
 // sized before then, see none of the last level's lights
@@ -71,14 +69,7 @@ static void SEL_Empty (int light)
 	memset (&sel_lights[light], 0, sizeof(sel_lights[light]));
 }
 
-static void SEL_FreeGameText (void)
-{
-	if (sel_gametext)
-		Z_Free (sel_gametext);
-	sel_gametext = NULL;
-}
-
-// empties every light number, clears every entity's number and frees the copy of the map's entities
+// empties every light number and clears every entity's number
 static void SEL_Clear (void)
 {
 	int		l;
@@ -86,7 +77,6 @@ static void SEL_Clear (void)
 	for (l = 1; l <= KL_MAX_NUMBER; l++)
 		SEL_Empty (l);
 	memset (sel_entity, 0, sizeof(sel_entity));
-	SEL_FreeGameText ();
 }
 
 // what a reading of LightDefine's text found: each light is stored while there is room for it
@@ -211,52 +201,6 @@ void SV_EntityLightNumbersClear (void)
 void SV_EntityLightDrop (int number)
 {
 	sel_entity[number] = 0;
-}
-
-// steps *cursor over the next block of a text KL_ParseBlocks has read as blocks: true when it is a kp_light, a block
-// whose classname is kp_light. The block ends, and its last classname counts, as in the game library's reader
-static qboolean SEL_MapBlock (char **cursor)
-{
-	const char	*token;
-	qboolean	classname, light = false;
-
-	COM_Parse (cursor);		// its "{"
-	for (;;)
-	{
-		token = COM_Parse (cursor);
-		if (!*cursor || token[0] == '}')
-			return light;
-		classname = !strcmp (token, "classname");
-		token = COM_Parse (cursor);
-		if (classname)
-			light = !strcmp (token, "kp_light");
-	}
-}
-
-// the map's entities as the game library is given them: entities itself for a map with no kp_light, else a copy,
-// kept until the next level, with each kp_light block overwritten by spaces
-char *SV_EntityLightGameText (char *entities)
-{
-	char	*cursor = entities, *start;
-	int		blocks, b;
-	size_t	length = 0;
-
-	SEL_FreeGameText ();
-	blocks = KL_ParseBlocks (entities, NULL, NULL);
-	for (b = 0; b < blocks && cursor; b++)
-	{
-		start = cursor;
-		if (!SEL_MapBlock (&cursor))
-			continue;
-		if (!sel_gametext)
-		{
-			length = strlen (entities);
-			sel_gametext = Z_Malloc ((int)length + 1);
-			memcpy (sel_gametext, entities, length + 1);
-		}
-		memset (sel_gametext + (start - entities), ' ', (size_t)((cursor ? cursor : entities + length) - start));
-	}
-	return sel_gametext ? sel_gametext : entities;
 }
 
 const kplight_t *SV_EntityLights (int light, int *count)

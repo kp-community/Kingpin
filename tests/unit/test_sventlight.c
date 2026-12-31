@@ -45,18 +45,12 @@ See the GNU General Public License for more details.
 //   SV_EntityLightLongest,  longest entry and the sum of the entries' bytes
 //   SV_EntityLightTableBytes
 //   SV_EntityLightBegin     every light and number cleared, the memory freed                         begin
-//   SV_EntityLightShutdown  everything cleared and freed (the game's text too), the window closed    shutdown
+//   SV_EntityLightShutdown  everything cleared and freed, the window closed                          shutdown
 //   SV_EntityLightNumbersClear  every number cleared; lights and the closed window kept              numbers_clear
 //   the level               sv cleared for the next level (serial 0): none until the next Begin      next_level
 //   SV_EntityLightDrop      the entity's number dropped, the others' kept                            drop
 //   SV_EntityLights,        0, -1, 256, INT_MIN: none; SV_EntityLight -1, MAX_EDICTS, INT_MAX: 0;    lookup_edges
 //   SV_EntityLight          0 and MAX_EDICTS - 1 by what was set
-//   SV_EntityLightGameText  no kp_light: the same text, no copy; NULL and a text that is not blocks:  game_text_same
-//                           as given
-//                           kp_light blocks (first, middle, last, quoted, after a comment, of 65      game_text_lights
-//                           pairs) blanked in a copy, every other byte kept; a classname given
-//                           as another key's value kept; the copy replaced by the next call and
-//                           freed at the next Begin
 #include <limits.h>
 
 #include "acutest.h"
@@ -522,17 +516,14 @@ static void test_begin (void)
 	TEST_CHECK (SV_EntityLight (1) == 0 && SV_EntityLight (TEST_EDICTS - 1) == 0);
 }
 
-// shutting the game down clears and frees every light, number and the game's text, and closes LightDefine's window
-// even if SpawnEntities did not return (an error during SpawnEntities)
+// shutting the game down clears and frees every light and number, and closes LightDefine's window even if
+// SpawnEntities did not return (an error during SpawnEntities)
 static void test_shutdown (void)
 {
-	char	map[] = "{ classname worldspawn } { classname kp_light }";
-
 	Start (TEST_EDICTS);
-	TEST_CHECK (SV_EntityLightGameText (map) != map);
 	TEST_CHECK (SV_LightDefine (3, TEST_BLOCK) == KP_ENTITY_OK);
 	TEST_CHECK (SV_LightSet (1, 3) == KP_ENTITY_OK);
-	TEST_CHECK (fake_zone_blocks == 2);
+	TEST_CHECK (fake_zone_blocks == 1);
 	SV_EntityLightShutdown ();
 	TEST_CHECK (fake_zone_blocks == 0);
 	TEST_CHECK (SV_LightDefine (2, TEST_BLOCK) == KP_ENTITY_BAD_TIME);
@@ -612,122 +603,6 @@ static void test_lookup_edges (void)
 	TEST_CHECK (SV_EntityLight (INT_MAX) == 0);
 }
 
-// a map with no kp_light, NULL and a text that is not blocks are handed to the game as they are, with nothing copied
-static void test_game_text_same (void)
-{
-	char	none[] = "{ classname worldspawn }\n{ classname light origin \"0 0 0\" targetname kp_light }";
-	char	unclosed[] = "{ classname worldspawn }\n{ classname kp_light";
-	char	outside[] = "classname kp_light { }";
-	char	missing[] = "{ classname kp_light origin }";
-	char	brace[] = "{ classname kp_light \"}\" }";
-	char	empty[] = "";
-
-	Start (TEST_EDICTS);
-	TEST_CHECK (SV_EntityLightGameText (none) == none);
-	TEST_CHECK (SV_EntityLightGameText (unclosed) == unclosed);
-	TEST_CHECK (SV_EntityLightGameText (outside) == outside);
-	TEST_CHECK (SV_EntityLightGameText (missing) == missing);
-	TEST_CHECK (SV_EntityLightGameText (brace) == brace);
-	TEST_CHECK (SV_EntityLightGameText (empty) == empty);
-	TEST_CHECK (SV_EntityLightGameText (NULL) == NULL);
-	TEST_CHECK (fake_zone_blocks == 0);
-	TEST_CHECK (!strcmp (none, "{ classname worldspawn }\n{ classname light origin \"0 0 0\" targetname kp_light }"));
-}
-
-// the pieces of a map's entities: each a block with what comes before it, and whether it is a kp_light
-typedef struct
-{
-	const char	*text;
-	qboolean	light;
-} piece_t;
-
-// the pieces' text, and what the game is given: the same with each kp_light piece blanked; the caller frees both
-static void Map (const piece_t *pieces, int count, char **text, char **expect)
-{
-	size_t	n = 0, at = 0;
-	int		i;
-
-	for (i = 0; i < count; i++)
-		n += strlen (pieces[i].text);
-	*text = malloc (n + 1);
-	*expect = malloc (n + 1);
-	TEST_ASSERT (*text && *expect);
-	for (i = 0; i < count; i++)
-	{
-		n = strlen (pieces[i].text);
-		memcpy (*text + at, pieces[i].text, n);
-		if (pieces[i].light)
-			memset (*expect + at, ' ', n);
-		else
-			memcpy (*expect + at, pieces[i].text, n);
-		at += n;
-	}
-	(*text)[at] = (*expect)[at] = 0;
-}
-
-// a quoted string of '}' and 130 more characters: COM_Parse cuts it, and its first character still ends a block
-#define	TEST_X10		"xxxxxxxxxx"
-#define	TEST_CUT_BRACE	"\"}" TEST_X10 TEST_X10 TEST_X10 TEST_X10 TEST_X10 TEST_X10 TEST_X10 TEST_X10 TEST_X10 TEST_X10 \
-	TEST_X10 TEST_X10 TEST_X10 "\""
-
-// a map's kp_light blocks are blanked in a copy, with what came before each since the last block: first, between
-// others, quoted, after a comment, of more than KL_MAX_PAIRS pairs, with a word too long, ended or opened by a token
-// that only starts with a brace, with two classnames (the last counts), last; every other byte is kept. The copy is
-// kept until the next call or the next Begin
-static void test_game_text_lights (void)
-{
-	static const piece_t	pieces[] =
-	{
-		{ "\"{\" classname kp_light range 100 }", true },
-		{ "\n{\n\"classname\" \"worldspawn\"\n\"message\" \"{ classname kp_light }\"\n}", false },
-		{ "\n// a lamp\n{\n\"origin\" \"0 0 64\"\n\"classname\" \"kp_light\"\n\"range\" \"200\"\n}", true },
-		{ "\n{ classname info_player_start targetname kp_light }", false },
-		{ "\n{ k0 v k1 v k2 v k3 v k4 v k5 v k6 v k7 v k8 v k9 v ka v kb v kc v kd v ke v kf v k10 v k11 v k12 v k13 v "
-			"k14 v k15 v k16 v k17 v k18 v k19 v k1a v k1b v k1c v k1d v k1e v k1f v k20 v k21 v k22 v k23 v k24 v "
-			"k25 v k26 v k27 v k28 v k29 v k2a v k2b v k2c v k2d v k2e v k2f v k30 v k31 v k32 v k33 v k34 v k35 v "
-			"k36 v k37 v k38 v k39 v k3a v k3b v k3c v k3d v k3e v k3f v classname kp_light }", true },
-		{ "\n{ classname KP_LIGHT }", false },
-		{ "\n{ classname kp_light }x", true },
-		{ "\n{ classname info_player_start }", false },
-		{ "\n{x classname kp_light }", true },
-		{ "\n{ classname kp_light " TEST_CUT_BRACE, true },
-		{ "\n{ classname info_null }", false },
-		{ "\n{ classname kp_light classname func_wall }", false },
-		{ "\n{ classname func_wall classname kp_light }", true },
-		{ "\n{ targetname classname kp_light x }", false },
-		{ "\n{ classname kp_light k " TEST_X10 TEST_X10 TEST_X10 TEST_X10 TEST_X10 TEST_X10 TEST_X10 TEST_X10 TEST_X10
-			TEST_X10 TEST_X10 TEST_X10 "xxxxxxxx }", true },
-		{ "\n{ classname kp_light \"}\"", true },
-		{ "\n", false }
-	};
-	char	*text, *expect, *given, *text2, *expect2;
-	char	world[] = "{ classname worldspawn }";
-	char	lights_only[] = "{ classname kp_light }\n{ classname kp_light range 10 }";
-	int		count = (int)(sizeof(pieces) / sizeof(pieces[0]));
-
-	Start (TEST_EDICTS);
-	Map (pieces, count, &text, &expect);
-	given = SV_EntityLightGameText (text);
-	TEST_CHECK (given != text && fake_zone_blocks == 1);
-	TEST_CHECK_ (!strcmp (given, expect), "%s", given);
-	TEST_CHECK (KL_ParseBlocks (given, NULL, NULL) == 7);
-	given = SV_EntityLightGameText (lights_only);
-	TEST_CHECK (given != lights_only && strspn (given, " ") == strlen (lights_only));
-	TEST_CHECK (KL_ParseBlocks (given, NULL, NULL) == 0);
-	Map (pieces + 1, 2, &text2, &expect2);
-	TEST_CHECK (!strcmp (SV_EntityLightGameText (text2), expect2));		// the first copy freed
-	TEST_CHECK (fake_zone_blocks == 1);
-	TEST_CHECK (SV_EntityLightGameText (world) == world && fake_zone_blocks == 0);
-	TEST_CHECK (SV_EntityLightGameText (text) != text && fake_zone_blocks == 1);
-	sv.lev++;
-	SV_EntityLightBegin ();
-	TEST_CHECK (fake_zone_blocks == 0);
-	free (text);
-	free (expect);
-	free (text2);
-	free (expect2);
-}
-
 TEST_LIST =
 {
 	{ "window", test_window },
@@ -747,7 +622,5 @@ TEST_LIST =
 	{ "next_level", test_next_level },
 	{ "drop", test_drop },
 	{ "lookup_edges", test_lookup_edges },
-	{ "game_text_same", test_game_text_same },
-	{ "game_text_lights", test_game_text_lights },
 	{ NULL, NULL }
 };
