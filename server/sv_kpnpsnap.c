@@ -179,9 +179,34 @@ static void SVK_DeclareLayouts (kpnp_server *svk, int *count)
 	}
 }
 
-// sets each defined light number's entry of KP_lights to its lights' text, and counts those set in count
+// sets each defined light number's entry of KP_lights to its lights' text, and counts those set in count. An entry that
+// cannot be set is reported once: its number's entities show no lights, and the level is still served
 static void SVK_DeclareLights (kpnp_server *svk, int *count)
 {
+	const msgk_table_t	*table = MSG_KpnpTableNamed ("KP_lights");
+	const kplight_t		*lights;
+	char				*text;
+	int					light, n, length, size = SV_EntityLightLongest () + 1, entries = SV_EntityLightEntries ();
+	kpnp_result			r;
+
+	if (!entries)
+		return;
+	text = Z_Malloc (size);
+	for (light = 1; light < entries; light++)
+	{
+		lights = SV_EntityLights (light, &n);
+		length = lights ? KL_Text (lights, n, text, (size_t)size) : 0;
+		if (!length)
+			continue;
+		r = kpnp_server_table_set (svk, kpnp_table_id_of (table->table), kpnp_table_ix_of ((uint32_t)light),
+			kpnp_span_of (text, (size_t)length));
+		if (r == KPNP_OK)
+			(*count)++;
+		else if (SVK_FirstTime (SVK_TOLD_LIGHT))
+			Com_Printf ("KPNP: entry %i of %s could not be set (%d): KPNP clients show no lights for it\n", light,
+				table->name, r);
+	}
+	Z_Free (text);
 }
 
 // the entity extension's tables: KP_part_layouts' entries, then KP_lights'

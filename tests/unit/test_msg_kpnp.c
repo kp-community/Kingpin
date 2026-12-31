@@ -67,11 +67,21 @@ See the GNU General Public License for more details.
 //   MSG_KpnpEntityRow,  300 models: a part's, the entity's and the gun's index of -1, 300,       index_held
 //   MSG_KpnpPlayerRow   INT_MAX staged as 0 with true; 0, 255, 299 as they are; a narrow level's
 //                     part as protocol 32's byte, its sound past the table as 0
+//   MSG_KpnpTableDescs  KP_lights appended only for lights above 0 (1, 256), after the strings'   light_tables
+//                     tables and KP_part_layouts as they are without it: number 13, those
+//                     entries, the length given (KL_TEXT_MIN, KL_ENTRY_MAX); none for 0 lights
+//                     whatever the length; found by MSG_KpnpTableNamed with first -1
+//   MSG_KpnpClasses   MSGK_DECLARE_LIGHT: KP_light last, after KP_part_layout and alone and   light_classes
+//                     after each of the other groups and parts.wide; without it as before
+//   libkpnp           a row's light number over a connection (255, and 0 for none); 1.23.0's   light_wire
+//                     bindings reading a level that declares it read the same rows
+//   MSG_KpnpEntityRow  stages light number 0                                                   light_wire
 #include <limits.h>
 #include <stddef.h>
 
 #include "acutest.h"
 #include "fakes.h"
+#include "../../qcommon/kplight.h"
 #include "../../qcommon/msg_kpnp.h"
 #include "../../qcommon/partlayout.h"
 #include "kpnp/kpnp.h"
@@ -2360,6 +2370,163 @@ static void test_gamedata_refusals (void)
 	TEST_CHECK (MSG_ReadByte (&rd) == -1 && rd.readcount == 1);
 }
 
+/*
+==============================================================================
+
+the lights
+
+==============================================================================
+*/
+
+// a description as the one of KP_lights with entries entries, its values at most length bytes
+static qboolean light_desc (const kpnp_table_desc *d, uint64_t entries, uint64_t length)
+{
+	return d->id.v == MSGK_T_LIGHTS && d->entries == entries && d->length == length && !strcmp (d->name, "KP_lights");
+}
+
+// KP_lights is declared only for light entries above 0: after the strings' tables and KP_part_layouts, as they are
+// without it, with number 13, those entries and the level's longest entry as its length; with none the descriptions
+// are those of a level without lights, byte for byte. It is found by its name as a table that holds no configuration
+// string (first -1), and is not one of the strings' tables
+static void test_light_tables (void)
+{
+	static kpnp_table_desc	classic[16];
+	static const int		entries[] = {1, KL_TABLE_ENTRIES};
+	const kpnp_table_desc	*desc;
+	const msgk_table_t		*t, *tables;
+	int						num, i;
+	size_t					n, k;
+
+	tables = MSG_KpnpTables (&num);
+	desc = MSG_KpnpTableDescs (NULL, NULL, &n);
+	TEST_ASSERT (n == (size_t)num && n < 16);
+	memcpy (classic, desc, n * sizeof(classic[0]));
+
+	TEST_CASE ("no lights");
+	desc = MSG_KpnpTableDescs (NULL, &(msgk_extra_tables_t){0, 0, KL_ENTRY_MAX}, &n);
+	TEST_CHECK (n == (size_t)num && !memcmp (desc, classic, n * sizeof(classic[0])));
+	desc = MSG_KpnpTableDescs (NULL, &(msgk_extra_tables_t){3, 0, KL_ENTRY_MAX}, &n);
+	TEST_CHECK (n == (size_t)num + 1 && layout_desc (&desc[num], 3));
+
+	for (k = 0; k < sizeof(entries) / sizeof(entries[0]); k++)
+	{
+		TEST_CASE_ ("%d entries", entries[k]);
+		desc = MSG_KpnpTableDescs (NULL, &(msgk_extra_tables_t){0, entries[k], KL_TEXT_MIN}, &n);
+		TEST_CHECK (n == (size_t)num + 1 && !memcmp (desc, classic, num * sizeof(classic[0])));
+		TEST_CHECK (light_desc (&desc[num], (uint64_t)entries[k], KL_TEXT_MIN));
+		desc = MSG_KpnpTableDescs (NULL, &(msgk_extra_tables_t){PL_TABLE_ENTRIES, entries[k], KL_ENTRY_MAX}, &n);
+		TEST_CHECK (n == (size_t)num + 2 && !memcmp (desc, classic, num * sizeof(classic[0])));
+		TEST_CHECK (layout_desc (&desc[num], PL_TABLE_ENTRIES));
+		TEST_CHECK (light_desc (&desc[num + 1], (uint64_t)entries[k], KL_ENTRY_MAX));
+	}
+
+	t = MSG_KpnpTableNamed ("KP_lights");
+	TEST_CHECK (t && t->table == MSGK_T_LIGHTS && t->first == -1 && t->count == KL_TABLE_ENTRIES && t->length == 0
+		&& !t->rt);
+	for (i = 0; i < num; i++)
+		TEST_CHECK_ (tables[i].table != MSGK_T_LIGHTS && strcmp (tables[i].name, "KP_lights"), "%s", tables[i].name);
+	TEST_CHECK (MSG_KpnpTableNamed ("KP_light") == NULL);
+}
+
+// with MSGK_DECLARE_LIGHT the entity class ends with KP_light, an unsigned integer of encoding 0 bound to the row's
+// byte, after whatever else a level declares (nothing, each other group, all three, and with parts.wide), so after
+// KP_part_layout when both are declared; without it the classes are as a level without lights declares them
+static void test_light_classes (void)
+{
+	static const char		light[] = ",KP_light:0.0.0", both[] = ",KP_part_layout:0.0.0,KP_light:0.0.0";
+	static const int		others[] = {0, MSGK_DECLARE_DIRECTION, MSGK_DECLARE_SHAPE, MSGK_DECLARE_LAYOUT,
+		MSGK_DECLARE_DIRECTION | MSGK_DECLARE_SHAPE | MSGK_DECLARE_LAYOUT,
+		MSGK_DECLARE_WIDEPARTS | MSGK_DECLARE_DIRECTION | MSGK_DECLARE_SHAPE | MSGK_DECLARE_LAYOUT};
+	static char				without[4][2048], text[2048], expect[sizeof(without[0]) + sizeof(light)];
+	const kpnp_class_desc	*desc;
+	const kpnp_class_bind	*bind;
+	const kpnp_field_desc	*f;
+	size_t					num, num_bind, c, k, n;
+
+	bind = MSG_KpnpBinds (&num_bind);
+	TEST_ASSERT (num_bind == 4);
+	for (k = 0; k < sizeof(others) / sizeof(others[0]); k++)
+	{
+		TEST_CASE_ ("declare %d", others[k]);
+		desc = MSG_KpnpClasses (PM_NUM_VALUES, PM_STATE_WORDS, others[k], &num);
+		TEST_ASSERT (num == 4);
+		for (c = 0; c < num; c++)
+			MSG_KpnpClassText (&desc[c], without[c], sizeof(without[c]));
+		n = desc[2].field_count;
+		TEST_CHECK (!strstr (without[2], "KP_light:"));
+
+		desc = MSG_KpnpClasses (PM_NUM_VALUES, PM_STATE_WORDS, others[k] | MSGK_DECLARE_LIGHT, &num);
+		TEST_ASSERT (num == 4 && desc[2].field_count == n + LIGHT_FIELDS);
+		snprintf (expect, sizeof(expect), "%s%s", without[2], light);
+		MSG_KpnpClassText (&desc[2], text, sizeof(text));
+		TEST_CHECK_ (!strcmp (text, expect), "%s", text);
+		if (others[k] & MSGK_DECLARE_LAYOUT)
+			TEST_CHECK (strlen (text) > sizeof(both) && !strcmp (text + strlen (text) - (sizeof(both) - 1), both));
+		for (c = 0; c < num; c++)
+		{
+			if (c == 2)
+				continue;
+			MSG_KpnpClassText (&desc[c], text, sizeof(text));
+			TEST_CHECK_ (!strcmp (text, without[c]), "%s as without the light", desc[c].name);
+		}
+		f = &desc[2].fields[n];
+		TEST_CHECK (f->bind == &bind[2].fields[bind[2].field_count - 1]);
+		TEST_CHECK (f->bind->ctype == KPNP_CT_U8 && f->bind->offset == offsetof (msgk_entity_t, light));
+	}
+}
+
+// MSG_KpnpEntityRow stages light number 0; over a connection whose level declares every group of the entity
+// extension the client reads a row's light number as the server staged it, and a client of 1.23.0's bindings reads
+// the same rows from a level that declares the light as from one that declares nothing
+static void test_light_wire (void)
+{
+	static entity_state_t	s;
+	static msgk_player_t	player;
+	static msgk_entity_t	row;
+	static byte				with[sizeof(msgk_entity_t)], without[sizeof(msgk_entity_t)];	// the rows read, bytewise
+	static wire_t			wire;
+
+	memset (&s, 0, sizeof(s));
+	memset (&row, 0xA5, sizeof(row));
+	MSG_KpnpEntityRow (&row, &s, NULL);
+	TEST_CHECK (row.light == 0);
+
+	wire_player (&player);
+	lib_declare = MSGK_DECLARE_DIRECTION | MSGK_DECLARE_SHAPE | MSGK_DECLARE_LAYOUT | MSGK_DECLARE_LIGHT;
+	wire_entity = &row;
+	TEST_CASE ("light 255");
+	direction_entity (&row, true, 30, -90);
+	row.part_layout = 7;
+	row.light = 255;
+	wire_run (0, 0, &player, &wire);
+	TEST_CHECK (wire.read && wire.entity_read && !wire.closed);
+	TEST_CHECK (wire.entity.light == 255 && wire.entity.part_layout == 7 && wire.entity.direction_set == 1);
+
+	TEST_CASE ("none");
+	row.light = 0;
+	wire_run (0, 0, &player, &wire);
+	TEST_CHECK (wire.read && wire.entity_read && !wire.closed);
+	TEST_CHECK (wire.entity.light == 0 && wire.entity.part_layout == 7);
+
+	TEST_CASE ("1.23.0's bindings");
+	row.light = 9;
+	lib_binds = old_binds (&lib_num_binds);
+	lib_declare = 0;
+	wire_run (0, 0, &player, &wire);
+	TEST_CHECK (wire.bound && wire.read && wire.entity_read && !wire.closed);
+	memcpy (without, &wire.entity, sizeof(without));
+	lib_declare = MSGK_DECLARE_LIGHT;
+	wire_run (0, 0, &player, &wire);
+	TEST_CHECK (wire.bound && wire.read && wire.entity_read && !wire.closed);
+	memcpy (with, &wire.entity, sizeof(with));
+	TEST_CHECK (wire.entity.light == 0 && !memcmp (with, without, sizeof(with)));
+
+	wire_entity = NULL;
+	lib_binds = NULL;
+	lib_num_binds = 0;
+	lib_declare = 0;
+}
+
 TEST_LIST =
 {
 	{ "fields_match", test_fields_match },
@@ -2406,5 +2573,8 @@ TEST_LIST =
 	{ "gamedata_unit", test_gamedata_unit },
 	{ "gamedata_items", test_gamedata_items },
 	{ "gamedata_refusals", test_gamedata_refusals },
+	{ "light_tables", test_light_tables },
+	{ "light_classes", test_light_classes },
+	{ "light_wire", test_light_wire },
 	{ NULL, NULL }
 };
