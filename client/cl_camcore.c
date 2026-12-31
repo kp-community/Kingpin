@@ -21,10 +21,7 @@ See the GNU General Public License for more details.
 #define CAM_TARGET_DIST		64		// how far ahead of the view origin the camera looks
 #define CAM_TWO_PI			(2 * (float)M_PI)
 
-// atan2 is computed in double and rounded to float. The float version (atan2f) can differ in the last bit from one C
-// library to another, and the view must be the same on all of them.
-
-// the shake's frequencies as ratios of shake_hz: the x, y and z sums of two sines each
+// the shake's six frequencies as ratios of shake_hz: two sines each for x, y and z
 static const float cam_shake_ratio[6] = { 1.0f, 1.37f, 0.83f, 1.71f, 1.19f, 0.61f };
 
 // b - a, the short way round (-180 to 180)
@@ -48,8 +45,8 @@ static void Cam_MA (const vec3_t a, float scale, const vec3_t dir, vec3_t out)
 		out[i] = a[i] + scale * dir[i];
 }
 
-// the yaw the camera wants: the heading, turned toward the velocity's direction by the course (faded by the cosine of
-// the angle between them), and by the look
+// the yaw the camera wants: the heading, turned toward the direction of travel by the course times the cosine of the
+// angle between them, plus the look
 static float Cam_TargetYaw (const camrules_t *r, const camin_t *in, float motion)
 {
 	float	yaw, diff, course;
@@ -57,6 +54,8 @@ static float Cam_TargetYaw (const camrules_t *r, const camin_t *in, float motion
 	yaw = in->heading;
 	if ((in->velocity[0] != 0 || in->velocity[1] != 0) && r->course != 0)
 	{
+		// atan2 in double, rounded to float: atan2f can differ in the last bit between C libraries, and the view must
+		// be the same on all
 		diff = Cam_Diff (in->heading, (float)atan2 (in->velocity[1], in->velocity[0]) * (180 / (float)M_PI));
 		course = r->course * cosf (diff * ((float)M_PI / 180));
 		if (course > 0)
@@ -67,14 +66,14 @@ static float Cam_TargetYaw (const camrules_t *r, const camin_t *in, float motion
 	return yaw;
 }
 
-// does the state start again at this input
+// whether the state starts again at this input
 static qboolean Cam_Restarts (const camstate_t *s, const camin_t *in)
 {
 	return !s->valid || !(in->dt >= 0 && in->dt <= 1) || s->pm_type != in->pm_type || in->teleport;
 }
 
-// the yaw follows its target, which went from the last step's target to y over the frame as a ramp: the exact
-// solution of the first-order follower (e, and g the ramp's average weight), with the state's yaw kept in -180..180
+// moves the yaw toward its target at rate for dt seconds. The target is taken to have moved evenly from the last
+// step's target to y over the frame, which gives the same yaw at any frame rate. The yaw is kept in -180..180
 static void Cam_Follow (camstate_t *s, float rate, float y, float dt)
 {
 	float	a, e, g;
@@ -85,37 +84,41 @@ static void Cam_Follow (camstate_t *s, float rate, float y, float dt)
 		s->yaw = remainderf (y, 360);
 		return;
 	}
+	// e: what is left of the old difference; g: the mean of that over the frame
 	e = expf (-a);
 	g = a > 1e-3f ? (1 - e) / a : 1 - a / 2;
 	s->yaw = remainderf (s->yaw + Cam_Diff (s->yaw, s->target) * (1 - e) + Cam_Diff (s->target, y) * (1 - g), 360);
 }
 
-// the spring toward a wanted point that moved by want - s->want over the frame, damped against that motion: the
-// point's own motion is the vehicle's mean velocity vd, and the part of it that is the arm (the camera's offset from
-// the view origin) turning or changing length, darm, is a ramp the spring integrates exactly
-static void Cam_Spring (camstate_t *s, const camin_t *in, const vec3_t want, float w, float dt)
+// moves the spring toward want at rate for dt seconds. The wanted point moved by want - s->want over the frame:
+// the spring follows the pivot's own motion without lag, and takes the rest (the arm to the camera turning or
+// changing length, darm) as an even change over the frame
+static void Cam_Spring (camstate_t *s, const camin_t *in, const vec3_t want, float rate, float dt)
 {
 	float	a, e, h, x, u, vd, darm, dwant;
 	int		i;
 
-	a = w * dt;
+	a = rate * dt;
+	if (a > CAM_SETTLED)
+	{
+		for (i = 0; i < 3; i++)
+		{
+			s->vel[i] = (want[i] - s->want[i]) / dt;
+			s->pos[i] = want[i];
+		}
+		return;
+	}
 	e = expf (-a);
 	h = a > 0.01f ? (1 - (1 + a) * e) / a : a / 2 - a * a / 3;
 	for (i = 0; i < 3; i++)
 	{
 		dwant = want[i] - s->want[i];
 		vd = dwant / dt;
-		if (a > CAM_SETTLED)
-		{
-			s->pos[i] = want[i];
-			s->vel[i] = vd;
-			continue;
-		}
-		darm = dwant - (in->eye[i] - s->eye[i]);
+		darm = dwant - (in->pivot[i] - s->pivot[i]);
 		x = s->pos[i] - s->want[i];
 		u = s->vel[i] - vd;
-		s->pos[i] = want[i] + (x + (u + w * x) * dt) * e - 2 * darm * h;
-		s->vel[i] = vd + (u - w * (u + w * x) * dt) * e - 2 * w * darm * e;
+		s->pos[i] = want[i] + (x + (u + rate * x) * dt) * e - 2 * darm * h;
+		s->vel[i] = vd + (u - rate * (u + rate * x) * dt) * e - 2 * rate * darm * e;
 	}
 }
 
@@ -168,7 +171,7 @@ void CL_CamStep (camstate_t *s, const camin_t *in, camout_t *out)
 		Cam_Follow (s, s->rotation_rate / 2 + r->rotation_rate / 2, y, dt);
 	VectorSet (angles, in->pitch, s->yaw, 0);
 	AngleVectors (angles, forward, NULL, up);
-	Cam_MA (in->eye, -r->distance, forward, want);
+	Cam_MA (in->pivot, -r->distance, forward, want);
 	Cam_MA (want, r->height, up, want);
 
 	if (restart)
@@ -177,7 +180,7 @@ void CL_CamStep (camstate_t *s, const camin_t *in, camout_t *out)
 		Cam_Spring (s, in, want, s->position_rate / 2 + r->position_rate / 2, dt);
 	if (restart || dt > 0)
 	{
-		VectorCopy (in->eye, s->eye);
+		VectorCopy (in->pivot, s->pivot);
 		VectorCopy (want, s->want);
 		s->target = y;
 		s->rotation_rate = r->rotation_rate;
@@ -188,5 +191,5 @@ void CL_CamStep (camstate_t *s, const camin_t *in, camout_t *out)
 		Cam_Shake (s, r, dt, r->shake * motion, offset);
 	VectorAdd (s->pos, offset, out->eye);
 	out->roll = r->roll * in->roll * motion;
-	Cam_MA (in->eye, CAM_TARGET_DIST, forward, out->target);
+	Cam_MA (in->pivot, CAM_TARGET_DIST, forward, out->target);
 }

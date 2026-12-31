@@ -3572,7 +3572,8 @@ void CL_Frame (int msec)
 	double			rate_clock;		// the clock before this frame's time (the perf window's check)
 	int				rate_live, rate_pend = 0;
 	int			frame_ms;
-	int				sent_ms = 0, pend_ms;	// the command sent in this frame, and the pending one's time before it
+	// ms of the command sent in this frame (0: none), and of the pending command before this frame
+	int				sent_ms = 0, pending_ms;
 	float			frac_ms;				// cl_move_frac before this frame
 
 	if (dedicated->value)
@@ -3645,7 +3646,7 @@ void CL_Frame (int msec)
 	IN_Frame ();
 
 	// decide the simulation time
-	pend_ms = cl_pending_msec;
+	pending_ms = cl_pending_msec;
 	frac_ms = cl_move_frac;
 	cls.frametime = extratime/1000.0;
 	rate_clock = cl.time + (double)cl_time_frac;
@@ -3815,11 +3816,13 @@ void CL_Frame (int msec)
 		}
 	}
 
-	// predict all unacknowledged movements; the time it newly covers is that of the command sent and the change of the
-	// pending command and of the exact time's fraction
+	// predict all unacknowledged movements. The time newly predicted is the sent command's, plus what the pending
+	// command and cl_move_frac gained in this frame
 	if (CL_PredictMovement ())
-		cl_pred_ms = sent_ms + (cl_pending_msec - pend_ms) + (cl_move_frac - frac_ms);
+		cl_pred_ms = sent_ms + (cl_pending_msec - pending_ms) + (cl_move_frac - frac_ms);
 	else
+		cl_pred_ms = 0;
+	if (cl_pred_ms < 0)
 		cl_pred_ms = 0;
 
 	if (s_reverb_test)

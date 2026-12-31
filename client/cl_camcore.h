@@ -15,25 +15,25 @@ See the GNU General Public License for more details.
 /*
  * cl_camcore.h: the chase camera as a function of its input, without the client around it.
  *
- * CL_CamStep moves a camera behind a vehicle: the yaw follows a direction between the heading and the course (where
- * the vehicle goes), a critically damped spring carries the eye to the wanted point behind it, and the roll, look and
- * shake are added on top. Its numbers (camrules_t) are the movement module's camera at this frame's signals, which the
- * shell evaluates (cl_modview.c).
+ * CL_CamStep moves a camera behind a vehicle: the yaw follows a direction between the heading and the direction of
+ * travel, a critically damped spring carries the eye to the wanted point behind the pivot, and the roll, look and shake
+ * are added on top. Its numbers (camrules_t) are the movement module's camera at this frame's signals, which the shell
+ * evaluates (cl_modview.c).
  *
  * What the core may and may not do:
  *  - It has no engine state and calls no engine function: its state is a camstate_t the shell keeps from frame to
  *    frame (a zeroed one is fresh), its input a camin_t the shell fills, its output a camout_t. Everything a pointer
  *    names is borrowed for the call. It does not trace: the shell traces from the view origin to out->eye.
  *  - Angles are in degrees, lengths in world units, velocities in units per second, time in seconds.
- *  - The velocity is the vehicle's at the end of the frame. The core uses it for the direction of the course and a
- *    restart's spring velocity only; the motion of the view origin it takes from the origin itself. So eye must be the
+ *  - The velocity is the vehicle's at the end of the frame. The core uses it only for the direction of travel and for
+ *    the spring's velocity at a restart; how the pivot moved it takes from the pivot itself. So the pivot must be the
  *    same point every frame, and dt the time that point advanced by.
  *  - The followers (the yaw, the spring) are integrated over the frame, each at the mean of the last frame's rate and
  *    this one's, so the camera comes out the same, within a fraction of a unit, at any frame rate. A follower whose
  *    rate times dt is past CAM_SETTLED is at its target.
  *  - The shake stays within shake * motion on each axis. motion is held to 0..1 (not a number is 0).
  *  - The target is the view origin plus the camera's direction (its pitch and yaw) times 64.
- *  - The shell bounds what it passes: eye, velocity, heading, pitch and roll are finite, and the rules are finite
+ *  - The shell bounds what it passes: pivot, velocity, heading, pitch and roll are finite, and the rules are finite
  *    numbers in the module's checked ranges (rates above 0). The core divides by nothing a rule can make zero, and no
  *    finite rule makes a value that is not a number.
  *
@@ -57,12 +57,13 @@ typedef struct
 	float	rotation_rate;			// the yaw's rate of following, per second
 	float	position_rate;			// the spring's natural frequency, per second
 	float	course;					// 0 to 1: how far the yaw goes from the heading toward the velocity's direction
-	float	roll;					// the view roll's share
+	float	roll;					// the share of the vehicle's roll the camera takes
 	float	look;					// degrees added to the yaw (CAM_LOOK)
 	float	shake;					// the shake's amplitude, units (CAM_SHAKE)
 	float	shake_hz;				// the shake's base frequency (CAM_SHAKE)
 } camrules_t;
 
+// the camera between frames; the shell keeps one and a zeroed one is fresh
 typedef struct
 {
 	qboolean	valid;				// false: the next step restarts the camera (a zeroed state is a fresh one)
@@ -70,7 +71,7 @@ typedef struct
 	float		yaw;				// degrees, -180 to 180
 	float		phase[6];			// the shake's phases, turns, 0 to 1
 	int			pm_type;			// the movement type of the last step
-	vec3_t		eye, want;			// the last step's view origin and wanted point
+	vec3_t		pivot, want;		// the last step's pivot and wanted point
 	float		target;				// the last step's target yaw, degrees
 	float		rotation_rate;		// the last step's rates
 	float		position_rate;
@@ -80,7 +81,7 @@ typedef struct
 {
 	const camrules_t	*rules;
 	int			pm_type;
-	vec3_t		eye, velocity;		// the view origin and the vehicle's velocity
+	vec3_t		pivot, velocity;	// the pivot (the view origin) and the vehicle's velocity
 	float		heading, pitch, roll;	// degrees
 	float		motion;				// 0 to 1: scales roll, look and shake
 	float		dt;					// seconds since the last step
@@ -99,7 +100,7 @@ typedef struct
 // movement type changed or in->teleport is set. A dt of 0 moves nothing.
 void	CL_CamStep (camstate_t *s, const camin_t *in, camout_t *out);
 
-// value times motion, held to 0..1 (not a number is 0): a module's added field of view
+// value times motion, with motion held to 0..1 (not a number is 0); scales a module's added field of view
 float	CL_CamScale (float value, float motion);
 
 #endif

@@ -42,8 +42,8 @@ See the GNU General Public License for more details.
 // the extension a client takes up when its engine answers a movement module's kp_trace_sphere (qcommon/kpmovecode.h); a
 // server whose module imports that call admits no other remote client
 #define	NETKPNP_EXT_MOVE_SPHERE	"KP_DRAFT_MOVE_SPHERE_1"
-// the extension a client takes up when it presents a movement module's own player (qcommon/kpmovecode.h's
-// presentation); a server whose module declares one admits no other remote client
+// the extension of a client that presents its own player as a movement module declares (qcommon/kpmovecode.h's
+// presentation); a server whose module's declaration is longer than KPM_DECL_SIZE_1 admits no other remote client
 #define	NETKPNP_EXT_MOVE_PRESENT	"KP_DRAFT_MOVE_PRESENT_1"
 
 // the offers Netkpnp_Extensions takes, as flags

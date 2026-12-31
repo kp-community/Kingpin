@@ -70,7 +70,7 @@ static void Movelevel_Native (pmove_t *pm, pmstep_t *step, pmstate_t *state, con
 // the local words of a step the client predicted (Movelevel_ClientLocalWords)
 typedef struct
 {
-	qboolean			has;		// the last step ran in the module, succeeded and left local words
+	qboolean			valid;		// the last step ran in the module, succeeded and left local words
 	int					mode;		// the movement type it ran
 	movecode_local_t	local;		// a copy of them; words is allocated for the largest count seen
 	int					room;		// the words local.words has room for
@@ -81,7 +81,7 @@ static struct
 	mlmodule_t	m;				// the module the level named
 	pmstepfn_t	move;			// what the client predicts with when it does not run the server's module
 	qboolean	local;			// the connection is to the local server
-	mllocal_t	words;			// the local words of the client's last step: a copy, since on a local connection the
+	mllocal_t	kept;			// the local words of the client's last step: a copy, since on a local connection the
 								// server's steps run the same module
 } ml_client = { { NULL, 0 }, Movelevel_Native, false, { 0 } };
 
@@ -492,24 +492,24 @@ static mlmodule_t *Movelevel_ClientModule (void)
 // keeps a copy of local, the local words of a client step of movement type mode (NULL: the step left none)
 static void Movelevel_KeepLocal (const movecode_local_t *local, int mode)
 {
-	mllocal_t	*w = &ml_client.words;
+	mllocal_t	*kept = &ml_client.kept;
 	int			count;
 
-	w->has = local != NULL;
-	w->mode = mode;
+	kept->valid = local != NULL;
+	kept->mode = mode;
 	if (!local)
 		return;
 	count = local->floats + local->ints;
-	if (count > w->room)
+	if (count > kept->room)
 	{
-		if (w->local.words)
-			Z_Free (w->local.words);
-		w->local.words = Z_Malloc (count * (int)sizeof(int32_t));
-		w->room = count;
+		if (kept->local.words)
+			Z_Free (kept->local.words);
+		kept->local.words = Z_Malloc (count * (int)sizeof(int32_t));
+		kept->room = count;
 	}
-	w->local.floats = local->floats;
-	w->local.ints = local->ints;
-	memcpy (w->local.words, local->words, (size_t)count * sizeof(int32_t));
+	kept->local.floats = local->floats;
+	kept->local.ints = local->ints;
+	memcpy (kept->local.words, local->words, (size_t)count * sizeof(int32_t));
 }
 
 static void Movelevel_ClientStep (pmove_t *pm, pmstep_t *step, pmstate_t *state, const pmworld_t *world)
@@ -573,7 +573,7 @@ qboolean Movelevel_ClientSelect (const char *movement, const byte *id, int idlen
 
 	Movelevel_Release (&ml_client.m);
 	ml_client.move = Movelevel_Native;
-	ml_client.words.has = false;
+	ml_client.kept.valid = false;
 	if ((!strcmp (movement, MOVELEVEL_PMOVE) && !idlen) || Movelevel_LocalModule ())
 		return true;
 	ml_client.move = NULL;
@@ -599,9 +599,9 @@ void Movelevel_ClientClear (void)
 	Movelevel_Release (&ml_client.m);
 	ml_client.move = Movelevel_Native;
 	ml_client.local = false;
-	if (ml_client.words.local.words)
-		Z_Free (ml_client.words.local.words);
-	memset (&ml_client.words, 0, sizeof(ml_client.words));
+	if (ml_client.kept.local.words)
+		Z_Free (ml_client.kept.local.words);
+	memset (&ml_client.kept, 0, sizeof(ml_client.kept));
 }
 
 pmstepfn_t Movelevel_Client (qboolean predict)
@@ -626,6 +626,6 @@ qboolean Movelevel_ClientModuleView (qboolean predict, int pm_type, movecode_vie
 
 const movecode_local_t *Movelevel_ClientLocalWords (int *mode)
 {
-	*mode = ml_client.words.mode;
-	return ml_client.words.has && Movelevel_ClientModule ()->code ? &ml_client.words.local : NULL;
+	*mode = ml_client.kept.mode;
+	return ml_client.kept.valid && Movelevel_ClientModule ()->code ? &ml_client.kept.local : NULL;
 }

@@ -460,57 +460,76 @@ static const char *const movecode_status[] =
 	"KPM_PRESENT_OK", "KPM_PRESENT_BAD_LOCAL", "KPM_PRESENT_BAD_TABLE", "KPM_PRESENT_BAD_MODE", "KPM_PRESENT_BAD_VIEW",
 	"KPM_PRESENT_BAD_SIGNAL", "KPM_PRESENT_BAD_CURVE", "KPM_PRESENT_BAD_NUMBER", "KPM_PRESENT_NOT_ZERO"
 };
+_Static_assert (sizeof(movecode_status) / sizeof(movecode_status[0]) == KPM_PRESENT_NOT_ZERO + 1,
+	"a name for each KPM_PRESENT_* status");
 
-#define MCP_NAME	64		// an entry's field's name in a refusal, with its terminator, at most; a name built on one
-						// is given room for it and what it adds
+// the longest name of an entry's field in a refusal, with its terminator; a longer name built
+// from one gets a buffer of two or three times this
+#define MC_NAME_MAX	64
 
-// the check of one declaration's presentation: its module, the bytes of every table it has named so far (a table named
-// twice counts twice), and where a refusal is written
+// what the check of one declaration's presentation carries from table to table
 typedef struct
 {
-	const movecode_t	*m;
-	uint64_t			named;
-	char				*why;
+	const movecode_t	*m;				// the module
+	uint64_t			table_bytes;	// the bytes of every table named so far (a table named twice counts twice)
+	char				*why;			// where a refusal is written
 	int					whysize;
 } mcwalk_t;
 
-// a field of a record the presentation names (MC_CheckFields): a curve or a number, its range (min to max, or above
-// min and at most max), whether a curve needs points, and the field whose presence it goes with (-1: none): with that
-// field present (a curve with points, a number not 0) it is in its range, without it it is 0
+// what a field of a record is
 typedef enum
 {
 	MCF_CURVE,
 	MCF_NUMBER
 } mcfield_kind_t;
 
+// one field of a record the presentation names, and how MC_CheckFields checks it
 typedef struct
 {
-	const char		*name;
+	const char		*name;			// in a refusal
 	size_t			offset;
 	mcfield_kind_t	kind;
-	float			min, max;
-	qboolean		above;
-	qboolean		needed;
-	int				with;
+	float			min, max;		// its range
+	qboolean		min_excluded;	// the range starts above min, not at it
+	qboolean		needed;			// a curve that must have points
+	int				goes_with;		// the field it goes with (it is 0 unless that field is there); -1: none
 } mcfield_t;
 
-static const mcfield_t	movecode_camera[] =
+// the rows of movecode_camera, in the order of kpm_camera_t
+enum
 {
-	{ "distance", offsetof (kpm_camera_t, distance), MCF_CURVE, 0, KPM_MAX_COORD, false, true, -1 },
-	{ "height", offsetof (kpm_camera_t, height), MCF_CURVE, -KPM_MAX_COORD, KPM_MAX_COORD, false, true, -1 },
-	{ "rotation_rate", offsetof (kpm_camera_t, rotation_rate), MCF_CURVE, 0, FLT_MAX, true, true, -1 },
-	{ "position_rate", offsetof (kpm_camera_t, position_rate), MCF_CURVE, 0, FLT_MAX, true, true, -1 },
-	{ "course", offsetof (kpm_camera_t, course), MCF_CURVE, 0, 1, false, false, -1 },
-	{ "look_ahead", offsetof (kpm_camera_t, look_ahead), MCF_CURVE, -180, 180, false, false, -1 },
-	{ "shake", offsetof (kpm_camera_t, shake), MCF_CURVE, 0, KPM_MAX_EXTENT, false, false, -1 },
-	{ "roll", offsetof (kpm_camera_t, roll), MCF_NUMBER, 0, 1, false, false, -1 },
-	{ "shake_hz", offsetof (kpm_camera_t, shake_hz), MCF_NUMBER, 0, FLT_MAX, true, false, 6 },	// with shake
+	MCC_DISTANCE,
+	MCC_HEIGHT,
+	MCC_ROTATION_RATE,
+	MCC_POSITION_RATE,
+	MCC_COURSE,
+	MCC_LOOK_AHEAD,
+	MCC_SHAKE,
+	MCC_ROLL,
+	MCC_SHAKE_HZ,
+	MCC_COUNT
 };
 
-static qboolean MC_Present (mcwalk_t *w, int status, const char *fmt, ...) KP_PRINTF (3, 4);
+static const mcfield_t	movecode_camera[MCC_COUNT] =
+{
+	[MCC_DISTANCE] = { "distance", offsetof (kpm_camera_t, distance), MCF_CURVE, 0, KPM_MAX_COORD, false, true, -1 },
+	[MCC_HEIGHT] = { "height", offsetof (kpm_camera_t, height), MCF_CURVE, -KPM_MAX_COORD, KPM_MAX_COORD, false, true,
+		-1 },
+	[MCC_ROTATION_RATE] = { "rotation_rate", offsetof (kpm_camera_t, rotation_rate), MCF_CURVE, 0, FLT_MAX, true, true,
+		-1 },
+	[MCC_POSITION_RATE] = { "position_rate", offsetof (kpm_camera_t, position_rate), MCF_CURVE, 0, FLT_MAX, true, true,
+		-1 },
+	[MCC_COURSE] = { "course", offsetof (kpm_camera_t, course), MCF_CURVE, 0, 1, false, false, -1 },
+	[MCC_LOOK_AHEAD] = { "look_ahead", offsetof (kpm_camera_t, look_ahead), MCF_CURVE, -180, 180, false, false, -1 },
+	[MCC_SHAKE] = { "shake", offsetof (kpm_camera_t, shake), MCF_CURVE, 0, KPM_MAX_EXTENT, false, false, -1 },
+	[MCC_ROLL] = { "roll", offsetof (kpm_camera_t, roll), MCF_NUMBER, 0, 1, false, false, -1 },
+	[MCC_SHAKE_HZ] = { "shake_hz", offsetof (kpm_camera_t, shake_hz), MCF_NUMBER, 0, FLT_MAX, true, false, MCC_SHAKE },
+};
 
-// a refusal of the presentation: its status's name and its reason into the walk's why, and false
-static qboolean MC_Present (mcwalk_t *w, int status, const char *fmt, ...)
+static qboolean MC_PresentFail (mcwalk_t *w, int status, const char *fmt, ...) KP_PRINTF (3, 4);
+
+// refuses the presentation: writes the status's name and the reason to the walk's why; always false
+static qboolean MC_PresentFail (mcwalk_t *w, int status, const char *fmt, ...)
 {
 	va_list		args;
 	int			n;
@@ -533,9 +552,8 @@ static int32_t MC_Bits (const void *p)
 	return v;
 }
 
-// span, a table of entries of size bytes named name, at most max of them: its count from 0, and when it has entries,
-// its offset a multiple of 4, its size the header's, inside the memory, and the tables named so far with it at most
-// the memory's size. *table gets its first entry in the first image (NULL with none)
+// checks span, a table named name of at most max entries of size bytes each, and adds its bytes to the walk's sum.
+// *table gets its first entry in the first image (NULL with none)
 static qboolean MC_CheckSpan (mcwalk_t *w, const char *name, const kpm_span_t *span, size_t size, int max,
 	const void **table)
 {
@@ -544,21 +562,22 @@ static qboolean MC_CheckSpan (mcwalk_t *w, const char *name, const kpm_span_t *s
 
 	*table = NULL;
 	if (span->count < 0 || span->count > max)
-		return MC_Present (w, KPM_PRESENT_BAD_TABLE, "%s.count is %d (0 to %d)", name, span->count, max);
+		return MC_PresentFail (w, KPM_PRESENT_BAD_TABLE, "%s.count is %d (0 to %d)", name, span->count, max);
 	if (!span->count)
 		return true;
 	if (span->offset % 4)
-		return MC_Present (w, KPM_PRESENT_BAD_TABLE, "%s.offset is %d, not a multiple of 4", name, span->offset);
+		return MC_PresentFail (w, KPM_PRESENT_BAD_TABLE, "%s.offset is %d, not a multiple of 4", name, span->offset);
 	if (span->size != (int32_t)size)
-		return MC_Present (w, KPM_PRESENT_BAD_TABLE, "%s.size is %d, not %d", name, span->size, (int)size);
+		return MC_PresentFail (w, KPM_PRESENT_BAD_TABLE, "%s.size is %d, not %d", name, span->size, (int)size);
 	bytes = (uint64_t)span->count * size;
 	if (span->offset < 0 || (uint64_t)span->offset + bytes > m->memsize)
-		return MC_Present (w, KPM_PRESENT_BAD_TABLE, "%s of %d entries at %d does not fit in the memory of %u", name,
-			span->count, span->offset, m->memsize);
-	w->named += bytes;
-	if (w->named > m->memsize)
-		return MC_Present (w, KPM_PRESENT_BAD_TABLE, "%s makes the tables named %llu bytes, more than the memory of %u",
-			name, (unsigned long long)w->named, m->memsize);
+		return MC_PresentFail (w, KPM_PRESENT_BAD_TABLE, "%s of %d entries at %d does not fit in the memory of %u",
+			name, span->count, span->offset, m->memsize);
+	w->table_bytes += bytes;
+	if (w->table_bytes > m->memsize)
+		return MC_PresentFail (w, KPM_PRESENT_BAD_TABLE,
+			"%s makes the tables named %llu bytes, more than the memory of %u", name,
+			(unsigned long long)w->table_bytes, m->memsize);
 	*table = m->image + span->offset;
 	return true;
 }
@@ -573,7 +592,7 @@ static qboolean MC_CheckSignal (mcwalk_t *w, const char *name, const kpm_signal_
 	{
 	case KPM_SIGNAL_NONE:
 		if (signal->index)
-			return MC_Present (w, KPM_PRESENT_NOT_ZERO, "%s.index is %d, with no source (0)", name, signal->index);
+			return MC_PresentFail (w, KPM_PRESENT_NOT_ZERO, "%s.index is %d, with no source (0)", name, signal->index);
 		return true;
 	case KPM_SIGNAL_LOCAL:		count = d->local_floats; break;
 	case KPM_SIGNAL_LOCAL_INT:	count = d->local_ints; break;
@@ -582,11 +601,11 @@ static qboolean MC_CheckSignal (mcwalk_t *w, const char *name, const kpm_signal_
 	case KPM_SIGNAL_SPEED:		count = 2; break;
 	case KPM_SIGNAL_ANGLE:		count = 3; break;
 	default:
-		return MC_Present (w, KPM_PRESENT_BAD_SIGNAL, "%s.source is %d (%d to %d)", name, signal->source,
+		return MC_PresentFail (w, KPM_PRESENT_BAD_SIGNAL, "%s.source is %d (%d to %d)", name, signal->source,
 			KPM_SIGNAL_NONE, KPM_SIGNAL_ANGLE);
 	}
 	if (signal->index < 0 || signal->index >= count)
-		return MC_Present (w, KPM_PRESENT_BAD_SIGNAL, "%s.index is %d (0 to %d for source %d)", name, signal->index,
+		return MC_PresentFail (w, KPM_PRESENT_BAD_SIGNAL, "%s.index is %d (0 to %d for source %d)", name, signal->index,
 			count - 1, signal->source);
 	return true;
 }
@@ -594,14 +613,14 @@ static qboolean MC_CheckSignal (mcwalk_t *w, const char *name, const kpm_signal_
 // whether v is in f's range
 static qboolean MC_InRange (const mcfield_t *f, float v)
 {
-	return f->above ? v > f->min && v <= f->max : v >= f->min && v <= f->max;
+	return f->min_excluded ? v > f->min && v <= f->max : v >= f->min && v <= f->max;
 }
 
-// curve c, the field f named name: its points' table, an input for two points or more and none for fewer, points
-// where the field needs them, and every point finite, its x not below the last one's and its y in f's range
+// checks curve c, the field f named name: its table of points, its input for its number of points, and each point
+// against f's range
 static qboolean MC_CheckCurve (mcwalk_t *w, const char *name, const mcfield_t *f, const kpm_curve_t *c)
 {
-	char				field[3 * MCP_NAME];
+	char				field[3 * MC_NAME_MAX];
 	const void			*table;
 	const kpm_point_t	*points;
 	int					i;
@@ -611,30 +630,30 @@ static qboolean MC_CheckCurve (mcwalk_t *w, const char *name, const mcfield_t *f
 		return false;
 	points = table;
 	if (f->needed && !c->points.count)
-		return MC_Present (w, KPM_PRESENT_BAD_CURVE, "%s has no points, which it needs", name);
+		return MC_PresentFail (w, KPM_PRESENT_BAD_CURVE, "%s has no points, which it needs", name);
 	if (c->points.count < 2 && (c->input.source || c->input.index))
-		return MC_Present (w, KPM_PRESENT_BAD_CURVE, "%s has %d points and an input (source %d, index %d)", name,
+		return MC_PresentFail (w, KPM_PRESENT_BAD_CURVE, "%s has %d points and an input (source %d, index %d)", name,
 			c->points.count, c->input.source, c->input.index);
 	if (c->points.count >= 2 && c->input.source == KPM_SIGNAL_NONE)
-		return MC_Present (w, KPM_PRESENT_BAD_CURVE, "%s has %d points and no input", name, c->points.count);
+		return MC_PresentFail (w, KPM_PRESENT_BAD_CURVE, "%s has %d points and no input", name, c->points.count);
 	snprintf (field, sizeof(field), "%s.input", name);
 	if (!MC_CheckSignal (w, field, &c->input))
 		return false;
 	for (i = 0 ; i < c->points.count ; i++)
 	{
 		if (!isfinite (points[i].x) || !isfinite (points[i].y))
-			return MC_Present (w, KPM_PRESENT_BAD_CURVE, "%s's point %d is not finite", name, i);
+			return MC_PresentFail (w, KPM_PRESENT_BAD_CURVE, "%s's point %d is not finite", name, i);
 		if (i && points[i].x < points[i - 1].x)
-			return MC_Present (w, KPM_PRESENT_BAD_CURVE, "%s's point %d has x %g, below point %d's %g", name, i,
+			return MC_PresentFail (w, KPM_PRESENT_BAD_CURVE, "%s's point %d has x %g, below point %d's %g", name, i,
 				points[i].x, i - 1, points[i - 1].x);
 		if (!MC_InRange (f, points[i].y))
-			return MC_Present (w, KPM_PRESENT_BAD_CURVE, "%s's point %d has y %g (%s%g, at most %g)", name, i,
-				points[i].y, f->above ? "above " : "", f->min, f->max);
+			return MC_PresentFail (w, KPM_PRESENT_BAD_CURVE, "%s's point %d has y %g (%s%g, at most %g)", name, i,
+				points[i].y, f->min_excluded ? "above " : "", f->min, f->max);
 	}
 	return true;
 }
 
-// whether field f of record is there: a curve with points, a number not 0 (all bits 0)
+// whether field f of record is there: a curve with points, or a number whose bits are not all 0
 static qboolean MC_FieldThere (const mcfield_t *f, const byte *record)
 {
 	if (f->kind == MCF_CURVE)
@@ -642,32 +661,33 @@ static qboolean MC_FieldThere (const mcfield_t *f, const byte *record)
 	return MC_Bits (record + f->offset) != 0;
 }
 
-// number v, the field f named name of record, which has the fields fields: finite and in its range; with f->with, in
-// its range only while that field is there, else 0
+// checks the number field f of record (named name; fields is the record's table): finite and in its range. A field
+// that goes with another (f->goes_with) must be 0 while that one is not there
 static qboolean MC_CheckNumber (mcwalk_t *w, const char *name, const mcfield_t *fields, const mcfield_t *f,
 	const byte *record)
 {
 	float	v;
 
 	memcpy (&v, record + f->offset, sizeof(v));
-	if (f->with >= 0 && !MC_FieldThere (&fields[f->with], record))
+	if (f->goes_with >= 0 && !MC_FieldThere (&fields[f->goes_with], record))
 	{
 		if (MC_Bits (record + f->offset))
-			return MC_Present (w, KPM_PRESENT_NOT_ZERO, "%s is %g, without %s (0)", name, v, fields[f->with].name);
+			return MC_PresentFail (w, KPM_PRESENT_NOT_ZERO, "%s is %g, without %s (0)", name, v,
+				fields[f->goes_with].name);
 		return true;
 	}
 	if (!isfinite (v))
-		return MC_Present (w, KPM_PRESENT_BAD_NUMBER, "%s is not finite", name);
+		return MC_PresentFail (w, KPM_PRESENT_BAD_NUMBER, "%s is not finite", name);
 	if (!MC_InRange (f, v))
-		return MC_Present (w, KPM_PRESENT_BAD_NUMBER, "%s is %g (%s%g, at most %g)", name, v, f->above ? "above " : "",
-			f->min, f->max);
+		return MC_PresentFail (w, KPM_PRESENT_BAD_NUMBER, "%s is %g (%s%g, at most %g)", name, v,
+			f->min_excluded ? "above " : "", f->min, f->max);
 	return true;
 }
 
-// the count fields of a record named prefix, each by its kind
+// checks the count fields of record, each by its kind; prefix is the record's name in a refusal
 static qboolean MC_CheckFields (mcwalk_t *w, const char *prefix, const mcfield_t *fields, int count, const byte *record)
 {
-	char	name[2 * MCP_NAME];
+	char	name[2 * MC_NAME_MAX];
 	int		i;
 
 	for (i = 0 ; i < count ; i++)
@@ -681,23 +701,24 @@ static qboolean MC_CheckFields (mcwalk_t *w, const char *prefix, const mcfield_t
 	return true;
 }
 
-// entry i's mode, declared and in no earlier entry, and its view bits, KPM_VIEW_* ones and none on a mode of the
-// engine's (0 to 9)
+// checks entry i's mode (declared, and in no earlier entry) and its view bits (KPM_VIEW_* only, and none on a mode
+// of the engine's, 0 to 9)
 static qboolean MC_CheckMode (mcwalk_t *w, const kpm_present_t *entries, int i)
 {
 	const kpm_present_t	*p = &entries[i];
 	int					j;
 
 	if (!MC_Declared (w->m, p->mode))
-		return MC_Present (w, KPM_PRESENT_BAD_MODE, "present[%d].mode is %d, not a declared mode", i, p->mode);
+		return MC_PresentFail (w, KPM_PRESENT_BAD_MODE, "present[%d].mode is %d, not a declared mode", i, p->mode);
 	for (j = 0 ; j < i ; j++)
 		if (entries[j].mode == p->mode)
-			return MC_Present (w, KPM_PRESENT_BAD_MODE, "present[%d].mode is %d, as present[%d].mode is", i, p->mode,
-				j);
+			return MC_PresentFail (w, KPM_PRESENT_BAD_MODE, "present[%d].mode is %d, as present[%d].mode is", i,
+				p->mode, j);
 	if (p->view & ~KPM_VIEW_ALL)
-		return MC_Present (w, KPM_PRESENT_BAD_VIEW, "present[%d].view is %d (bits of %d)", i, p->view, KPM_VIEW_ALL);
+		return MC_PresentFail (w, KPM_PRESENT_BAD_VIEW, "present[%d].view is %d (bits of %d)", i, p->view,
+			KPM_VIEW_ALL);
 	if (p->view && p->mode <= PM_FREEZE)
-		return MC_Present (w, KPM_PRESENT_BAD_VIEW, "present[%d].view is %d on mode %d, one of the engine's", i,
+		return MC_PresentFail (w, KPM_PRESENT_BAD_VIEW, "present[%d].view is %d on mode %d, one of the engine's", i,
 			p->view, p->mode);
 	return true;
 }
@@ -708,7 +729,7 @@ static qboolean MC_CheckEntry (mcwalk_t *w, const kpm_present_t *entries, int i)
 	static const mcfield_t	fov = { "fov", 0, MCF_CURVE, -180, 180, false, false, -1 };
 	const kpm_present_t		*p = &entries[i];
 	const void				*camera;
-	char					name[MCP_NAME];
+	char					name[MC_NAME_MAX];
 
 	if (!MC_CheckMode (w, entries, i))
 		return false;
@@ -719,8 +740,7 @@ static qboolean MC_CheckEntry (mcwalk_t *w, const kpm_present_t *entries, int i)
 	if (!MC_CheckSpan (w, name, &p->camera, sizeof(kpm_camera_t), 1, &camera))
 		return false;
 	snprintf (name, sizeof(name), "present[%d].camera[0]", i);
-	return !camera || MC_CheckFields (w, name, movecode_camera,
-		(int)(sizeof(movecode_camera) / sizeof(movecode_camera[0])), camera);
+	return !camera || MC_CheckFields (w, name, movecode_camera, MCC_COUNT, camera);
 }
 
 // the declared local words: counts from 0, inside the memory; m->local takes their counts and a place for a copy
@@ -730,12 +750,12 @@ static qboolean MC_DeclLocal (movecode_t *m, mcwalk_t *w)
 	uint64_t			words = (uint64_t)(int64_t)d->local_floats + (uint64_t)(int64_t)d->local_ints;
 
 	if (d->local_floats < 0 || d->local_ints < 0)
-		return MC_Present (w, KPM_PRESENT_BAD_LOCAL, "local_floats %d or local_ints %d is below 0", d->local_floats,
+		return MC_PresentFail (w, KPM_PRESENT_BAD_LOCAL, "local_floats %d or local_ints %d is below 0", d->local_floats,
 			d->local_ints);
 	if (!words)
 		return true;
 	if (d->local_offset < 0 || (uint64_t)d->local_offset + words * sizeof(int32_t) > m->memsize)
-		return MC_Present (w, KPM_PRESENT_BAD_LOCAL, "the %llu local words at %d do not fit in the memory of %u",
+		return MC_PresentFail (w, KPM_PRESENT_BAD_LOCAL, "the %llu local words at %d do not fit in the memory of %u",
 			(unsigned long long)words, d->local_offset, m->memsize);
 	m->local.floats = d->local_floats;
 	m->local.ints = d->local_ints;
@@ -743,8 +763,8 @@ static qboolean MC_DeclLocal (movecode_t *m, mcwalk_t *w)
 	return true;
 }
 
-// the declared presentation: at most one entry for each declared mode, each checked in kpmovecode.h's order and read
-// where it lies in the first image (m->present)
+// checks the declared presentation in kpmovecode.h's order: the local words, the table of entries, then each entry.
+// The entries are read where they lie in the first image (m->present)
 static qboolean MC_DeclPresent (movecode_t *m, char *why, int whysize)
 {
 	mcwalk_t			w = { m, 0, why, whysize };
@@ -1050,8 +1070,8 @@ static byte *MC_Restore (movecode_t *m, char *why, int whysize)
 	return memory;
 }
 
-// what the step wrote, read back and checked whole: its output, its movement type and the declared words of the state
-// record; only when every check passes into pm, step and state, and the local words into m->local
+// reads back what the step wrote and checks it whole: its output, its movement type and the declared words of the
+// state record. Only when every check passes are pm, step and state written and the local words copied to m->local
 static qboolean MC_Take (movecode_t *m, pmove_t *pm, pmstep_t *step, pmstate_t *state, char *why, int whysize)
 {
 	byte		*memory = MC_Memory (m, why, whysize);
@@ -1158,7 +1178,10 @@ void Movecode_View (const movecode_t *m, int pm_type, movecode_view_t *view)
 	view->local_ints = m->decl.local_ints;
 	for (i = 0 ; i < m->decl.present.count ; i++)
 		if (m->present[i].mode == pm_type)
+		{
 			view->present = &m->present[i];
+			break;
+		}
 }
 
 /*

@@ -373,7 +373,8 @@ extern	cvar_t	*cl_rearviewmirror;	// Kingpin: V_Init, Cvar_Get("cl_rearviewmirro
 extern	cvar_t	*hand;
 extern	cvar_t	*name, *skin, *extras;		// the player's userinfo
 extern	cvar_t	*cam_zofs, *cam_speed, *cam_dist;	// the chase camera
-extern	cvar_t	*cam_motion;		// 0 to 1: a module camera's own roll, look-ahead, shake and field of view
+// 0 to 1: scales a module camera's roll, look-ahead and shake, and a module's added field of view
+extern	cvar_t	*cam_motion;
 extern	vec3_t	cam_hull_mins, cam_hull_maxs;	// the box the chase camera's eye is traced with
 extern	cvar_t	*hudtalk, *hudguys;
 extern	cvar_t	*r_sfx_pause, *r_lightflares;

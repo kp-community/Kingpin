@@ -34,9 +34,9 @@ typedef struct
 {
 	movecode_view_t		module;			// the mode's entry (module.present; NULL: none) and its signals' counts
 	int					view;			// the entry's KPM_VIEW_* bits
-	float				heading;		// the yaw the chase camera and the own model face, degrees: vehicle_vec[1] with
-										// KPM_VIEW_HEADING, else the predicted view's yaw
-	vec3_t				velocity;		// units a second
+	float				heading;		// the yaw the chase camera and the player's own model face, degrees:
+										// vehicle_vec[1] with KPM_VIEW_HEADING, else the predicted view's yaw
+	vec3_t				velocity;		// the player's predicted velocity, units a second
 	const kpm_camera_t	*camera;		// the mode's camera; NULL: none
 } clpresent_t;
 
@@ -44,9 +44,9 @@ typedef struct
 // and NULL when false
 qboolean	CL_ModulePresent (clpresent_t *p);
 
-// the value of curve c of p's entry this frame: with no points none, with one its y, else its points at its signal.
-// false (and *value none) when the signal cannot be read or is not finite
-qboolean	CL_PresentCurve (const clpresent_t *p, const kpm_curve_t *c, float none, float *value);
+// curve c of p's entry this frame into *value: fallback with no points, the point's y with one, else the curve at its
+// signal. false, with *value fallback, when the signal cannot be read or is not finite
+qboolean	CL_PresentCurve (const clpresent_t *p, const kpm_curve_t *c, float fallback, float *value);
 
 // the value of the count points (x never falling) at x: the first y below the first x, the last y above the last x,
 // on the straight line between two points in between, and at a shared x the later point's y; computed in double and

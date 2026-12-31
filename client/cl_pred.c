@@ -154,8 +154,8 @@ CL_PredictMovement
 Fills in what the prediction reads and runs it. Called once per drawn frame. A level whose movement the client cannot
 run (Movelevel_Client gives no step) is not predicted: only the view angles are set, as with cl_predict 0; on one whose
 movement it does not know (CL_MOVE_NONE) the predicted origin is the server's, which the crosshair's name and the lag
-record read. Returns whether the prediction moved on (not while not in the game or paused, nor with more than
-CMD_BACKUP commands outstanding)
+record read. Returns whether the prediction ran: false when not in the game, when paused, or when CL_Predict could not
+run (more than CMD_BACKUP commands outstanding).
 =================
 */
 qboolean CL_PredictMovement (void)

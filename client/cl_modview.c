@@ -18,11 +18,11 @@ See the GNU General Public License for more details.
 #include "cl_camcore.h"
 #include "cl_modview.h"
 
-#define MODVIEW_FOV_MIN		10		// the field of view the mode's own cannot take the view's below, degrees
-#define MODVIEW_FOV_MAX		170		// nor above (the renderer refuses a field of view above 179)
+#define MODVIEW_FOV_MIN		10		// a mode's added degrees do not take the field of view below this
+#define MODVIEW_FOV_MAX		170		// nor above this (the renderer refuses a field of view above 179)
 
-static camstate_t	modview_cam;	// the chase camera's state
-static int			modview_frame;	// cls.framecount + 1 of the frame the camera last moved in; 0: never
+static camstate_t	modview_cam;			// the chase camera's state
+static int			modview_frame = -1;		// the cls.framecount the camera last moved in; -1: never
 
 // the camera's numbers at this frame's signals into r: false when one it needs (the distance, height or a rate) cannot
 // be read. The course, look-ahead and shake are each left out for the frame when their signal cannot be read
@@ -45,25 +45,26 @@ static qboolean CL_ModuleCamRules (const clpresent_t *p, camrules_t *r)
 	return true;
 }
 
-// the time the camera moves by this frame, the time the eye's prediction newly covers: none when it already moved in
-// this frame; it starts again when it did not move in the last one (the mode was left, or another camera drew)
+// the seconds the camera moves by this frame: the time the prediction newly covers, or 0 when the camera already
+// moved in this frame. The camera restarts when it did not move in the last frame (the mode was left, or another camera
+// drew)
 static float CL_ModuleCamTime (void)
 {
-	if (modview_frame == cls.framecount + 1)
+	if (modview_frame == cls.framecount)
 		return 0;
-	if (modview_frame != cls.framecount)
+	if (modview_frame != cls.framecount - 1)
 		modview_cam.valid = false;
-	modview_frame = cls.framecount + 1;
+	modview_frame = cls.framecount;
 	return cl_pred_ms * 0.001f;
 }
 
-// the camera's input this frame: the view origin CL_CalcViewValues set, the heading and the vehicle's roll
+// fills the camera's input for this frame from the view CL_CalcViewValues set and the prediction
 static void CL_ModuleCamIn (const clpresent_t *p, const player_state_t *ps, const camrules_t *rules, camin_t *in)
 {
 	memset (in, 0, sizeof(*in));
 	in->rules = rules;
 	in->pm_type = ps->pmove.pm_type;
-	VectorCopy (cl.refdef.vieworg, in->eye);
+	VectorCopy (cl.refdef.vieworg, in->pivot);
 	VectorCopy (p->velocity, in->velocity);
 	in->heading = p->heading;
 	in->pitch = cl.refdef.viewangles[PITCH];

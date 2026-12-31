@@ -17,7 +17,7 @@ See the GNU General Public License for more details.
 #include "../qcommon/movelevel.h"
 #include "cl_present.h"
 
-// the player's velocity: the prediction's for the last sent command while one ran, else the frame's
+// the player's velocity: the one predicted for the last command sent, or the snapshot's while no prediction ran
 static void CL_PresentVelocity (vec3_t velocity)
 {
 	int		i;
@@ -26,8 +26,8 @@ static void CL_PresentVelocity (vec3_t velocity)
 		velocity[i] = cl.pred.sent.seq ? cl.pred.sent.velocity[i] : cl.frame.pmw.velocity[i] * 0.125f;
 }
 
-// word index of words, floats of them float words: a float word's value, or an integer word's number (index past
-// floats); false for a float that is not finite
+// reads word index of its kind from words, whose first floats words are floats and the rest integers; an integer
+// reads as its number. false for a float that is not finite
 static qboolean CL_PresentWord (const int32_t *words, int floats, int index, qboolean integer, double *value)
 {
 	float	f;
@@ -62,8 +62,8 @@ static qboolean CL_PresentRecord (const clpresent_t *p, const kpm_signal_t *s, d
 	qboolean	integer = s->source == KPM_SIGNAL_RECORD_INT;
 	int			floats = p->module.state_floats;
 
-	if (cl.pred.state.mode != cl.frame.playerstate.pmove.pm_type || floats + p->module.state_ints > PM_STATE_WORDS
-		|| s->index < 0 || s->index >= (integer ? p->module.state_ints : floats))
+	if (cl.pred.state.mode != cl.frame.playerstate.pmove.pm_type || s->index < 0
+		|| s->index >= (integer ? p->module.state_ints : floats))
 		return false;
 	return CL_PresentWord ((const int32_t *)cl.pred.state.words, floats, s->index, integer, value);
 }
@@ -113,8 +113,9 @@ float CL_CurveAt (const kpm_point_t *points, int count, double x)
 	y0 = points[lo].y;
 	y1 = points[hi].y;
 	dx = (double)points[hi].x - points[lo].x;
+	// cannot happen (the search leaves points[lo].x <= x < points[hi].x); kept so nothing divides by 0
 	if (!(dx > 0))
-		return points[hi].y;		// x never falls, and the search left points[lo].x below points[hi].x
+		return points[hi].y;
 	y = y0 + (y1 - y0) * ((x - points[lo].x) / dx);
 	if (y < (y0 < y1 ? y0 : y1))
 		y = y0 < y1 ? y0 : y1;
@@ -123,12 +124,12 @@ float CL_CurveAt (const kpm_point_t *points, int count, double x)
 	return (float)y;
 }
 
-qboolean CL_PresentCurve (const clpresent_t *p, const kpm_curve_t *c, float none, float *value)
+qboolean CL_PresentCurve (const clpresent_t *p, const kpm_curve_t *c, float fallback, float *value)
 {
 	const kpm_point_t	*points;
 	double				x;
 
-	*value = none;
+	*value = fallback;
 	if (!c->points.count)
 		return true;		// an empty table's offset may be anything
 	points = (const kpm_point_t *)(p->module.image + c->points.offset);

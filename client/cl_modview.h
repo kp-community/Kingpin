@@ -27,8 +27,8 @@ See the GNU General Public License for more details.
 // or a signal its camera reads cannot be read this frame
 qboolean	CL_ModuleChase (const clpresent_t *p, const player_state_t *ps);
 
-// the field of view fov with the mode's own added (kpm_present_t.fov), held within what the renderer draws; fov as it
-// is without one
+// fov plus the degrees p's mode adds (kpm_present_t.fov), kept within what the renderer draws; fov unchanged when the
+// mode adds none
 float		CL_ModuleFov (const clpresent_t *p, float fov);
 
 #endif
