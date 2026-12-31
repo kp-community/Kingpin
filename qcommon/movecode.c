@@ -738,7 +738,7 @@ static qboolean MC_CheckMode (mcwalk_t *w, const kpm_present_t *entries, int i)
 // effect e, named name: a known kind, its point and rate, and its gate an integer word with a bit 0 to 31 (none: bit 0)
 static qboolean MC_CheckEffect (mcwalk_t *w, const char *name, const kpm_effect_t *e)
 {
-	char	field[MC_NAME_MAX];
+	char	field[2 * MC_NAME_MAX];
 
 	if (e->effect != KPM_EFFECT_SMOKE && e->effect != KPM_EFFECT_DUST)
 		return MC_PresentFail (w, KPM_PRESENT_BAD_EFFECT, "%s.effect is %d (%d or %d)", name, e->effect, KPM_EFFECT_SMOKE,
