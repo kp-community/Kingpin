@@ -50,8 +50,8 @@ static int			s_num_keys;
 static int			s_keys_room;
 static unsigned		s_logged;		// the lines already printed
 
-// prints line which (a reason, or LIGHT_LOG_*) the first time only; index is the light's place in the set, or -1
-static void Light_Say (int which, int index, const char *why)
+// prints a line, the first time only: line which (a reason, or LIGHT_LOG_*), about the light at index (-1: no light)
+static void Light_Print (int which, int index, const char *why)
 {
 	if (s_logged & (1u << which))
 		return;
@@ -88,7 +88,7 @@ static int Light_Accept (rlight_t *light, int index)
 
 	if (!RL_LightValid (light, &why))
 	{
-		Light_Say ((int)why, index, rl_reason_text[why]);
+		Light_Print ((int)why, index, rl_reason_text[why]);
 		return 0;
 	}
 	if (light->kind != RLIGHT_SPOT || !cookie)
@@ -98,12 +98,12 @@ static int Light_Accept (rlight_t *light, int index)
 	}
 	if (!GL_ImageIsLive (cookie))
 	{
-		Light_Say (RL_LIGHT_COOKIE, index, rl_reason_text[RL_LIGHT_COOKIE]);
+		Light_Print (RL_LIGHT_COOKIE, index, rl_reason_text[RL_LIGHT_COOKIE]);
 		return 0;
 	}
 	if (cookie->scrap)
 	{
-		Light_Say (LIGHT_LOG_SCRAP, index, "its cookie is packed with the small pictures: drawn as a round spot");
+		Light_Print (LIGHT_LOG_SCRAP, index, "its cookie is packed with the small pictures: drawn as a round spot");
 		light->cookie = NULL;
 	}
 	return 1;
@@ -121,7 +121,7 @@ int R_SetLights (const rlights_t *lights)
 	why = RL_Check (lights);
 	if (why != RL_OK)
 	{
-		Light_Say ((int)why, -1, rl_reason_text[why]);
+		Light_Print ((int)why, -1, rl_reason_text[why]);
 		return RLIGHTS_REFUSED;
 	}
 	grown_lights = Light_Grow (s_lights, &s_lights_room, lights->count, sizeof (*s_lights));
@@ -132,7 +132,7 @@ int R_SetLights (const rlights_t *lights)
 		s_keys = grown_keys;
 	if (!grown_lights || !grown_keys)
 	{
-		Light_Say (LIGHT_LOG_MEMORY, -1, "no memory");
+		Light_Print (LIGHT_LOG_MEMORY, -1, "no memory");
 		return RLIGHTS_REFUSED;
 	}
 	for (i = 0; i < lights->count; i++)
