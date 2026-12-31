@@ -704,7 +704,7 @@ def log_problem(sc: clscenes.Scene, play: Path) -> str:
     return ""
 
 
-def state_problem(sc: clscenes.Scene, play: Path) -> str:
+def state_text_problem(sc: clscenes.Scene, play: Path) -> str:
     """the first of the scene's state texts no line of the play's client-state log holds, or its first line that holds
     a state_never text; "" when neither"""
     if not (sc.state or sc.state_never):
@@ -780,7 +780,13 @@ def state_problem(sc: clscenes.Scene, play: Path) -> str:
 def scene_checks_problem(sc: clscenes.Scene, play: Path) -> str:
     """what a play lacks of the scene's log, once, frame-end and client-state checks; "" when nothing (or the scene has
     none)"""
-    return log_problem(sc, play) or once_problem(sc, play) or frame_ends_problem(sc, play) or state_problem(sc, play)
+    return (
+        log_problem(sc, play)
+        or once_problem(sc, play)
+        or frame_ends_problem(sc, play)
+        or state_text_problem(sc, play)
+        or state_problem(sc, play)
+    )
 
 
 def check_like(a: argparse.Namespace, name: str, like: str, play: Path, out: Path) -> bool:
