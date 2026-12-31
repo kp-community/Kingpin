@@ -121,13 +121,15 @@ kp_unit_test(dlnames ../../qcommon/dlnames.c)
 kp_unit_test(svfiles ../../server/sv_files.c ../../qcommon/dlnames.c ../../qcommon/restable.c)
 kp_unit_test(clfiles ../../client/cl_files.c ../../qcommon/dlnames.c ../../qcommon/movecode_check.c ../../qcommon/sha256.c)
 kp_unit_test(fshash ../../qcommon/fs_hash.c)
+# SHA-256, each method against the published examples and the portable method
+kp_unit_test(sha256 ../../qcommon/sha256.c)
 # KPNP's classes and tables, against libkpnp (cmake/kpnp.cmake)
 if(KP_KPNP_DIR)
 	kp_unit_test(msg_kpnp ../../qcommon/msg_kpnp.c ../../qcommon/msg.c ../../qcommon/restable.c)
 	target_link_libraries(test_msg_kpnp PRIVATE ${KP_KPNP_LIBRARIES})
 	# the units the server gives a KPNP client, against a fake library: libkpnp's headers, not its code
 	kp_unit_test(svkpnp ../../server/sv_kpnp.c ../../server/sv_lagcore.c ../../qcommon/msg.c ../../qcommon/msg_tent.c
-		fakes_svkpnp.c)
+		../../qcommon/sha256.c fakes_svkpnp.c)
 	target_include_directories(test_svkpnp PRIVATE $<TARGET_PROPERTY:kpnp::kpnp,INTERFACE_INCLUDE_DIRECTORIES>)
 	target_compile_definitions(test_svkpnp PRIVATE $<TARGET_PROPERTY:kpnp::kpnp,INTERFACE_COMPILE_DEFINITIONS>)
 	add_dependencies(test_svkpnp kp_buildid)		# kp_build.h holds the release the build reads from qcommon.h
