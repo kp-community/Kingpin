@@ -84,6 +84,7 @@ static void FT_Begin (int inheritfunc)
 	vec3_t	p[4], fwd, right, up;
 	int		i;
 
+	GLV_LegacyBegin ("FT_Begin");
 	while (qglGetError () != GL_NO_ERROR)
 		;
 	memset (&r_newrefdef, 0, sizeof (r_newrefdef));
@@ -103,11 +104,6 @@ static void FT_Begin (int inheritfunc)
 	R_SetFrustum ();
 	gldepthmin = 0;
 	gldepthmax = 1;
-	if (glcaps.gl21)
-	{
-		GLP_Use (NULL);
-		GLV_Reset ();
-	}
 	GL_EnableMultitexture (false);
 	GL_SelectTexture (GL_TEXTURE0_SGIS);
 	R_SetupGL (R_ZFAR);
@@ -176,6 +172,7 @@ static void FT_End (void)
 	ft_ntiles++;
 	if (ft_ntiles >= FT_MAXTILES)
 		FT_FlushMosaic ();
+	GLV_LegacyEnd ();
 }
 
 /*
@@ -631,6 +628,7 @@ static void FxTest_f (void)
 				VectorMA (q[c], (c < 2) ? -64.0f : 0.0f, vpn, q[c]);
 			ri.Con_Printf (PRINT_ALL, "r_fxtest: the same with its left edge at the eye: %.1f\n", FXS_Pixels (q[0], sizeof (q[0])));
 			qglDisable (GL_SCISSOR_TEST);
+			GLV_LegacyEnd ();
 		}
 		FT_Group ("fade quads 0x78 / 0x79 / 0x7b, 5 ages each");
 		FT_Ages (0x78, 5, 4, 0);

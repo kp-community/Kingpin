@@ -49,6 +49,7 @@ See the GNU General Public License for more details.
 #include "gl_rmshare.h"
 #include "gl_prof.h"
 #include "gl_core.h"
+#include "ref_shaders.h"
 #include "gl_glstate.h"
 #include "../qcommon/fmt_image.h"
 #include "../qcommon/sha256.h"
@@ -3939,30 +3940,6 @@ lightstyles of the load, as the fixed-function path uses for a plain surface): a
 8 texels amplitude, 0.125 radians per texel, r_newrefdef.time), per fragment in the texture's own texels (u_warp: 8 / w, 8 / h, 0.125 w, 0.125 h;
 the 1999 code divides by 64 whatever the size, the same for its 64-texel water textures).
 */
-static const char ovl_water_vs[] =
-	"varying vec2 v_st, v_lm;\n"
-	"void main ()\n"
-	"{\n"
-	"\tvec4 eye = gl_ModelViewMatrix * gl_Vertex;\n"
-	"\tgl_Position = ftransform ();\n"
-	"\tv_st = gl_MultiTexCoord0.st;\n"
-	"\tv_lm = gl_MultiTexCoord1.st;\n"
-	"\tfog_vertex (eye);\n"
-	"}\n";
-static const char ovl_water_fs[] =
-	"varying vec2 v_st, v_lm;\n"
-	"uniform sampler2D u_tex, u_lm;\n"
-	"uniform vec4 u_color;\n"			// lighting rgb, opacity
-	"uniform vec4 u_flow;\n"			// s offset (tiles), time (seconds), 0, 0
-	"uniform vec4 u_warp;\n"			// amplitude s, t (tiles), frequency (radians per tile) for t, s; 0 = no warp
-	"void main ()\n"
-	"{\n"
-	"\tvec2 st = v_st + u_warp.xy * sin (vec2 (v_st.t * u_warp.w, v_st.s * u_warp.z) + u_flow.y);\n"
-	"\tst.s += u_flow.x;\n"
-	"\tvec4 t = texture2D (u_tex, st);\n"
-	"\tvec3 l = texture2D (u_lm, v_lm).rgb;\n"
-	"\tgl_FragColor = fog_apply (vec4 (t.rgb * l * u_color.rgb, t.a * u_color.a));\n"
-	"}\n";
 
 static int OVL_WaterProgram (void)
 {
@@ -3971,8 +3948,8 @@ static int OVL_WaterProgram (void)
 	if (!ovl_wprog_built)
 	{
 		ovl_wprog_built = 1;
-		Com_sprintf (vs, sizeof(vs), "%s%s", glp_snip_fog_vs, ovl_water_vs);
-		Com_sprintf (fs, sizeof(fs), "%s%s", glp_snip_fog_fs, ovl_water_fs);
+		Com_sprintf (vs, sizeof(vs), "%s%s", glsl_fog_vertex, glsl_overlay_water_vert);
+		Com_sprintf (fs, sizeof(fs), "%s%s", glsl_fog_fragment, glsl_overlay_water_frag);
 		ovl_wprog_ok = GLP_Build (&ovl_wprog, "overlay water", vs, fs, "", NULL, 0);
 		if (ovl_wprog_ok)
 		{
@@ -4006,109 +3983,6 @@ lighting rgb, display space). On it:
 - the opacity: mix (opacity x texel alpha, 1, F) with F the Schlick Fresnel of the flat surface for the view (water is a mirror at grazing angles,
   dull at the feet); the highlight increment is added on top (premultiplied: glBlendFunc ONE, ONE_MINUS_SRC_ALPHA), fog on both.
 */
-static const char ovl_ripple_vs[] =
-	"varying vec2 v_st, v_lm;\n"
-	"varying vec3 v_pos;\n"
-	"void main ()\n"
-	"{\n"
-	"\tvec4 eye = gl_ModelViewMatrix * gl_Vertex;\n"
-	"\tgl_Position = ftransform ();\n"
-	"\tv_st = gl_MultiTexCoord0.st;\n"
-	"\tv_lm = gl_MultiTexCoord1.st;\n"
-	"\tv_pos = gl_Vertex.xyz;\n"
-	"\tfog_vertex (eye);\n"
-	"}\n";
-static const char ovl_ripple_fs[] =
-	"varying vec2 v_st, v_lm;\n"
-	"varying vec3 v_pos;\n"
-	"uniform sampler2D u_tex, u_lm, u_nrm;\n"
-	"uniform vec4 u_color;\n"			// lighting rgb, opacity
-	"uniform vec4 u_flow;\n"			// s offset (tiles), time (seconds)
-	"uniform vec4 u_warp;\n"
-	"uniform vec4 u_ripple;\n"			// layer 1 offset (s, t), layer 2 offset (s, t)
-	"uniform vec4 u_rtile;\n"			// layer 1 tiling, layer 2 tiling, normalTexture.scale, alpha^2
-	"uniform vec3 u_spec, u_eye, u_tan, u_bit, u_nrmg;\n"
-	"uniform vec4 u_lpos[8];\n"		// position, range (0 none)
-	"uniform vec4 u_lcol[8];\n"		// intensity / 683 x colour, kind (0 none, 1 point, 2 spot, 3 directional)
-	"uniform vec4 u_ldir[8];\n"		// the direction the light shines, spot scale
-	"uniform float u_loff[8];\n"		// spot offset
-	"const float F0 = 0.02;\n"
-	"const float PI = 3.14159265;\n"
-	"vec3 dec (vec3 c)\n"
-	"{\n"
-	"\treturn mix (c / 12.92, pow ((c + 0.055) / 1.055, vec3 (2.4)), step (vec3 (0.04045), c));\n"
-	"}\n"
-	"vec3 enc (vec3 x)\n"
-	"{\n"
-	"\tx = clamp (x, 0.0, 1.0);\n"
-	"\treturn mix (x * 12.92, 1.055 * pow (x, vec3 (1.0 / 2.4)) - 0.055, step (vec3 (0.0031308), x));\n"
-	"}\n"
-	"void main ()\n"
-	"{\n"
-	"\tvec2 st = v_st + u_warp.xy * sin (vec2 (v_st.t * u_warp.w, v_st.s * u_warp.z) + u_flow.y);\n"
-	"\tst.s += u_flow.x;\n"
-	"\tvec4 t = texture2D (u_tex, st);\n"
-	"\tvec3 base = t.rgb * texture2D (u_lm, v_lm).rgb * u_color.rgb;\n"
-	// the ripple normal and its variance
-	"\tvec4 n1 = texture2D (u_nrm, v_st * u_rtile.x + u_ripple.xy);\n"
-	"\tvec4 n2 = texture2D (u_nrm, v_st * u_rtile.y + u_ripple.zw);\n"
-	"\tvec3 d1 = n1.xyz * 2.0 - 1.0, d2 = n2.xyz * 2.0 - 1.0;\n"
-	"\tvec2 sl = 0.5 * u_rtile.z * (d1.xy / max (d1.z, 0.05) + d2.xy / max (d2.z, 0.05));\n"
-	"\tvec3 N = normalize (u_nrmg + sl.x * u_tan + sl.y * u_bit);\n"
-	"\tfloat l1 = max (n1.a, 0.05), l2 = max (n2.a, 0.05);\n"
-	"\tfloat vtex = 0.25 * u_rtile.z * u_rtile.z * ((1.0 - l1) / l1 + (1.0 - l2) / l2);\n"
-	"\tfloat a2 = clamp (u_rtile.w + vtex, 1e-4, 1.0);\n"
-	// the highlights
-	"\tvec3 V = normalize (u_eye - v_pos);\n"
-	"\tfloat NV = max (dot (N, V), 1e-4);\n"
-	"\tvec3 x = vec3 (0.0);\n"
-	"\tfor (int j = 0; j < 8; j++)\n"
-	"\t{\n"
-	"\t\tfloat kind = u_lcol[j].w;\n"
-	"\t\tif (kind < 0.5)\n"
-	"\t\t\tcontinue;\n"
-	"\t\tvec3 L = -u_ldir[j].xyz;\n"
-	"\t\tfloat att = 1.0;\n"
-	"\t\tif (kind < 2.5)\n"
-	"\t\t{\n"
-	"\t\t\tvec3 d = u_lpos[j].xyz - v_pos;\n"
-	"\t\t\tfloat dd = max (dot (d, d), 1.0);\n"
-	"\t\t\tL = d * inversesqrt (dd);\n"
-	"\t\t\tatt = 1.0 / dd;\n"
-	"\t\t\tif (u_lpos[j].w > 0.0)\n"
-	"\t\t\t{\n"
-	"\t\t\t\tfloat r = dd / (u_lpos[j].w * u_lpos[j].w);\n"
-	"\t\t\t\tatt *= clamp (1.0 - r * r, 0.0, 1.0);\n"
-	"\t\t\t}\n"
-	"\t\t\tif (kind > 1.5)\n"
-	"\t\t\t{\n"
-	"\t\t\t\tfloat c = clamp (dot (u_ldir[j].xyz, -L) * u_ldir[j].w + u_loff[j], 0.0, 1.0);\n"
-	"\t\t\t\tatt *= c * c;\n"
-	"\t\t\t}\n"
-	"\t\t}\n"
-	"\t\tfloat NL = dot (N, L);\n"
-	"\t\tif (NL <= 0.0 || dot (u_nrmg, L) <= 0.0)\n"
-	"\t\t\tcontinue;\n"
-	"\t\tvec3 H = normalize (L + V);\n"
-	"\t\tfloat NH = clamp (dot (N, H), 0.0, 1.0);\n"
-	"\t\tfloat F = F0 + (1.0 - F0) * pow (1.0 - clamp (dot (V, H), 0.0, 1.0), 5.0);\n"
-	"\t\tfloat q = NH * NH * (a2 - 1.0) + 1.0;\n"
-	"\t\tfloat D = a2 / (PI * q * q);\n"
-	"\t\tfloat vv = NL * sqrt (NV * NV * (1.0 - a2) + a2) + NV * sqrt (NL * NL * (1.0 - a2) + a2);\n"
-	"\t\tx += u_lcol[j].rgb * (F * D * (0.5 / vv) * NL * att);\n"
-	"\t}\n"
-	"\tx *= u_spec;\n"
-	// the sum in the encode (Reinhard), the opacity, fog
-	"\tvec3 b0 = min (base, vec3 (0.996));\n"
-	"\tvec3 bl = dec (b0);\n"
-	"\tvec3 xd = bl / (1.0 - bl) + x;\n"
-	"\tvec3 w2 = enc (xd / (1.0 + xd));\n"
-	"\tfloat Fg = F0 + (1.0 - F0) * pow (1.0 - clamp (dot (u_nrmg, V), 0.0, 1.0), 5.0);\n"
-	"\tfloat a = mix (t.a * u_color.a, 1.0, Fg);\n"
-	"\tvec3 wf = fog_apply (vec4 (base, 1.0)).rgb;\n"
-	"\tvec3 add = fog_apply (vec4 (w2, 1.0)).rgb - fog_apply (vec4 (b0, 1.0)).rgb;\n"
-	"\tgl_FragColor = vec4 (a * wf + max (add, 0.0), a);\n"
-	"}\n";
 
 static int OVL_RippleProgram (void)
 {
@@ -4117,8 +3991,8 @@ static int OVL_RippleProgram (void)
 	if (!ovl_rprog_built)
 	{
 		ovl_rprog_built = 1;
-		Com_sprintf (vs, sizeof(vs), "%s%s", glp_snip_fog_vs, ovl_ripple_vs);
-		Com_sprintf (fs, sizeof(fs), "%s%s", glp_snip_fog_fs, ovl_ripple_fs);
+		Com_sprintf (vs, sizeof(vs), "%s%s", glsl_fog_vertex, glsl_overlay_ripples_vert);
+		Com_sprintf (fs, sizeof(fs), "%s%s", glsl_fog_fragment, glsl_overlay_ripples_frag);
 		ovl_rprog_ok = GLP_Build (&ovl_rprog, "overlay water ripples", vs, fs, "", NULL, 0);
 		if (ovl_rprog_ok)
 		{
@@ -4812,157 +4686,6 @@ The specular program (materials with relief.specular): the glTF appendix B lobe 
 lights on the mapped normal, roughness alpha^2 + the Toksvig variance of the linear mips ((1 - |n|) / |n|), times relief.specular, added in the
 page encode (the colour = texture x the combined static page, back through sRGB and Reinhard, as the water's) times g, with (ONE, ONE).
 */
-static const char ovl_relief_vs[] =
-	"attribute vec3 a_nrm;\n"
-	"attribute vec4 a_tan;\n"
-	"attribute vec4 a_l0, a_l1;\n"
-	"varying vec2 v_st, v_lm;\n"
-	"varying vec3 v_pos, v_nrm;\n"
-	"varying vec4 v_tan, v_l0, v_l1;\n"
-	"void main ()\n"
-	"{\n"
-	"\tvec4 eye = gl_ModelViewMatrix * gl_Vertex;\n"
-	"\tgl_Position = ftransform ();\n"
-	"\tv_st = gl_MultiTexCoord0.st;\n"
-	"\tv_lm = gl_MultiTexCoord1.st;\n"
-	"\tv_pos = gl_Vertex.xyz;\n"
-	"\tv_nrm = a_nrm;\n"
-	"\tv_tan = a_tan;\n"
-	"\tv_l0 = a_l0;\n"
-	"\tv_l1 = a_l1;\n"
-	"\tfog_vertex (eye);\n"
-	"}\n";
-static const char ovl_relief_fs[] =
-	"varying vec2 v_st, v_lm;\n"
-	"varying vec3 v_pos, v_nrm;\n"
-	"varying vec4 v_tan, v_l0, v_l1;\n"
-	"uniform sampler2D u_nrm;\n"
-	"uniform vec4 u_lpos[32];\n"		// position, range (0 none)
-	"uniform vec4 u_lcol[32];\n"		// intensity / 683 x colour, kind (1 point, 2 spot, 3 directional)
-	"uniform vec4 u_ldir[32];\n"		// the direction the light shines, spot scale
-	"uniform float u_loff[32];\n"		// spot offset
-	"uniform vec4 u_mean;\n"			// n_bar, k
-	"uniform float u_dbg;\n"			// r_overlay_relief 2: the pass's surfaces at half brightness; 3: the lamps in its list (black 0 .. unchanged 8)
-	"#ifdef DETAIL\n"					// the detail tiles
-	"uniform sampler2D u_dcol, u_dnrm;\n"
-	"uniform vec4 u_dmean;\n"			// the colour tile's mean (its neutral value), colour strength
-	"uniform vec4 u_dnmean;\n"		// the detail normal map's mean vector, normal strength
-	"uniform vec4 u_dtile;\n"			// repeats per TEXCOORD_0 unit (s, t), fade start, fade end (game units from the eye)
-	"uniform vec3 u_eye;\n"
-	"#endif\n"
-	"#ifdef SPEC\n"
-	"uniform sampler2D u_tex, u_lm;\n"
-	"uniform vec3 u_spec, u_eye;\n"
-	"uniform float u_rgh;\n"			// alpha^2 of the material's roughness
-	"const float PI = 3.14159265;\n"
-	"vec3 dec (vec3 c)\n"
-	"{\n"
-	"\treturn mix (c / 12.92, pow ((c + 0.055) / 1.055, vec3 (2.4)), step (vec3 (0.04045), c));\n"
-	"}\n"
-	"vec3 enc (vec3 x)\n"
-	"{\n"
-	"\tx = clamp (x, 0.0, 1.0);\n"
-	"\treturn mix (x * 12.92, 1.055 * pow (x, vec3 (1.0 / 2.4)) - 0.055, step (vec3 (0.0031308), x));\n"
-	"}\n"
-	"#endif\n"
-	"void main ()\n"
-	"{\n"
-	"\tvec3 n = texture2D (u_nrm, v_st).xyz * 2.0 - 1.0;\n"
-	"\tvec3 N0 = normalize (v_nrm);\n"
-	"\tvec3 T = normalize (v_tan.xyz - N0 * dot (N0, v_tan.xyz));\n"
-	"\tvec3 B = cross (N0, T) * (v_tan.w < 0.0 ? -1.0 : 1.0);\n"
-	"\tfloat g = mix (1.0, clamp (exp (-gl_Fog.density * v_fogz), 0.0, 1.0), u_fogon);\n"
-	"#ifdef SPEC\n"
-	"\tfloat A = length (n);\n"
-	"\tvec3 N = normalize (T * n.x + B * n.y + N0 * n.z);\n"
-	"\tfloat a2 = clamp (u_rgh + (1.0 - A) / max (A, 0.05), 1e-4, 1.0);\n"
-	"\tvec3 V = normalize (u_eye - v_pos);\n"
-	"\tfloat NV = max (dot (N, V), 1e-4);\n"
-	"\tvec3 x = vec3 (0.0);\n"
-	"#else\n"
-	"\tvec3 dn = n - u_mean.xyz;\n"
-	"#ifdef DETAIL\n"
-	"\tvec2 dst = v_st * u_dtile.xy;\n"
-	"\tfloat fd = 1.0 - smoothstep (u_dtile.z, u_dtile.w, length (v_pos - u_eye));\n"
-	"\tdn += (texture2D (u_dnrm, dst).xyz * 2.0 - 1.0 - u_dnmean.xyz) * (u_dnmean.w * fd);\n"	// the deviations add (a linear blend)
-	"\tvec3 dc = vec3 (1.0) + (texture2D (u_dcol, dst).rgb / u_dmean.rgb - vec3 (1.0)) * (u_dmean.w * fd);\n"
-	"#endif\n"
-	"\tvec3 D = T * dn.x + B * dn.y + N0 * dn.z;\n"
-	"\tvec3 num = vec3 (0.0), den = vec3 (0.0);\n"
-	"#endif\n"
-	"\tfor (int i = 0; i < 8; i++)\n"
-	"\t{\n"
-	"\t\tfloat li = i < 4 ? v_l0[i] : v_l1[i - 4];\n"
-	"\t\tif (li > 254.0)\n"
-	"\t\t\tbreak;\n"
-	"\t\tint j = int (li + 0.5);\n"
-	"\t\tfloat kind = u_lcol[j].w;\n"
-	"\t\tvec3 L = -u_ldir[j].xyz;\n"
-	"\t\tfloat att = 1.0;\n"
-	"\t\tif (kind < 2.5)\n"
-	"\t\t{\n"
-	"\t\t\tvec3 d = u_lpos[j].xyz - v_pos;\n"
-	"\t\t\tfloat dd = max (dot (d, d), 1.0);\n"
-	"\t\t\tL = d * inversesqrt (dd);\n"
-	"\t\t\tatt = 1.0 / dd;\n"
-	"\t\t\tif (u_lpos[j].w > 0.0)\n"
-	"\t\t\t{\n"
-	"\t\t\t\tfloat r = dd / (u_lpos[j].w * u_lpos[j].w);\n"
-	"\t\t\t\tatt *= clamp (1.0 - r * r, 0.0, 1.0);\n"
-	"\t\t\t}\n"
-	"\t\t\tif (kind > 1.5)\n"
-	"\t\t\t{\n"
-	"\t\t\t\tfloat c = clamp (dot (u_ldir[j].xyz, -L) * u_ldir[j].w + u_loff[j], 0.0, 1.0);\n"
-	"\t\t\t\tatt *= c * c;\n"
-	"\t\t\t}\n"
-	"\t\t}\n"
-	"\t\tfloat c0 = dot (N0, L);\n"
-	"\t\tfloat w = smoothstep (0.0, 0.1, c0);\n"
-	"\t\tif (w <= 0.0)\n"
-	"\t\t\tcontinue;\n"
-	"\t\tvec3 E = u_lcol[j].rgb * (att * w);\n"
-	"#ifdef SPEC\n"
-	"\t\tfloat NL = dot (N, L);\n"
-	"\t\tif (NL <= 0.0)\n"
-	"\t\t\tcontinue;\n"
-	"\t\tvec3 H = normalize (L + V);\n"
-	"\t\tfloat NH = clamp (dot (N, H), 0.0, 1.0);\n"
-	"\t\tfloat F = 0.04 + 0.96 * pow (1.0 - clamp (dot (V, H), 0.0, 1.0), 5.0);\n"
-	"\t\tfloat q = NH * NH * (a2 - 1.0) + 1.0;\n"
-	"\t\tfloat Dg = a2 / (PI * q * q);\n"
-	"\t\tfloat vv = NL * sqrt (NV * NV * (1.0 - a2) + a2) + NV * sqrt (NL * NL * (1.0 - a2) + a2);\n"
-	"\t\tx += E * (F * Dg * (0.5 / vv) * NL);\n"
-	"#else\n"
-	"\t\tnum += E * dot (D, L);\n"
-	"\t\tden += E * max (c0, 0.25);\n"
-	"#endif\n"
-	"\t}\n"
-	"#ifdef SPEC\n"
-	"\tx *= u_spec;\n"
-	"\tvec3 b0 = min (texture2D (u_tex, v_st).rgb * texture2D (u_lm, v_lm).rgb, vec3 (0.996));\n"
-	"\tvec3 bl = dec (b0);\n"
-	"\tvec3 xd = bl / (1.0 - bl) + x;\n"
-	"\tvec3 w2 = enc (xd / (1.0 + xd));\n"
-	"\tgl_FragColor = vec4 (max (w2 - b0, 0.0) * g, 0.0);\n"
-	"#else\n"
-	"\tvec3 f = clamp (vec3 (1.0) + u_mean.w * num / max (den, vec3 (1e-30)), 0.0, 2.0);\n"
-	"#ifdef DETAIL\n"
-	"\tf = clamp (f * dc, 0.0, 2.0);\n"
-	"#endif\n"
-	"\tif (u_dbg > 2.5)\n"
-	"\t{\n"
-	"\t\tfloat nl = 0.0;\n"
-	"\t\tfor (int i = 0; i < 8; i++)\n"
-	"\t\t\tnl += (i < 4 ? v_l0[i] : v_l1[i - 4]) < 254.0 ? 1.0 : 0.0;\n"
-	"\t\tf = vec3 (nl / 8.0);\n"
-	"\t}\n"
-	"\telse if (u_dbg > 1.5)\n"
-	"\t\tf = vec3 (0.5);\n"
-	"\tf = vec3 (1.0) + g * (f - vec3 (1.0));\n"
-	"\tfloat a = min (min (f.r, f.g), min (f.b, 1.0));\n"
-	"\tgl_FragColor = vec4 (clamp (f - vec3 (a), 0.0, 1.0), a);\n"
-	"#endif\n"
-	"}\n";
 
 static int OVL_ReliefProgram (void)
 {
@@ -4977,8 +4700,8 @@ static int OVL_ReliefProgram (void)
 	attribs[11] = "a_tan";
 	attribs[12] = "a_l0";
 	attribs[13] = "a_l1";
-	Com_sprintf (vs, sizeof(vs), "%s%s", glp_snip_fog_vs, ovl_relief_vs);
-	Com_sprintf (fs, sizeof(fs), "%s%s", glp_snip_fog_fs, ovl_relief_fs);
+	Com_sprintf (vs, sizeof(vs), "%s%s", glsl_fog_vertex, glsl_overlay_relief_vert);
+	Com_sprintf (fs, sizeof(fs), "%s%s", glsl_fog_fragment, glsl_overlay_relief_frag);
 	ovl_fprog_ok = GLP_Build (&ovl_fprog, "overlay relief", vs, fs, "", attribs, 14);
 	if (ovl_fprog_ok)
 	{

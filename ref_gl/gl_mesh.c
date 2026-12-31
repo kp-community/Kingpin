@@ -21,6 +21,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // gl_mesh.c: triangle model functions
 
 #include "gl_local.h"
+#include "gl_core.h"
 #include "gl_prof.h"
 #include "gl_fx.h"
 
@@ -64,6 +65,7 @@ void R_DrawViewFlash (void)
 {
 	int		left_handed;
 	float	half_w, half_h, *center, *right, *up;
+	double	frustum[16];
 	image_t	*image;
 
 	if (!view_flash.active)
@@ -80,7 +82,8 @@ void R_DrawViewFlash (void)
 	qglLoadIdentity ();
 	if (left_handed)
 		qglScalef (-1, 1, 1);
-	R_GunPerspective (4);
+	R_GunPerspective (frustum, 4);
+	GLM_MulTop (GLM_PROJECTION, frustum);
 	qglMatrixMode (GL_MODELVIEW);
 	if (left_handed)
 		qglCullFace (GL_BACK);

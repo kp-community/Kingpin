@@ -148,7 +148,7 @@ CPU and its features that change the code llvmpipe compiles.
 |---|---|
 | `content DIR` | writes the generated game folder (`DIR\main`) |
 | `scenes OUTDIR` | writes the recordings (`OUTDIR\<scene>.refrec`, `.refrec.blob`, `.shots`) |
-| `play --kpreplay EXE --renderer DLL --game DIR --scenes OUTDIR --hashes DIR [--out DIR] [--only A,B] [--gl-driver DLL] [--set NAME VALUE]... [--pictures] [--show-window] [--bless] [--retail-game DIR --retail-hashes DIR [--data any]]` | plays the scenes and checks them |
+| `play --kpreplay EXE --renderer DLL --game DIR --scenes OUTDIR --hashes DIR [--out DIR] [--only A,B] [--gl-driver DLL] [--set NAME VALUE]... [--pictures] [--show-window] [--bless] [--gl-audit] [--gl-core] [--retail-game DIR --retail-hashes DIR [--data any]]` | plays the scenes and checks them |
 | `list [--names]` | the scenes, their expectations and what each sends (`--names`: name, expectation and data, `generated` or `retail`) |
 
 `play` exits with 0 when every scene passed or was skipped, 77 (CTest's `SKIP_RETURN_CODE`) when every one was skipped
@@ -166,6 +166,11 @@ python tests\replay\run.py play --kpreplay %B%\tests\kpreplay.exe --renderer %B%
 `--pictures` also writes the saved frames as `kpshot_<n>.tga` beside `shots.txt` (`<out>\<scene>`, by default
 `replay-out\<scene>`). `--set NAME VALUE` gives a cvar another value than the recording's. `--gl-driver` is the OpenGL
 library the renderer loads; its folder goes on `PATH` for the libraries beside it.
+
+A scene plays in `<out>\<scene>`. The renderer's files are written below it (`gamedir\scrnshot\kingpin000.tga`, the frame
+trace), and the renderer cuts a path at 127 characters, so a scene whose path would be longer plays in a folder with a short
+path under the temporary folder instead; with `--pictures` or `--bless` its folders are copied back to `<out>\<scene>`, and
+the others are removed when the scene has passed.
 
 The renderer's window stays hidden and takes no focus, so the tests can run while you work: `kpreplay` points the
 renderer's imports of `CreateWindowExA` (without `WS_VISIBLE`), `ShowWindow`, `SetForegroundWindow` and `SetFocus` at
@@ -192,13 +197,35 @@ kpreplay --renderer LIB --recording FILE --game DIR --out DIR [--frames N,N...] 
   images load when they are asked for. `--set r_async 1` plays a scene with the loader thread (`ent_skin_in_game` and
   `ent_skin_replacements` register skins once the map runs; their saved frame is the same either way).
   `--pictures`, `--gl-driver`, `--show-window`, `--guard` and `--data any` are as for `run.py play`.
+- A saved frame is taken by the renderer's own `screenshot` command, which `kpreplay` keeps when the renderer registers
+  it: `screenshot_format` is `tga`, `screenshot_quality` 0 and `screenshot_name` 0 whatever the recording holds, so the
+  command writes `<out>\gamedir\scrnshot\kingpin000.tga`. `kpreplay` hashes the picture in the file, deletes the file
+  (the command stops at 1,000 names) and, with `--pictures`, writes it as `kpshot_<n>.tga`. The frame is what the
+  command reads, so the command's own read is tested too.
 - `--mark-undrawn` fills the screen with magenta before each `BeginFrame` (the bless's third play, see "When a picture
-  changes"): a pixel the renderer does not draw in a frame shows magenta in it.
+  changes"): a pixel the renderer does not draw in a frame shows magenta in it. The colour mask, clear colour, draw
+  buffer and scissor test are put back as they were.
 - `<out>` also gets `replay.log` (what the renderer printed, the mismatches) and `gamedir\` (the renderer's
   `FS_Gamedir`).
 - Exit codes: 0 played as recorded, 1 a return value or a file differs from the recording's, 2 usage, 3 a fatal
   `Sys_Error`, 4 an `ERR_DROP` the recording does not have, 5 the renderer's `Init` failed, 6 a fault, 7 skipped (the
   game folder holds other data).
+
+## The GL checks build
+
+The renderer's test-only GL state checks are in a build of their own, never shipped: the CMake
+option `KP_GL_CHECKS` (OFF by default), set by the presets `win32-glchecks` and `linux-gcc-glchecks`; it defines
+`KP_GL_CHECKS` for `ref_gl` only. Its renderer logs `...gl checks build, context: core|compatibility` when it starts, and
+`run.py` refuses to run `--gl-audit` or `--gl-core` with a renderer that does not.
+
+- `play --gl-audit` plays the scenes as usual and fails one whose log has a `gl audit:` line (the renderer's state checks and
+  the report of a fixed-function call made outside a legacy bracket). Hashes are compared as usual.
+- `play --gl-core` plays them with `KP_GL_CORE=1`, which makes the window adapters ask for an OpenGL 3.3 core context with the
+  debug flag; every driver error is logged as `gl debug: type=error ...`. `replay/gl-core-clean.txt` lists the scenes that
+  draw with no GL error in it, one name a line: such a scene fails on a GL error or when its play exits with an error; any other
+  scene is reported with its count of error lines and never fails. A clean picture scene's tiles that differ from its hash
+  file are reported too (`tiles changed: N of M`, summed in the `gl core:` line at the end of the run), also without failing: the core
+  profile's pictures have no hash files of their own. Neither flag blesses.
 
 ## When a picture changes
 
@@ -1749,9 +1776,9 @@ already hold.
 **`kploader`** (`loaders/ref.c`, built on every platform) runs the renderer's own map loader on the cases: the
 renderer's sources (all of `ref_gl`'s but its window and GL binding) compiled into one program, on an OpenGL in which
 every entry point is an empty function (`refgl.c`; the entry points beyond OpenGL 1.1 are generated from the renderer's
-declarations by `glstubs.py` at build time, and a few answer what the renderer asks: a 2.1 context with
-`GL_ARB_multitexture`, shaders that compile, buffers that map to memory). With multitexture, a map loads as it does in
-the game by default: the world shader's light style pages are built too. The renderer starts as the engine starts
+declarations by `glstubs.py` at build time, and a few answer what the renderer asks: a 3.3 compatibility context with
+GLSL 3.30 and `GL_ARB_multitexture`, shaders that compile, buffers that map to memory). With multitexture, a map loads
+as it does in the game by default: the world shader's light style pages are built too. The renderer starts as the engine starts
 it (`GetRefAPIEx`, `Init`) with an import table that gives files from the case folder only: the case's own file in a
 block of exactly its size, so that a read past its end is a finding of the sanitizers. `Sys_Error` with `ERR_DROP`
 leaves the load with a `longjmp`; the next `R_BeginRegistration` frees what the refused load left. The manifest, one
@@ -2251,6 +2278,39 @@ it. The tests are registered only in a build with libkpnp.
 | `host.kpnp_movecode` (`host/kpnpmove.py`) | the engine program as a dedicated server with the stub game library on the generated content, its module the reference module with `pm_accelerate` 5 (so that a client that predicts with `Pmove` misses), and as clients with the null renderer, on `127.0.0.1` (the server on a port the system picks, as in `host.kpnp_download`): a KPNP client offers the extension, fetches the module into `kpmove/<hex>.wasm` in the game folder it writes to, selects it (its `move.module` event) and flies back and forth (the stub game's players are spectators) with no prediction miss, then is moved 16 units at once by the stub game's `nudge` command and shows a miss (so its misses are counted); a second connection holds the file and fetches nothing; with `cl_movecode 0` the client offers nothing, stores nothing and is closed by the server at its HELLO (reason 3) with the sentence that says what to use; the module's bytes in the client's installed game folder are not held (it fetches them into the folder it writes to); a file of other bytes, and one a byte longer than a module may be, under the store path are neither fetched over nor run, and the client closes (reason 5) naming the module; a protocol 32 client is refused with the same sentence. None of the refused clients enters. Linux only, as `host.kpnp_download`'s generated run; skipped (77) where the engine has no KPNP |
 | `host.kpnp_movecode_demo` (`host/kpnpmove.py --demo`) | the same server; a KPNP client with the module records its walk (`demos/kpnpmove.kpnp`), and another client, in folders that do not hold the module, plays the recording to its end: a demo's play never refuses for its movement, closes nothing and fetches nothing. **Skipped (77) with libkpnp 0.3.0 and earlier**: its demo player ends play of a recording whose server activated an extension the library does not implement (kp-network-protocol issue #1). The skip is taken only for that end (the demo player's "extension" cause and its line) after a recording that passed its checks; any other result fails. The skip goes when the engine's libkpnp carries the fix |
 
+## The shader check
+
+The renderer's GLSL sources are files in `ref_gl/shaders/`: `NAME.vert.glsl` and `NAME.frag.glsl` for a program's
+stages, and the parts the renderer puts in front of them (`prelude_*.glsl` for the GLSL 3.30 programs, `fog_*.glsl` for
+the GLSL 1.20 ones that use the fixed-function fog). The build makes them C strings in
+`build/<preset>/ref_gl/gen/ref_shaders.h` (`cmake/shaders.cmake`), without their `//` comments, so the renderer reads
+no file at run time.
+
+`shaders/glslcheck.py` compiles and links every program with
+[glslangValidator](https://github.com/KhronosGroup/glslang): each stage put together as `ref_gl/gl_program.c` does it,
+for each variant in its table (the `#define` lines the program's builder passes) and, for a GLSL 3.30 program, in both
+the compatibility and the core profile. The model program has too many combinations to build them all, so its table is a
+set in which every two options that can go together do at least once. Any message from glslang fails the check. So does
+a fragment input that the vertex stage does not write with the same type and interpolation, compared on the preprocessed
+stages (a self-test at the start of each run shows the comparison catches a mismatched pair, and says whether glslang's
+own link step does). So does a name that a shader tests with `#ifdef` or `defined ()` when no variant in its program's
+table defines it, or every variant does: a program that gains a `#define` gets it in the table here too. A file in
+`ref_gl/shaders/` that no program in the table uses also fails. The check needs no build:
+
+```
+python3 tests/shaders/glslcheck.py                                 # glslangValidator on the PATH
+python3 tests/shaders/glslcheck.py --glslang PATH/glslangValidator
+```
+
+On Debian and Ubuntu, glslangValidator is in the package `glslang-tools`. The `Python (tests)` job of CI runs the check.
+
+A program added or changed in `ref_gl/shaders/` keeps a layout that reads in one pass, and the review of its pull request
+checks it: one feature per block, function or part file; no `#ifdef` nests woven through each other; a short `main ()`
+that is a list of calls; a `#define` only for what changes a variant's inputs or outputs, not for logic a function could
+hold; and names in the shaders' own scheme: `kp_` for the preludes' shared names, `u_` for uniforms (the GLSL 1.20
+programs' samplers too), `s_tex0` .. `s_tex7` for the GLSL 3.30 programs' samplers, `v_` for values passed between the
+stages, `a_` for attributes.
+
 ## Python checks
 
 The test scripts are checked with [ruff](https://docs.astral.sh/ruff/) (lint and format) and
@@ -2328,7 +2388,7 @@ The two sanitizer jobs first limit the kernel's mmap randomisation to 28 bits, w
 fails in `Linux (linux-gcc): client scenes and server scenarios`, the job plays the client scenes again with
 `--explain` (it checks out the whole history for that) and attaches the field diffs of the failed ones as the artifact
 `client-scene-field-diffs`, and does the same for the server scenarios (`server-scenario-field-diffs`). The
-`Python (tests)` job runs the three Python checks on Linux.
+`Python (tests)` job runs the three Python checks and the shader check on Linux.
 
 Every Windows and Linux job but the two scenes jobs then configures a second build tree,
 `build/<preset>-downstream`, with the example downstream built in

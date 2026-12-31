@@ -23,6 +23,13 @@
       "architecture": { "value": "x64", "strategy": "external" }
     },
     {
+      "name": "win32-glchecks",
+      "displayName": "Windows x86, release, with the renderer's GL state checks (tests only)",
+      "description": "The renderer audits GL's state and reports fixed-function calls outside a legacy bracket; with KP_GL_CORE=1 it asks for a core context. Never shipped.",
+      "inherits": "win32-release",
+      "cacheVariables": { "KP_GL_CHECKS": "ON" }
+    },
+    {
       "name": "linux-base",
       "hidden": true,
       "description": "Links the engine (kingpin_kpc64) and the renderer (ref_kpc64.so), with libSDL3.so.0 beside them. Pass -B to put the build tree elsewhere and build it with cmake --build <folder> (under WSL, a folder on the Linux file system builds much faster than one under /mnt).",
@@ -36,6 +43,13 @@
       "displayName": "Linux x86-64, GCC",
       "inherits": "linux-base",
       "cacheVariables": { "CMAKE_C_COMPILER": "gcc" }
+    },
+    {
+      "name": "linux-gcc-glchecks",
+      "displayName": "Linux x86-64, GCC, with the renderer's GL state checks (tests only)",
+      "description": "As win32-glchecks. Never shipped.",
+      "inherits": "linux-gcc",
+      "cacheVariables": { "KP_GL_CHECKS": "ON" }
     },
     {
       "name": "linux-clang",
@@ -76,8 +90,16 @@
       "configurePreset": "win64"
     },
     {
+      "name": "win32-glchecks",
+      "configurePreset": "win32-glchecks"
+    },
+    {
       "name": "linux-gcc",
       "configurePreset": "linux-gcc"
+    },
+    {
+      "name": "linux-gcc-glchecks",
+      "configurePreset": "linux-gcc-glchecks"
     },
     {
       "name": "linux-clang",

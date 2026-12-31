@@ -323,6 +323,8 @@ extern	float	r_world_matrix[16];
 
 void R_TranslatePlayerSkin (int playernum);
 void GL_Bind (int texnum);
+void GL_SelectUnit0 (void);		// texture unit 0 active, whatever GL_SelectTexture's cache believed
+void GL_ForgetBindings (void);	// unit 0 active; what units 0 and 1 hold is unknown
 void GL_MBind( GLenum target, int texnum );
 int GL_NewTexture (void);
 void GL_DeleteTexture (int texnum);
@@ -545,13 +547,13 @@ void R_RenderView (refdef_t *fd);
 void R_ReadHostRefdef (refdef_t *to, const refdef_t *host);	// the host's refdef_t into ours: its own size is read, the rest is zero
 
 // view set-up
-#define R_ZNEAR	4.0			// the view's near plane
+#define R_ZNEAR	4.0			// the view's near plane; shaders/fx.frag.glsl has the same number
 #define R_ZFAR	57344.0		// the least far plane: the sky box of R_SKYSIZE (corners at 1.73 times that) lies inside it
 #define R_SKYSIZE	33100	// the least half width of the sky box
 extern	float	r_farplane;	// the far plane of the view's projection (R_SetupGL)
 float R_SkySize (void);		// for the map loaded
 float R_FarPlane (void);
-void MYgluPerspective (GLdouble fovy, GLdouble aspect, GLdouble zNear, GLdouble zFar);
+void MYgluPerspective (double *f, GLdouble fovy, GLdouble aspect, GLdouble zNear, GLdouble zFar);	// f = the view's frustum
 void R_SetupFog (void);
 void R_SetupGL (float zfar);
 void R_SetFrustum (void);
@@ -568,7 +570,7 @@ int SPR_Count (void);
 void R_DrawViewFlash (void);
 void R_BurnPickColor_f (void);
 float R_GunNear (void);					// r_gunnear, checked
-void R_GunPerspective (float zNear);	// the view weapon's projection (multiplies the current matrix)
+void R_GunPerspective (double *f, float zNear);	// f = the view weapon's frustum
 void GL_ScreenShot_f (void);
 void GL_Strings_f (void);
 void R_DrawBrushModel (entity_t *e);

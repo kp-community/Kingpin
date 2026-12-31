@@ -210,7 +210,7 @@ void R_SetupFog (void)
 	overlay_fog = OVL_Fog (color, &density);
 	if (!gl_fog->value || overlay_fog == 2)
 	{
-		qglDisable (GL_FOG);
+		GLF_SetFog (false, NULL, 0);
 		return;
 	}
 
@@ -219,16 +219,8 @@ void R_SetupFog (void)
 		VectorCopy (map_fog_color, color);
 		density = map_fog_density;
 	}
-	color[3] = 1;
 
-	qglEnable (GL_FOG);
-	qglFogi (GL_FOG_MODE, GL_EXP);
-	qglFogfv (GL_FOG_COLOR, color);
-	qglFogf (GL_FOG_DENSITY, density);
-	qglHint (GL_FOG_HINT, GL_DONT_CARE);
-	qglFogf (GL_FOG_START, 1);
-	qglFogf (GL_FOG_END, 5);
-
+	GLF_SetFog (true, color, density);
 	qglClearColor (color[0], color[1], color[2], 1);
 }
 
@@ -1013,8 +1005,8 @@ void R_SetupFrame (void)
 }
 
 
-// the frustum of MYgluPerspective with the stereo shift given in near-plane units
-static void R_PerspectiveShift( GLdouble fovy, GLdouble aspect, GLdouble zNear, GLdouble zFar, GLdouble shift )
+// f = the frustum of MYgluPerspective with the stereo shift given in near-plane units
+static void R_PerspectiveShift( double *f, GLdouble fovy, GLdouble aspect, GLdouble zNear, GLdouble zFar, GLdouble shift )
 {
    GLdouble xmin, xmax, ymin, ymax;
 
@@ -1027,33 +1019,23 @@ static void R_PerspectiveShift( GLdouble fovy, GLdouble aspect, GLdouble zNear, 
    xmin += shift;
    xmax += shift;
 
-   // the frustum matrix built on the CPU and loaded, so GL and the CPU copy (gl_glstate.c) hold the same
-   // floats; glFrustum gave a matrix that differed in the last bits between runs of one build
-   {
-      double	f[16];
-      float		m[16];
-
-      GLS_FrustumMatrix (f, xmin, xmax, ymin, ymax, zNear, zFar);
-      memcpy (m, GLS_Matrix (GL_PROJECTION), sizeof (m));
-      GLS_Mul (m, f);
-      qglLoadMatrixf (m);
-   }
+   GLM_FrustumMatrix (f, xmin, xmax, ymin, ymax, zNear, zFar);
 }
 
-void MYgluPerspective( GLdouble fovy, GLdouble aspect,
+// f = the view's frustum, for GLM_MulTop
+void MYgluPerspective( double *f, GLdouble fovy, GLdouble aspect,
 		     GLdouble zNear, GLdouble zFar )
 {
-	R_PerspectiveShift (fovy, aspect, zNear, zFar, -( 2 * gl_state.camera_separation ) / zNear);
+	R_PerspectiveShift (f, fovy, aspect, zNear, zFar, -( 2 * gl_state.camera_separation ) / zNear);
 }
 
 /*
 =============
 R_GunNear / R_GunPerspective
 
-The view weapon's projection: the field of view it had (gun_fov_y when the client gives one, else fov_y), far 4096, the near plane given
-(r_gunnear for the weapon's own draws, 4 for the muzzle flash). The stereo shift is scaled so that the picture moves between the eyes as
-the view's does: -(2 sep) / R_ZNEAR near-plane units at near R_ZNEAR is -(2 sep) n / R_ZNEAR^2 at near n. Multiplies the current (projection)
-matrix, as MYgluPerspective does.
+The view weapon's frustum in f: its own field of view (gun_fov_y when the client gives one), far 4096 and the near plane given
+(r_gunnear for the weapon, 4 for the muzzle flash). The stereo shift is scaled by zNear / R_ZNEAR, so the picture moves between the
+eyes as the view's does.
 =============
 */
 cvar_t	*r_gunnear;
@@ -1083,11 +1065,11 @@ float R_GunNear (void)
 	return good;
 }
 
-void R_GunPerspective (float zNear)
+void R_GunPerspective (double *f, float zNear)
 {
 	float	fovy = ( r_newrefdef.gun_fov_y > 0 && r_newrefdef.gun_fov_y != r_newrefdef.fov_y ) ? r_newrefdef.gun_fov_y : r_newrefdef.fov_y;
 
-	R_PerspectiveShift (fovy, ( float ) r_newrefdef.width / r_newrefdef.height, zNear, 4096,
+	R_PerspectiveShift (f, fovy, ( float ) r_newrefdef.width / r_newrefdef.height, zNear, 4096,
 		-( 2 * gl_state.camera_separation ) / R_ZNEAR * ( zNear / R_ZNEAR ));
 }
 
@@ -1127,41 +1109,33 @@ The view's viewport, projection (far plane zfar) and modelview
 void R_SetupGL (float zfar)
 {
 	float	screenaspect;
-//	float	yfov;
+	double	frustum[16];
 
-	//
-	// set up viewport
-	//
 	PROF_BEGIN (PROF_SETUP_VPPROJ);
-	qglViewport (r_newrefdef.x, vid.height - r_newrefdef.height - r_newrefdef.y, r_newrefdef.width, r_newrefdef.height);
+	GLF_SetViewport (r_newrefdef.x, vid.height - r_newrefdef.height - r_newrefdef.y, r_newrefdef.width, r_newrefdef.height);
+	GLF_SetTime (r_newrefdef.time);
 
-	//
-	// set up projection matrix
-	//
-    screenaspect = (float)r_newrefdef.width/r_newrefdef.height;
-//	yfov = 2*atan((float)r_newrefdef.height/r_newrefdef.width)*180/M_PI;
-	qglMatrixMode(GL_PROJECTION);
-    qglLoadIdentity ();
-    r_farplane = zfar;
-    MYgluPerspective (r_newrefdef.fov_y,  screenaspect,  R_ZNEAR,  zfar);
+	screenaspect = (float)r_newrefdef.width/r_newrefdef.height;
+	r_farplane = zfar;
+	MYgluPerspective (frustum, r_newrefdef.fov_y, screenaspect, R_ZNEAR, zfar);
+	GLM_Identity (GLM_PROJECTION);
+	GLM_MulTop (GLM_PROJECTION, frustum);
 
 	qglCullFace(GL_FRONT);
 	PROF_END (PROF_SETUP_VPPROJ);
 
 	PROF_BEGIN (PROF_SETUP_MVBUILD);
-	qglMatrixMode(GL_MODELVIEW);
-	// the view matrix built on the CPU in the order of the 1999 calls (identity, rotate -90 x, rotate 90 z,
-	// roll, pitch, yaw, translate) and loaded; it is r_world_matrix, which used to be read back with glGetFloatv (a driver stall)
+	// the view matrix, built in the order of the original game's GL calls; r_world_matrix keeps a copy
 	{
 		float	m[16] = { 1, 0, 0, 0,  0, 1, 0, 0,  0, 0, 1, 0,  0, 0, 0, 1 };
 
-		GLS_Rotate (m, -90, 1, 0, 0);	    // put Z going up
-		GLS_Rotate (m, 90, 0, 0, 1);	    // put Z going up
-		GLS_Rotate (m, -r_newrefdef.viewangles[2], 1, 0, 0);
-		GLS_Rotate (m, -r_newrefdef.viewangles[0], 0, 1, 0);
-		GLS_Rotate (m, -r_newrefdef.viewangles[1], 0, 0, 1);
-		GLS_Translate (m, -r_newrefdef.vieworg[0], -r_newrefdef.vieworg[1], -r_newrefdef.vieworg[2]);
-		qglLoadMatrixf (m);
+		GLM_RotateM (m, -90, 1, 0, 0);	    // put Z going up
+		GLM_RotateM (m, 90, 0, 0, 1);	    // put Z going up
+		GLM_RotateM (m, -r_newrefdef.viewangles[2], 1, 0, 0);
+		GLM_RotateM (m, -r_newrefdef.viewangles[0], 0, 1, 0);
+		GLM_RotateM (m, -r_newrefdef.viewangles[1], 0, 0, 1);
+		GLM_TranslateM (m, -r_newrefdef.vieworg[0], -r_newrefdef.vieworg[1], -r_newrefdef.vieworg[2]);
+		GLM_Load (GLM_VIEW, m);
 		memcpy (r_world_matrix, m, sizeof (r_world_matrix));
 	}
 
@@ -1467,28 +1441,35 @@ void R_Set2DScale (float s)
 	if ( s < 1 )
 		s = 1;
 	r_2dscale = s;
-	qglMatrixMode(GL_PROJECTION);
-	qglLoadIdentity ();
-	qglOrtho  (0, vid.width / s, vid.height / s, 0, -99999, 99999);
-	qglMatrixMode(GL_MODELVIEW);
-	qglLoadIdentity ();
+	GLM_Identity (GLM_PROJECTION);
+	GLM_Ortho (0, vid.width / s, vid.height / s, 0, -99999, 99999);
+	GLM_Identity (GLM_VIEW);
 }
 
-void	R_SetGL2D (void)
+// Puts GL's state back to what fixed-function code expects outside a 3D view. A core context has no alpha test, current
+// colour or texture enables, so there only the depth test and blending are reset.
+static void R_ResetLegacyState (void)
 {
-	r_2dscale = 1;
-	// set 2D virtual screen size
-	qglViewport (0,0, vid.width, vid.height);
-	qglMatrixMode(GL_PROJECTION);
-    qglLoadIdentity ();
-	qglOrtho  (0, vid.width, vid.height, 0, -99999, 99999);
-	qglMatrixMode(GL_MODELVIEW);
-    qglLoadIdentity ();
+	GLV_LegacyBegin ("R_ResetLegacyState");
 	qglDisable (GL_DEPTH_TEST);
-	qglDisable (GL_CULL_FACE);
 	qglDisable (GL_BLEND);
-	qglDisable (GL_ALPHA_TEST);
-	qglColor4f (1,1,1,1);
+	qglBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+	if (!GLC_IsCoreProfile ())
+	{
+		qglDisable (GL_ALPHA_TEST);
+		qglColor4f (1,1,1,1);
+		GL_EnableMultitexture (false);
+	}
+	GLV_LegacyEnd ();
+}
+
+// The 2D state: the whole window at scale 1, nothing culled, and the fixed-function state reset after a 3D view.
+void R_SetGL2D (void)
+{
+	GLF_SetViewport (0, 0, vid.width, vid.height);
+	R_Set2DScale (1);
+	qglDisable (GL_CULL_FACE);
+	R_ResetLegacyState ();
 }
 
 
@@ -1535,8 +1516,10 @@ void R_SetLightLevel (void)
 
 void R_RenderFrame (refdef_t *refdef)
 {
+	GLV_LegacyBegin ("R_RenderFrame");
 	R_RenderView( refdef );
 	RM_PoseFrameEnd ();
+	GLV_LegacyEnd ();
 	PROF_BEGIN (PROF_LIGHTLEVEL_2D);
 	R_SetLightLevel ();
 	R_SetGL2D ();
@@ -1791,6 +1774,26 @@ qboolean R_SetMode (void)
 	return true;
 }
 
+
+// Starts the shared GL layer (gl_core.h). Ends with a fatal error when the driver is below OpenGL 3.3 or cannot build
+// the base programs.
+static void R_InitGLLayer (void)
+{
+	GLC_Init ();
+	GLD_Init ();
+	if ( !GLC_OkForGpuPath () )
+		ri.Sys_Error (ERR_FATAL, "%s", GLC_RequirementText ());
+	// a core context does not list GL_ARB_multitexture; its texture units are selected with glActiveTexture
+	if ( GLC_IsCoreProfile () && !qglSelectTextureSGIS )
+	{
+		qglSelectTextureSGIS = qglActiveTexture;
+		gl_texture0 = GLC_TEXTURE0;
+		gl_texture1 = GLC_TEXTURE0 + 1;
+	}
+	GLF_Init ();
+	GLE_Init ();
+}
+
 /*
 ===============
 R_Init
@@ -1822,9 +1825,12 @@ qboolean R_Init (void *hinstance, void *hWnd)
 		return -1;
 	}
 
-	// the GL state tracker (wraps the matrix, blend and fog entry points)
+	// the GL state trackers: the matrices, the blend function and the fog (they wrap qgl entry points)
 	GLS_Install ();
 	GLS_Reset ();
+	GLM_Install ();
+	GLM_Reset ();
+	GLV_AuditInstall ();
 
 	// initialize OS-specific parts of OpenGL
 	if ( !glimp->Init( hinstance, hWnd ) )
@@ -1900,8 +1906,8 @@ qboolean R_Init (void *hinstance, void *hWnd)
 			*( void ** ) &qglMTexCoord2fSGIS = QGL_GetProcAddress( "glMultiTexCoord2fARB" );
 			*( void ** ) &qglSelectTextureSGIS = QGL_GetProcAddress( "glActiveTextureARB" );
 			*( void ** ) &qglClientActiveTextureARB = QGL_GetProcAddress( "glClientActiveTextureARB" );
-			gl_texture0 = 0x84C0;		// GL_TEXTURE0_ARB
-			gl_texture1 = 0x84C1;		// GL_TEXTURE1_ARB
+			gl_texture0 = GLC_TEXTURE0;
+			gl_texture1 = GLC_TEXTURE0 + 1;
 		}
 		else
 		{
@@ -1913,20 +1919,15 @@ qboolean R_Init (void *hinstance, void *hWnd)
 		ri.Con_Printf( PRINT_ALL, "...Multi-Texture support not found\n" );
 	}
 
-	// the GL 2.1 core entry points, buffers and programs
-	GLC_Init ();
-	GLD_Init ();
-	if ( !GLC_OkForGpuPath () )
-	{
-		ri.Sys_Error (ERR_FATAL, "%s", GLC_RequirementText ());
-		return -1;
-	}
+	R_InitGLLayer ();
 
+	GLV_LegacyBegin ("R_Init");
 	GL_SetDefaultState();
 
 	GL_InitImages ();
 	R_InitParticleTexture ();
 	Draw_InitLocal ();
+	GLV_LegacyEnd ();
 	GL_ImageAsyncRegistering (false);
 
 	gl_error = qglGetError();
@@ -1967,10 +1968,6 @@ void R_Shutdown (void)
 	LM_Shutdown ();
 	SPR_Shutdown ();
 
-	ri.Con_Printf (glb_stats.buffers ? PRINT_ALL : PRINT_DEVELOPER,
-		"R_Shutdown: GL buffers still allocated %d (%d static bytes, %d stream bytes)\n",
-		glb_stats.buffers, glb_stats.static_bytes, glb_stats.stream_bytes);
-
 	GLD_Shutdown ();
 	GLC_Shutdown ();
 
@@ -2000,6 +1997,8 @@ R_BeginFrame
 */
 void R_BeginFrame (float camera_separation)
 {
+	GLV_LegacyReset ();
+	GLQ_Flush ();
 	gl_state.camera_separation = camera_separation;
 
 	GL_ClarityCheckCvars ();
@@ -2027,29 +2026,8 @@ void R_BeginFrame (float camera_separation)
 	/*
 	** go into 2D mode
 	*/
-	r_2dscale = 1;
-	qglViewport (0,0, vid.width, vid.height);
-	qglMatrixMode(GL_PROJECTION);
-	qglLoadIdentity ();
-	qglOrtho  (0, vid.width, vid.height, 0, -99999, 99999);
-	qglMatrixMode(GL_MODELVIEW);
-	qglLoadIdentity ();
-	qglDisable (GL_DEPTH_TEST);
-	qglDisable (GL_CULL_FACE);
-	qglDisable (GL_BLEND);
-	qglBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-	qglDisable (GL_ALPHA_TEST);
-	qglColor4f (1,1,1,1);
+	R_SetGL2D ();
 	r_alpha_surfaces = NULL;
-	GL_EnableMultitexture (false);
-
-	// fixed-function drawing on texture unit 0, whatever a map load left bound
-	if ( glcaps.entry_points )
-		GLV_Reset ();
-	GL_SelectTexture( GL_TEXTURE0_SGIS );
-	// no texture bound on unit 0 at the start of a frame: its first picture is always bound
-	qglBindTexture (GL_TEXTURE_2D, 0);
-	gl_state.currenttextures[0] = 0;
 
 	/*
 	** draw buffer stuff
@@ -2103,6 +2081,7 @@ void R_SetPalette ( const unsigned char *palette)
 
 	byte *rp = ( byte * ) r_rawpalette;
 
+	GLQ_Flush ();
 	if ( palette )
 	{
 		for ( i = 0; i < 256; i++ )
@@ -2235,18 +2214,9 @@ void R_EndFrame (void)
 {
 	// the burn_pickcolor colour swatch, in the 2D state of the end of the frame
 	if (burn_enabled->value)
-	{
-		qglDisable (GL_TEXTURE_2D);
-		qglColor4f (burn_r->value, burn_g->value, burn_b->value, 1);
-		qglBegin (GL_QUADS);
-		qglVertex2f (10, 10);
-		qglVertex2f (60, 10);
-		qglVertex2f (60, 60);
-		qglVertex2f (10, 60);
-		qglEnd ();
-		qglEnable (GL_TEXTURE_2D);
-	}
+		Draw_FillColor (10, 10, 50, 50, burn_r->value, burn_g->value, burn_b->value, 1);
 
+	GLQ_Flush ();
 	glimp->EndFrame ();
 }
 

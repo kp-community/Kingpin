@@ -24,6 +24,7 @@ See the GNU General Public License for more details.
 */
 #define R_LOG_AREA	LA_VIDEO		// this file's prints are in this log area (R_Printf, gl_local.h)
 #include "gl_local.h"
+#include "gl_core.h"
 #include "../qcommon/kpidentity.h"
 #ifdef _WIN32
 #include "glw_win.h"
@@ -117,6 +118,15 @@ static qboolean GLW_CreateWindowGL( int width, int height, SDL_WindowFlags flags
 		SDL_GL_SetAttribute( SDL_GL_ACCELERATED_VISUAL, 1 );	// no unaccelerated format in place of a refused one
 		if ( gl_debug && gl_debug->value > 0 )
 			SDL_GL_SetAttribute( SDL_GL_CONTEXT_FLAGS, SDL_GL_CONTEXT_DEBUG_FLAG );	// the driver reports more in a debug context (gl_debug.c)
+#ifdef KP_GL_CHECKS
+		if ( GLD_CoreRequested() )		// the checks build with KP_GL_CORE=1: OpenGL 3.3 core, debug
+		{
+			SDL_GL_SetAttribute( SDL_GL_CONTEXT_MAJOR_VERSION, 3 );
+			SDL_GL_SetAttribute( SDL_GL_CONTEXT_MINOR_VERSION, 3 );
+			SDL_GL_SetAttribute( SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE );
+			SDL_GL_SetAttribute( SDL_GL_CONTEXT_FLAGS, SDL_GL_CONTEXT_DEBUG_FLAG );
+		}
+#endif
 
 		if ( ( glw_window = SDL_CreateWindow( KP_ID_WINDOW_TITLE, width, height, flags ) ) == NULL )
 			continue;		// where the window's pixel format is chosen with it (X11)

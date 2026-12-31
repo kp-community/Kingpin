@@ -81,13 +81,9 @@ int R_LogFields (int what, char *buf, int size)
 	buf[0] = 0;
 	if (what == 0)
 	{
-		n = Append (buf, size, n, "mode=%dx%d fullscreen=%d msaa=%d gl_vendor=%s gl_renderer=%s gl_version=%s glsl=%d.%02d gpu_path=%d",
+		n = Append (buf, size, n, "mode=%dx%d fullscreen=%d msaa=%d gl_vendor=%s gl_renderer=%s gl_version=%s glsl=%d.%02d",
 			r_logstats.mode_w, r_logstats.mode_h, r_logstats.fullscreen, r_logstats.msaa, KPLOG_RQ (gl_config.vendor_string),
-			KPLOG_RQ (gl_config.renderer_string), KPLOG_RQ (gl_config.version_string), glcaps.glsl_major, glcaps.glsl_minor, glcaps.gpu_ok ? 1 : 0);
-		if (glcaps.pbr_ok)
-			n = Append (buf, size, n, " pbr=1");
-		else
-			n = Append (buf, size, n, " pbr=0 pbr_reason=%s", KPLOG_RQ (glcaps.pbr_reason));
+			KPLOG_RQ (gl_config.renderer_string), KPLOG_RQ (gl_config.version_string), glcaps.glsl_major, glcaps.glsl_minor);
 		n = Append (buf, size, n, " aniso=%d", (int)glcaps.max_anisotropy);
 	}
 	else if (what == 1)

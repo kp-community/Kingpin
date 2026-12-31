@@ -20,6 +20,7 @@ See the GNU General Public License for more details.
  */
 #include "gl_local.h"
 #include "gl_core.h"
+#include "ref_shaders.h"
 #include "gl_glstate.h"
 #include "gl_prof.h"
 
@@ -38,8 +39,6 @@ See the GNU General Public License for more details.
 #define PGL_MAX_SAMPLES				0x8D57
 #define PGL_SAMPLES					0x80A9
 #define PGL_MAX_RENDERBUFFER_SIZE	0x84E8
-#define PGL_CLAMP_TO_EDGE			0x812F
-#define PGL_SRGB8_ALPHA8			0x8C43
 #define PGL_FRAMEBUFFER_SRGB		0x8DB9
 #define PGL_TEXTURE_SRGB_DECODE		0x8A48
 #define PGL_SKIP_DECODE				0x8A4A
@@ -210,9 +209,9 @@ static int POST_Entry (void)
 #undef PLOAD
 	if (!pglGenFramebuffers || !pglDeleteFramebuffers || !pglBindFramebuffer || !pglFramebufferTexture2D || !pglFramebufferRenderbuffer
 		|| !pglCheckFramebufferStatus || !pglBlitFramebuffer || !pglGenRenderbuffers || !pglDeleteRenderbuffers || !pglBindRenderbuffer
-		|| !pglRenderbufferStorage || !pglRenderbufferStorageMultisample || !GLC_OkForGpuPath () || !qglSelectTextureSGIS)
+		|| !pglRenderbufferStorage || !pglRenderbufferStorageMultisample || !qglSelectTextureSGIS)
 	{
-		ri.Con_Printf (PRINT_ALL, "post effects: no framebuffer objects (OpenGL 3.0 / ARB_framebuffer_object) or no GPU path: bloom off, "
+		ri.Con_Printf (PRINT_ALL, "post effects: no framebuffer objects or no multitexture: bloom off, "
 			"the frame is drawn as before\n");
 		return 0;
 	}
@@ -294,8 +293,8 @@ static void POST_TexParams (GLenum filter)
 {
 	qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
 	qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
-	qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, PGL_CLAMP_TO_EDGE);
-	qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, PGL_CLAMP_TO_EDGE);
+	qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GLC_CLAMP_TO_EDGE);
+	qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GLC_CLAMP_TO_EDGE);
 }
 
 // texture work on unit 2, outside the engine's two-unit cache (as gl_rovl.c's relief); back to the cached unit afterwards
@@ -376,7 +375,7 @@ static int POST_Scene (void)
 	// average in linear light, as the driver's resolve of the window does (NVIDIA's gamma-correct antialiasing, measured); read back
 	// as the stored bytes (sRGB decode skipped)
 	post.srgb = samples && post.skip_decode && pv_resolve == 1;
-	qglTexImage2D (GL_TEXTURE_2D, 0, post.srgb ? PGL_SRGB8_ALPHA8 : PGL_RGBA8, vid.width, vid.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+	qglTexImage2D (GL_TEXTURE_2D, 0, post.srgb ? GLC_SRGB8_ALPHA8 : PGL_RGBA8, vid.width, vid.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
 	POST_TexParams (GL_NEAREST);
 	if (post.srgb)
 		qglTexParameteri (GL_TEXTURE_2D, PGL_TEXTURE_SRGB_DECODE, PGL_SKIP_DECODE);
@@ -390,7 +389,7 @@ static int POST_Scene (void)
 		pglGenRenderbuffers (1, &post.rb_color);
 		pglRenderbufferStorageMultisample (PGL_RENDERBUFFER, samples, PGL_DEPTH24_STENCIL8, vid.width, vid.height);
 		pglBindRenderbuffer (PGL_RENDERBUFFER, post.rb_color);
-		pglRenderbufferStorageMultisample (PGL_RENDERBUFFER, samples, post.srgb ? PGL_SRGB8_ALPHA8 : PGL_RGBA8, vid.width, vid.height);
+		pglRenderbufferStorageMultisample (PGL_RENDERBUFFER, samples, post.srgb ? GLC_SRGB8_ALPHA8 : PGL_RGBA8, vid.width, vid.height);
 		pglFramebufferRenderbuffer (PGL_FRAMEBUFFER, PGL_COLOR_ATTACHMENT0, PGL_RENDERBUFFER, post.rb_color);
 		// the window's sample locations, read with the window bound, given to the frame: a renderbuffer's default pattern is the window's
 		// mirrored in y (measured on an RTX 5070), so edges would be covered by other samples
@@ -492,125 +491,22 @@ static int POST_Levels (int vw, int vh)
 
 /*
 =====================================================================================================================================
-Programs (GLSL 1.20). Every pass draws one quad in clip space (no matrices); texel addresses come from gl_FragCoord.
+Programs (GLSL 1.20, shaders/post*.glsl). Every pass draws one quad in clip space (no matrices); texel addresses come from gl_FragCoord.
 =====================================================================================================================================
 */
-static const char post_vs[] =
-	"varying vec2 v_uv;\n"
-	"void main ()\n"
-	"{\n"
-	"\tgl_Position = vec4 (gl_Vertex.xy, 0.0, 1.0);\n"
-	"\tv_uv = gl_MultiTexCoord0.xy;\n"
-	"}\n";
-
-// scene -> level 1: the mean of each 2 x 2 block of scene texels, each thresholded first (soft knee) on its largest channel
-static const char post_pre_fs[] =
-	"uniform sampler2D u_src;\n"
-	"uniform float u_inv[2];\n"				// 1 / scene size
-	"uniform float u_org[2];\n"				// the view's bottom-left texel in the scene
-	"uniform float u_thr[2];\n"				// threshold, knee
-	"vec3 pick (vec2 t)\n"
-	"{\n"
-	"\tvec3 c = texture2D (u_src, (t + 0.5) * vec2 (u_inv[0], u_inv[1])).rgb;\n"
-	"\tfloat b = max (c.r, max (c.g, c.b));\n"
-	"\tfloat s = clamp (b - u_thr[0] + u_thr[1], 0.0, 2.0 * u_thr[1]);\n"
-	"\ts = s * s / (4.0 * u_thr[1] + 1e-5);\n"
-	"\treturn c * (max (s, b - u_thr[0]) / max (b, 1e-5));\n"
-	"}\n"
-	"void main ()\n"
-	"{\n"
-	"\tvec2 p = floor (gl_FragCoord.xy) * 2.0 + vec2 (u_org[0], u_org[1]);\n"
-	"\tgl_FragColor = vec4 (0.25 * (pick (p) + pick (p + vec2 (1.0, 0.0)) + pick (p + vec2 (0.0, 1.0)) + pick (p + vec2 (1.0, 1.0))), 0.0);\n"
-	"}\n";
-
-// level i -> i + 1: the 13-tap filter of Jimenez 2014 (Call of Duty: Advanced Warfare)
-static const char post_down_fs[] =
-	"uniform sampler2D u_src;\n"
-	"uniform float u_inv[2];\n"				// 1 / source size
-	"varying vec2 v_uv;\n"
-	"vec3 T (float x, float y)\n"
-	"{\n"
-	"\treturn texture2D (u_src, v_uv + vec2 (x, y) * vec2 (u_inv[0], u_inv[1])).rgb;\n"
-	"}\n"
-	"void main ()\n"
-	"{\n"
-	"\tvec3 c = T (0.0, 0.0) * 0.125;\n"
-	"\tc += (T (-2.0, 2.0) + T (2.0, 2.0) + T (-2.0, -2.0) + T (2.0, -2.0)) * 0.03125;\n"
-	"\tc += (T (0.0, 2.0) + T (-2.0, 0.0) + T (2.0, 0.0) + T (0.0, -2.0)) * 0.0625;\n"
-	"\tc += (T (-1.0, 1.0) + T (1.0, 1.0) + T (-1.0, -1.0) + T (1.0, -1.0)) * 0.125;\n"
-	"\tgl_FragColor = vec4 (c, 0.0);\n"
-	"}\n";
-
-// level i + 1 -> added onto level i: a 3 x 3 tent, times the level's weight
-static const char post_up_fs[] =
-	"uniform sampler2D u_src;\n"
-	"uniform float u_inv[2];\n"				// 1 / source size
-	"uniform float u_gain;\n"
-	"varying vec2 v_uv;\n"
-	"vec3 T (float x, float y)\n"
-	"{\n"
-	"\treturn texture2D (u_src, v_uv + vec2 (x, y) * vec2 (u_inv[0], u_inv[1])).rgb;\n"
-	"}\n"
-	"void main ()\n"
-	"{\n"
-	"\tvec3 c = T (0.0, 0.0) * 4.0;\n"
-	"\tc += (T (-1.0, 0.0) + T (1.0, 0.0) + T (0.0, -1.0) + T (0.0, 1.0)) * 2.0;\n"
-	"\tc += T (-1.0, -1.0) + T (1.0, -1.0) + T (-1.0, 1.0) + T (1.0, 1.0);\n"
-	"\tgl_FragColor = vec4 (c * (u_gain / 16.0), 0.0);\n"
-	"}\n";
-
-// the composite into the window: the scene texel at this pixel (nearest, 1:1), plus the bloom (BLOOM)
-static const char post_comp_fs[] =
-	"uniform sampler2D u_scene;\n"
-	"uniform float u_inv[2];\n"				// 1 / scene size
-	"#if defined (BLOOM) || defined (ADD)\n"
-	"uniform sampler2D u_bloom;\n"
-	"uniform vec4 u_view;\n"			// the view rectangle: x, y, 1 / width, 1 / height (window pixels)
-	"uniform float u_str;\n"			// strength / the sum of the level weights
-	"#endif\n"
-	"void main ()\n"
-	"{\n"
-	"#ifdef ADD\n"
-	"\tgl_FragColor = vec4 (texture2D (u_bloom, (gl_FragCoord.xy - u_view.xy) * u_view.zw).rgb * u_str, 0.0);\n"
-	"#else\n"
-	"\tvec4 c = texture2D (u_scene, gl_FragCoord.xy * vec2 (u_inv[0], u_inv[1]));\n"
-	"#ifdef BLOOM\n"
-	"\tc.rgb += texture2D (u_bloom, (gl_FragCoord.xy - u_view.xy) * u_view.zw).rgb * u_str;\n"
-	"#endif\n"
-	"\tgl_FragColor = c;\n"
-	"#endif\n"
-	"}\n";
-
-// the emissive source: an overlay's emissive surfaces drawn into level 1 with the scene's depth, their glow times the fog's transmittance
-static const char post_emis_vs[] =
-	"varying float v_fogz;\n"
-	"void main ()\n"
-	"{\n"
-	"\tgl_Position = ftransform ();\n"
-	"\tv_fogz = abs ((gl_ModelViewMatrix * gl_Vertex).z);\n"
-	"}\n";
-static const char post_emis_fs[] =
-	"varying float v_fogz;\n"
-	"uniform float u_fogon;\n"
-	"uniform vec3 u_col;\n"
-	"void main ()\n"
-	"{\n"
-	"\tfloat g = mix (1.0, clamp (exp (-gl_Fog.density * v_fogz), 0.0, 1.0), u_fogon);\n"
-	"\tgl_FragColor = vec4 (u_col * g, 0.0);\n"
-	"}\n";
 
 static int POST_Programs (void)
 {
 	if (post.prog_built)
 		return post.prog_ok;
 	post.prog_built = 1;
-	post.prog_ok = GLP_Build (&post.pre, "post_bloom_prefilter", post_vs, post_pre_fs, NULL, NULL, 0)
-		&& GLP_Build (&post.down, "post_bloom_down", post_vs, post_down_fs, NULL, NULL, 0)
-		&& GLP_Build (&post.up, "post_bloom_up", post_vs, post_up_fs, NULL, NULL, 0)
-		&& GLP_Build (&post.comp, "post_composite", post_vs, post_comp_fs, NULL, NULL, 0)
-		&& GLP_Build (&post.compb, "post_composite_bloom", post_vs, post_comp_fs, "#define BLOOM\n", NULL, 0)
-		&& GLP_Build (&post.compa, "post_bloom_add", post_vs, post_comp_fs, "#define ADD\n", NULL, 0)
-		&& GLP_Build (&post.emis, "post_bloom_emissive", post_emis_vs, post_emis_fs, NULL, NULL, 0);
+	post.prog_ok = GLP_Build (&post.pre, "post_bloom_prefilter", glsl_post_vert, glsl_post_bloom_prefilter_frag, NULL, NULL, 0)
+		&& GLP_Build (&post.down, "post_bloom_down", glsl_post_vert, glsl_post_bloom_down_frag, NULL, NULL, 0)
+		&& GLP_Build (&post.up, "post_bloom_up", glsl_post_vert, glsl_post_bloom_up_frag, NULL, NULL, 0)
+		&& GLP_Build (&post.comp, "post_composite", glsl_post_vert, glsl_post_composite_frag, NULL, NULL, 0)
+		&& GLP_Build (&post.compb, "post_composite_bloom", glsl_post_vert, glsl_post_composite_frag, "#define BLOOM\n", NULL, 0)
+		&& GLP_Build (&post.compa, "post_bloom_add", glsl_post_vert, glsl_post_composite_frag, "#define ADD\n", NULL, 0)
+		&& GLP_Build (&post.emis, "post_bloom_emissive", glsl_post_bloom_emissive_vert, glsl_post_bloom_emissive_frag, NULL, NULL, 0);
 	if (!post.prog_ok)
 	{
 		ri.Con_Printf (PRINT_ALL, "post effects: a post program did not build (the log is above): bloom off, the frame is drawn as before\n");

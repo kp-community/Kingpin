@@ -10,6 +10,7 @@ or (at your option) any later version. See LICENSE.
 
 #include <assert.h>
 #include "gl_local.h"
+#include "gl_core.h"
 #include "gl_prof.h"
 #include "gl_fx.h"
 
@@ -109,7 +110,9 @@ void __cdecl R_SetMapEnvironment(float density, vec3_t fogval, float density2, v
 	env_spec_image = GL_FindImage ("textures/specular.tga", it_skin);
 	fire_overlay_image = GL_FindImage ("sprites/firescreen.tga", it_sky);
 
+	GLV_LegacyBegin ("R_SetMapEnvironment");	// the effects' .props build GLSL 1.20 programs
 	SPR_Init ();
+	GLV_LegacyEnd ();
 }
 
 // reflection and specular images

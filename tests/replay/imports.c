@@ -24,9 +24,9 @@ See the GNU General Public License for more details.
 
 jmp_buf			drop_jump;
 qboolean		in_call;
-int				vid_width, vid_height;
 
 static char		scratch[MAX_PATH_TEXT];
+static void		(*screenshot_command) (void);	// the renderer's screenshot command, while it is registered
 
 // ---- cvars ----
 
@@ -68,6 +68,11 @@ const char *Imp_Override (const char *name)
 			return sets[i].value;
 	if (!_stricmp (name, "r_async"))
 		return "0";		// a frame must not depend on when the loader thread is done: images load when they are asked for
+	// make the screenshot command write kingpin000.tga: a TGA, not a JPEG, not named after the map
+	if (!_stricmp (name, "screenshot_format"))
+		return "tga";
+	if (!_stricmp (name, "screenshot_quality") || !_stricmp (name, "screenshot_name"))
+		return "0";
 	return NULL;
 }
 
@@ -409,6 +414,21 @@ static char *Imp_FS_Gamedir (void)
 	return scratch;
 }
 
+// the folder the renderer writes its files to
+const char *Imp_Gamedir (void)
+{
+	return scratch;
+}
+
+// runs the renderer's screenshot command; false when it has registered none
+qboolean Imp_Screenshot (void)
+{
+	if (!screenshot_command)
+		return false;
+	screenshot_command ();
+	return true;
+}
+
 static int Imp_FS_FileGamedir (char *name)
 {
 	const char	*r = Rec_After (Rec_Expect ("FS_FileGamedir", name), "-> ");
@@ -487,12 +507,16 @@ static unsigned char	log_max[LA_NUM];	// all zero: the renderer formats no log r
 
 static void Imp_Cmd_AddCommand (char *name, void (*cmd) (void))
 {
+	if (!strcmp (name, "screenshot"))
+		screenshot_command = cmd;
 	if (!Rec_Expect ("Cmd_AddCommand", name))
 		Rec_Log ("command not in the recording: %s\n", name);
 }
 
 static void Imp_Cmd_RemoveCommand (char *name)
 {
+	if (!strcmp (name, "screenshot"))
+		screenshot_command = NULL;
 	Rec_Expect ("Cmd_RemoveCommand", name);
 }
 
@@ -536,13 +560,10 @@ static void Imp_Vid_MenuInit (void)
 	Rec_Expect ("Vid_MenuInit", NULL);
 }
 
-// the window's size, which the frames are read back at
 static void Imp_Vid_NewWindow (int width, int height)
 {
 	Rec_Expect ("Vid_NewWindow", NULL);
 	Rec_Log ("Vid_NewWindow %d %d\n", width, height);
-	vid_width = width;
-	vid_height = height;
 }
 
 static int Imp_Com_ServerState (void)

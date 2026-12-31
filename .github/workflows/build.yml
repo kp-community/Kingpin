@@ -455,7 +455,7 @@ jobs:
         shell: cmd
         run: |
           cmake --preset win32-release -DKP_BUILD_TESTS=ON -DKP_KPNP_DIR=deps/libkpnp "-DPython3_EXECUTABLE=%RUNNER_TEMP%\loader-venv\Scripts\python.exe" || exit /b 1
-          cmake --build --preset win32-release --target kp_buildid ref_buildid tests/loaders/gen/loader_glstubs.h
+          cmake --build --preset win32-release --target kp_buildid ref_buildid ref_shaders tests/loaders/gen/loader_glstubs.h
 
       - name: clang-tidy on the lines the pull request changes
         shell: python
@@ -540,3 +540,10 @@ jobs:
 
       - name: mypy
         run: uvx --with-requirements tests/requirements.txt mypy@2.4.1 --config-file tests/pyproject.toml
+
+      # every renderer program compiled and linked by glslangValidator, in each variant and profile the renderer builds
+      # (tests/README.md, "The shader check")
+      - name: shader check
+        run: |
+          sudo apt-get install -y glslang-tools || { sudo apt-get update && sudo apt-get install -y glslang-tools; }
+          python3 tests/shaders/glslcheck.py

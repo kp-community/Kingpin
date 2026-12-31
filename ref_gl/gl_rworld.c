@@ -39,6 +39,7 @@ See the GNU General Public License for more details.
 #include "gl_local.h"
 #include "gl_glstate.h"
 #include "gl_core.h"
+#include "ref_shaders.h"
 #include "gl_prof.h"
 
 #define RW_IBO_BYTES	(8 << 20)	// the index stream's least size
@@ -228,132 +229,8 @@ void RW_Shutdown (void)
 }
 
 /* ====================================================================================================================
- * world lighting shader
+ * world lighting shader (shaders/world.vert.glsl, world.frag.glsl)
  * ==================================================================================================================== */
-
-static const char wl_vs[] =
-	"attribute vec4 a_styles;\n"		// WL_A_STYLES: the four style numbers of the surface (255 = none, 254 = fullbright, no data)
-	"attribute vec4 a_dli;\n"			// WL_A_DLI: up to four dlight indices (255 = none)
-	"attribute vec3 a_vec0;\n"			// WL_A_VEC0: the lightmap's axes (R_LightmapVecs), [0].xyz
-	"attribute vec3 a_vec1;\n"			// WL_A_VEC1: the lightmap's axes (R_LightmapVecs), [1].xyz
-	"uniform vec3 u_ls[256];\n"			// lightstyle rgb * gl_modulate
-	"varying vec2 v_st, v_lm;\n"
-	"varying vec3 v_pos, v_s0, v_s1, v_s2, v_s3, v_vec0, v_vec1;\n"
-	"varying vec4 v_dli;\n"
-	"vec3 style (float s)\n"
-	"{\n"
-	"\tint i = int (s + 0.5);\n"
-	"\treturn i >= 255 ? vec3 (0.0) : u_ls[i];\n"
-	"}\n"
-	"void main ()\n"
-	"{\n"
-	"\tgl_Position = ftransform ();\n"
-	"\tv_st = gl_MultiTexCoord0.xy;\n"
-	"\tv_lm = gl_MultiTexCoord1.xy;\n"
-	"\tv_pos = gl_Vertex.xyz;\n"
-	"\tv_s0 = style (a_styles.x);\n"
-	"\tv_s1 = style (a_styles.y);\n"
-	"\tv_s2 = style (a_styles.z);\n"
-	"\tv_s3 = style (a_styles.w);\n"
-	"\tv_dli = a_dli;\n"
-	"\tv_vec0 = a_vec0;\n"
-	"\tv_vec1 = a_vec1;\n"
-	"\tfog_vertex (gl_ModelViewMatrix * gl_Vertex);\n"
-	"}\n";
-
-static const char wl_fs[] =
-	"uniform sampler2D u_tex, u_lm0, u_lm1, u_lm2, u_lm3;\n"
-	"uniform vec4 u_dl[MAX_DLIGHTS];\n"	// xyz origin, w intensity (radius)
-	"uniform vec4 u_dc[MAX_DLIGHTS];\n"	// rgb colour, w = 1 when the light is negative (any channel < 0)
-	"varying vec2 v_st, v_lm;\n"
-	"varying vec3 v_pos, v_s0, v_s1, v_s2, v_s3, v_vec0, v_vec1;\n"
-	"varying vec4 v_dli;\n"
-	"#ifdef PROPS\n"
-	"uniform vec3 u_prgb;\n"
-	"uniform vec4 u_penv;\n"
-	"uniform vec3 u_eye;\n"
-	"uniform sampler2D u_envtex;\n"
-	"#endif\n"
-	"float axis_dist (vec3 dp, vec3 axis)\n"	// as R_AddDynamicLights: in world units, but under one luxel (16 units on the axis) never longer
-	"{\n"
-	"\tfloat d = abs (dot (dp, axis)), k = inversesqrt (dot (axis, axis));\n"
-	"\treturn floor (d >= 16.0 || k < 1.0 ? d * k : d);\n"
-	"}\n"
-	"void main ()\n"
-	"{\n"
-	"\tvec4 base = texture2D (u_tex, v_st);\n"
-	"\tvec3 bl = texture2D (u_lm0, v_lm).rgb * v_s0 + texture2D (u_lm1, v_lm).rgb * v_s1\n"
-	"\t\t+ texture2D (u_lm2, v_lm).rgb * v_s2 + texture2D (u_lm3, v_lm).rgb * v_s3;\n"
-	"\tbl *= 255.0;\n"
-	"\tif (v_dli.x < 254.0)\n"
-	"\t{\n"
-	"\t\tvec3 n = normalize (cross (dFdx (v_pos), dFdy (v_pos)));\n"
-	"\t\tfor (int i = 0; i < 4; i++)\n"
-	"\t\t{\n"
-	"\t\t\tfloat li = v_dli[i];\n"
-	"\t\t\tif (li > 254.0)\n"
-	"\t\t\t\tbreak;\n"
-	"\t\t\tint k = int (li + 0.5);\n"
-	"\t\t\tvec4 L = u_dl[k];\n"
-	"\t\t\tvec4 C = u_dc[k];\n"
-	"\t\t\tvec3 d = L.xyz - v_pos;\n"
-	"\t\t\tfloat fdist = dot (d, n);\n"
-	"\t\t\tfloat frad = L.w - abs (fdist);\n"
-	"\t\t\tif (frad < 0.0)\n"
-	"\t\t\t\tcontinue;\n"
-	"\t\t\tvec3 dp = d - n * fdist;\n"
-	"\t\t\tfloat sd = axis_dist (dp, v_vec0), td = axis_dist (dp, v_vec1);\n"
-	"\t\t\tfloat fd = sd > td ? sd + floor (td * 0.5) : td + floor (sd * 0.5);\n"
-	"\t\t\tif (fd >= frad)\n"
-	"\t\t\t\tcontinue;\n"
-	"\t\t\tfloat f = (frad - fd) / frad;\n"
-	"\t\t\tf = f * f;\n"
-	"\t\t\tif (C.w > 0.5)\n"
-	"\t\t\t\tbl -= floor (max (-(C.rgb * bl * f), 0.0));\n"
-	"\t\t\telse\n"
-	"\t\t\t\tbl = min (C.rgb * (f * 255.0) + bl, vec3 (255.0));\n"
-	"\t\t}\n"
-	"\t}\n"
-	"\tbl = max (bl, 0.0);\n"
-	"\tfloat m = max (max (bl.r, bl.g), bl.b);\n"
-	"\tif (m > 255.0)\n"
-	"\t\tbl *= 255.0 / m;\n"
-	"#ifdef PROPS\n"
-	"\t// a surface whose texture .props changed a value: lighting rgb, an environment reflection, highlights from its dynamic lights\n"
-	"\tvec3 lit = base.rgb * (bl / 255.0) * u_prgb;\n"
-	"\tvec3 nn = normalize (cross (dFdx (v_pos), dFdy (v_pos)));\n"
-	"\tvec3 vv = normalize (u_eye - v_pos);\n"
-	"\tif (dot (nn, vv) < 0.0)\n"
-	"\t\tnn = -nn;\n"
-	"\tif (u_penv.x > 0.0)\n"
-	"\t{\n"
-	"\t\tvec3 er = reflect (-vv, nn);\n"
-	"\t\tfloat em = 2.0 * sqrt (er.x * er.x + er.y * er.y + (er.z + 1.0) * (er.z + 1.0));\n"
-	"\t\tvec3 env = texture2D (u_envtex, er.xy / em + 0.5).rgb;\n"
-	"\t\tlit = mix (lit, env * (bl / 255.0) * u_prgb * 2.0, u_penv.x);\n"
-	"\t}\n"
-	"\tif (u_penv.y > 0.0 && v_dli.x < 254.0)\n"
-	"\t{\n"
-	"\t\tfor (int i = 0; i < 4; i++)\n"
-	"\t\t{\n"
-	"\t\t\tfloat li = v_dli[i];\n"
-	"\t\t\tif (li > 254.0)\n"
-	"\t\t\t\tbreak;\n"
-	"\t\t\tint k = int (li + 0.5);\n"
-	"\t\t\tif (u_dc[k].w > 0.5)\n"
-	"\t\t\t\tcontinue;\n"
-	"\t\t\tvec3 d = u_dl[k].xyz - v_pos;\n"
-	"\t\t\tfloat dist = max (length (d), 1.0);\n"
-	"\t\t\tfloat att = clamp ((u_dl[k].w - dist) / u_dl[k].w, 0.0, 1.0);\n"
-	"\t\t\tvec3 hh = normalize (d / dist + vv);\n"
-	"\t\t\tlit += u_dc[k].rgb * (att * att * pow (max (dot (nn, hh), 0.0), u_penv.z) * step (0.0, dot (nn, d)));\n"
-	"\t\t}\n"
-	"\t}\n"
-	"\tgl_FragColor = fog_apply (vec4 (lit, base.a));\n"
-	"#else\n"
-	"\tgl_FragColor = fog_apply (vec4 (base.rgb * (bl / 255.0), base.a));\n"
-	"#endif\n"
-	"}\n";
 
 // raw style pages: create 0 = upload this surface's slots into the existing textures, 1 = copy them into the four
 // buffers of its page; the slots up to the first unused style (255), as the other readers of the samples take them
@@ -412,23 +289,11 @@ void WL_SurfaceChanged (msurface_t *s)
 		WL_UploadSlots (s, 0, NULL);
 }
 
-// what the shader needs: 256 vec3 in the vertex stage, 2 x MAX_DLIGHTS vec4 in the fragment stage, 5 samplers, 14 attributes, 32 varying floats
+// why the world program cannot be used, or NULL: it needs multitexture (its limits are within OpenGL 3.3's minimums)
 static const char *WL_Capability (void)
 {
-	if (!glcaps.gpu_ok)
-		return "GL 2.1 / GLSL 1.20 not available";
 	if (!qglSelectTextureSGIS || !qglClientActiveTextureARB || !qglMTexCoord2fSGIS)
 		return "no multitexture";
-	if (glcaps.max_texture_image_units < 5)
-		return "fewer than 5 texture image units";
-	if (glcaps.max_vertex_attribs < 14)
-		return "fewer than 14 vertex attributes";
-	if (glcaps.max_vertex_uniform_components < 256 * 3 + 64)
-		return "vertex uniform limit too low for the lightstyle table";
-	if (glcaps.max_fragment_uniform_components < 2 * MAX_DLIGHTS * 4 + 64)
-		return "fragment uniform limit too low for the light arrays";
-	if (glcaps.max_varying_floats < 32)
-		return "fewer than 32 varying floats";
 	return NULL;
 }
 
@@ -438,8 +303,8 @@ static void WL_SlotTexture (int p, int k, int w, int h, const byte *px)
 	qglBindTexture (GL_TEXTURE_2D, WL_SLOTTEX (p, k));
 	qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
 	qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-	qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, 0x812F);	// GL_CLAMP_TO_EDGE
-	qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, 0x812F);
+	qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GLC_CLAMP_TO_EDGE);
+	qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GLC_CLAMP_TO_EDGE);
 	qglTexImage2D (GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_LIGHTMAP_FORMAT, GL_LIGHTMAP_TYPE, px);
 }
 
@@ -533,8 +398,8 @@ static void WL_Prepare (model_t *m)
 		attribs[WL_A_DLI] = "a_dli";
 		attribs[WL_A_VEC0] = "a_vec0";
 		attribs[WL_A_VEC1] = "a_vec1";
-		sprintf (vs, "%s%s", glp_snip_fog_vs, wl_vs);
-		sprintf (fs, "%s%s", glp_snip_fog_fs, wl_fs);
+		sprintf (vs, "%s%s", glsl_fog_vertex, glsl_world_vert);
+		sprintf (fs, "%s%s", glsl_fog_fragment, glsl_world_frag);
 		sprintf (defs, "#define MAX_DLIGHTS %d\n", MAX_DLIGHTS);
 		if (!GLP_Build (&wl_prog, "world", vs, fs, defs, attribs, 14))
 		{
@@ -632,7 +497,7 @@ void RW_Build (model_t *m)
 
 	RW_Free ();
 	rw_reported = false;
-	if (!m->numsurfaces || !glcaps.gpu_ok)
+	if (!m->numsurfaces)
 		return;
 	for (i = 0; i < m->numsurfaces + m->numovlsurfaces; i++)		// the map overlay's surfaces after the BSP faces
 		if (RW_Eligible (&m->surfaces[i]))
@@ -784,8 +649,8 @@ static qboolean WL_PropsReady (void)
 	attribs[WL_A_DLI] = "a_dli";
 	attribs[WL_A_VEC0] = "a_vec0";
 	attribs[WL_A_VEC1] = "a_vec1";
-	sprintf (vs, "%s%s", glp_snip_fog_vs, wl_vs);
-	sprintf (fs, "%s%s", glp_snip_fog_fs, wl_fs);
+	sprintf (vs, "%s%s", glsl_fog_vertex, glsl_world_vert);
+	sprintf (fs, "%s%s", glsl_fog_fragment, glsl_world_frag);
 	sprintf (defs, "#define PROPS\n#define MAX_DLIGHTS %d\n", MAX_DLIGHTS);
 	if (!GLP_Build (&wl_pprog, "world_props", vs, fs, defs, attribs, 14))
 	{

@@ -12,7 +12,7 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-// a shot: the finished frame, read back before EndFrame swaps it, hashed and optionally written as a TGA
+// a shot: the finished frame as the renderer's own screenshot command writes it, hashed and optionally kept as a TGA
 #include <stdlib.h>
 #include "kpreplay.h"
 #include "../../qcommon/sha256.h"
@@ -22,6 +22,7 @@ See the GNU General Public License for more details.
 #define FNV_PRIME		16777619u
 #define TGA_HEADER		18
 #define TGA_TRUECOLOR	2
+#define TGA_TOP_LEFT	0x20		// attribute bit: the rows start at the top
 
 rr_buf_t	shot_hashes;
 
@@ -45,47 +46,91 @@ static void HashLine (int number, const unsigned char *rgb, int w, int h)
 	RR_Printf (&shot_hashes, "\n");
 }
 
-// an uncompressed true-colour TGA, bottom-up as read back (the RGB rows are turned into BGR in place)
-static void WriteTGA (int number, unsigned char *rgb, int w, int h)
+// the file the screenshot command writes: <gamedir>/scrnshot/kingpin000.tga (imports.c sets the cvars that pick the
+// name and the format)
+static void ShotPath (char *path, size_t size)
 {
-	unsigned char	hdr[TGA_HEADER] = { 0 }, t;
-	char			path[MAX_PATH_TEXT];
-	size_t			i, size = (size_t)w * h * 3;
-	FILE			*f;
+	snprintf (path, size, "%s/scrnshot/kingpin000.tga", Imp_Gamedir ());
+}
 
-	for (i = 0; i < size; i += 3)
+// the whole file, or NULL; *size is its length
+static unsigned char *ReadWholeFile (const char *path, size_t *size)
+{
+	FILE			*f = fopen (path, "rb");
+	unsigned char	*data = NULL;
+	long			length;
+
+	if (!f)
+		return NULL;
+	if (!fseek (f, 0, SEEK_END) && (length = ftell (f)) > 0 && !fseek (f, 0, SEEK_SET)
+		&& (data = malloc ((size_t)length)) != NULL)
 	{
-		t = rgb[i];
-		rgb[i] = rgb[i + 2];
-		rgb[i + 2] = t;
+		*size = (size_t)length;
+		if (fread (data, 1, *size, f) != *size)
+		{
+			free (data);
+			data = NULL;
+		}
 	}
-	hdr[2] = TGA_TRUECOLOR;
-	hdr[12] = w & 255;
-	hdr[13] = (unsigned char)(w >> 8);
-	hdr[14] = h & 255;
-	hdr[15] = (unsigned char)(h >> 8);
-	hdr[16] = 24;
+	fclose (f);
+	return data;
+}
+
+// the picture of an uncompressed, bottom-up true-colour TGA: its width and height, and where its rows start; NULL when
+// the file is anything else
+static unsigned char *TGAPixels (unsigned char *file, size_t size, int *w, int *h)
+{
+	if (size < TGA_HEADER || file[2] != TGA_TRUECOLOR || file[16] != 24 || file[17] & TGA_TOP_LEFT || file[0])
+		return NULL;
+	*w = file[12] | file[13] << 8;
+	*h = file[14] | file[15] << 8;
+	return *w > 0 && *h > 0 && size == TGA_HEADER + (size_t)*w * *h * 3 ? file + TGA_HEADER : NULL;
+}
+
+// --pictures: the renderer's file, kept as <out>/kpshot_<n>.tga
+static void KeepTGA (int number, const unsigned char *file, size_t size)
+{
+	char	path[MAX_PATH_TEXT];
+	FILE	*f;
+
 	snprintf (path, sizeof (path), "%s/kpshot_%d.tga", opt.out, number);
 	f = fopen (path, "wb");
 	if (!f)
 		return;
-	fwrite (hdr, 1, sizeof (hdr), f);
-	fwrite (rgb, 1, size, f);
+	fwrite (file, 1, size, f);
 	fclose (f);
 }
 
 void Shot_Take (int number)
 {
-	int				w = vid_width, h = vid_height;
-	unsigned char	*rgb = w > 0 && h > 0 ? Host_ReadBack (w, h) : NULL;
+	char			path[MAX_PATH_TEXT];
+	size_t			size = 0, i;
+	int				w, h;
+	unsigned char	*file, *pixels, t;
 
-	if (!rgb)
+	if (!Imp_Screenshot ())
 	{
-		printf ("shot %d: the frame could not be read back\n", number);
+		printf ("shot %d: the renderer has no screenshot command\n", number);
 		return;
 	}
-	HashLine (number, rgb, w, h);
+	ShotPath (path, sizeof (path));
+	file = ReadWholeFile (path, &size);
+	remove (path);
+	pixels = file ? TGAPixels (file, size, &w, &h) : NULL;
+	if (!pixels)
+	{
+		printf ("shot %d: no picture in %s\n", number, path);
+		free (file);
+		return;
+	}
 	if (opt.pictures)
-		WriteTGA (number, rgb, w, h);
-	free (rgb);
+		KeepTGA (number, file, size);
+	for (i = 0; i < (size_t)w * h * 3; i += 3)		// the TGA's BGR to the RGB the hash is of
+	{
+		t = pixels[i];
+		pixels[i] = pixels[i + 2];
+		pixels[i + 2] = t;
+	}
+	HashLine (number, pixels, w, h);
+	free (file);
 }

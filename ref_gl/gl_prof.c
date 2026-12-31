@@ -756,6 +756,7 @@ static void Shot_Write (int n)
 	buf = malloc (size);
 	if (!buf)
 		return;
+	GLQ_Flush ();
 	qglPixelStorei (GL_PACK_ALIGNMENT, 1);
 	qglReadBuffer (GL_BACK);
 	qglReadPixels (0, 0, vid.width, vid.height, GL_RGB, GL_UNSIGNED_BYTE, buf);
@@ -1059,10 +1060,11 @@ static void Fcap_EndFrame (void)
 		return;			// r_framecap_gap MS: a frame at most every MS milliseconds (a longer span, e.g. a map load)
 	if (!fcap_copy)
 		goto meta;
+	GLQ_Flush ();
 	if (qglSelectTextureSGIS)
 	{
-		qglGetIntegerv (0x84E0, &unit);		// GL_ACTIVE_TEXTURE
-		qglSelectTextureSGIS (0x84C0);		// GL_TEXTURE0
+		qglGetIntegerv (GLC_ACTIVE_TEXTURE, &unit);
+		qglSelectTextureSGIS (GLC_TEXTURE0);
 	}
 	qglGetIntegerv (GL_TEXTURE_BINDING_2D, &bound);
 	if (!fcap_tex[fcap_got])

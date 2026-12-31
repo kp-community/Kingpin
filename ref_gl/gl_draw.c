@@ -19,9 +19,10 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 */
 
-// draw.c
+// gl_draw.c: the 2D drawing, queued on the quad queue (gl_quad.c) and drawn with the base programs (gl_env.c)
 
 #include "gl_local.h"
+#include "gl_core.h"
 
 // fonts
 image_t		*draw_chars;		// pics/conchars.tga: console text
@@ -29,9 +30,14 @@ image_t		*font_alt;		// pics/conchars2.tga: capitals only (Draw_AltChar)
 image_t		*font_note;		// pics/conchars3.tga: notes (Draw_NoteChar)
 image_t		*font_score;		// pics/conchars_high_11x11.tga: scoreboard (Draw_ScoreChar)
 
-// blended drawing state, defined below
-static void Draw_BeginFade (float opacity);
-static void Draw_EndFade (void);
+static const float	draw_white[4] = { 1, 1, 1, 1 };
+
+// a 2D quad: its screen edges, how far its top edge is moved right (slant), and its texture corners
+typedef struct
+{
+	float	left, top, right, bottom, slant;
+	float	sl, tl, sh, th;
+} drawquad_t;
 
 
 /*
@@ -49,90 +55,139 @@ static void Draw_LoadFont (image_t *font, qboolean sharp)
 	}
 }
 
-// 2D drawing is blended, never alpha-tested: edges of scaled pictures and text stay smooth
-static void Draw_BeginBlend (void)
+// The queue state of a 2D draw: texnum drawn with the GLE_ flags in env (0: the colour alone), blended or not, no
+// depth test. GLE_ATEST cuts alpha of 0.666 or less, as the original game did.
+static glqstate_t Draw_State (unsigned texnum, int env, qboolean blend)
 {
-	qglEnable (GL_BLEND);
-	qglBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+	glqstate_t	st;
+
+	memset (&st, 0, sizeof (st));
+	st.texnum = texnum;
+	st.env = env;
+	st.alpha_ref = 0.666f;
+	st.blend_src = blend ? GL_SRC_ALPHA : GL_ONE;
+	st.blend_dst = blend ? GL_ONE_MINUS_SRC_ALPHA : GL_ZERO;
+	st.depth_write = 1;
+	return st;
 }
 
-// draws glyph (0..255) of a 16x16-cell font as an 8x8 square at (left, top), its top edge moved right by slant
-static void Draw_FontCell (image_t *font, int left, int top, int glyph, int slant)
+// Queues count quads of four vertices each, in pieces no larger than the queue holds. count comes from the host: below 1
+// queues nothing.
+static void Draw_QueueVerts (const glqstate_t *st, const r2dvert_t *verts, int count)
 {
-	const float	cellSize = 0.0625f;
-	float		cellTop, cellLeft;
+	glqvert_t	*out;
+	int			piece, i;
 
-	cellTop = (glyph >> 4) * 0.0625f;
-	cellLeft = (glyph & 15) * 0.0625f;
-
-	GL_Bind (font->texnum);
-
-	qglBegin (GL_QUADS);
-	qglTexCoord2f (cellLeft, cellTop);
-	qglVertex2f (left+slant, top);
-	qglTexCoord2f (cellLeft + cellSize, cellTop);
-	qglVertex2f (left+slant+8, top);
-	qglTexCoord2f (cellLeft + cellSize, cellTop + cellSize);
-	qglVertex2f (left+8, top+8);
-	qglTexCoord2f (cellLeft, cellTop + cellSize);
-	qglVertex2f (left, top+8);
-	qglEnd ();
+	for ( ; count > 0; count -= piece, verts += (size_t)piece * 4)
+	{
+		piece = count < GLQ_MaxQuads () ? count : GLQ_MaxQuads ();
+		out = GLQ_Quads (st, piece);
+		for (i = 0; i < piece * 4; i++)
+		{
+			out[i].xyz[0] = verts[i].x;
+			out[i].xyz[1] = verts[i].y;
+			out[i].xyz[2] = 0;
+			out[i].st[0] = verts[i].s;
+			out[i].st[1] = verts[i].t;
+			memcpy (out[i].rgba, verts[i].rgba, sizeof (out[i].rgba));
+		}
+	}
 }
 
-// draws a whole picture stretched over a width x height rectangle at (left, top)
-static void Draw_PicQuad (image_t *image, int left, int top, int width, int height)
+// queues one quad in one colour
+static void Draw_QueueQuad (const glqstate_t *st, const drawquad_t *q, const float *rgba)
 {
-	GL_Bind (image->texnum);
-	qglBegin (GL_QUADS);
-	qglTexCoord2f (image->sl, image->tl);
-	qglVertex2f (left, top);
-	qglTexCoord2f (image->sh, image->tl);
-	qglVertex2f (left+width, top);
-	qglTexCoord2f (image->sh, image->th);
-	qglVertex2f (left+width, top+height);
-	qglTexCoord2f (image->sl, image->th);
-	qglVertex2f (left, top+height);
-	qglEnd ();
+	r2dvert_t	v[4] = {
+		{ q->left + q->slant, q->top, q->sl, q->tl },
+		{ q->right + q->slant, q->top, q->sh, q->tl },
+		{ q->right, q->bottom, q->sh, q->th },
+		{ q->left, q->bottom, q->sl, q->th },
+	};
+	int			k;
+
+	for (k = 0; k < 4; k++)
+		memcpy (v[k].rgba, rgba, sizeof (v[k].rgba));
+	Draw_QueueVerts (st, v, 1);
 }
 
-// draws an untextured rectangle in the current colour
-static void Draw_SolidQuad (int left, int top, int width, int height)
+// a width x height rectangle at (left, top); its texture corners are 0 for the caller to set
+static drawquad_t Draw_Rect (float left, float top, float width, float height)
 {
-	qglBegin (GL_QUADS);
-	qglVertex2f (left, top);
-	qglVertex2f (left+width, top);
-	qglVertex2f (left+width, top+height);
-	qglVertex2f (left, top+height);
-	qglEnd ();
+	drawquad_t	q = { left, top, left + width, top + height, 0, 0, 0, 0, 0 };
+
+	return q;
 }
 
-// draws a picture blended at the given opacity
-static void Draw_FadedPic (image_t *image, int left, int top, int width, int height, float opacity)
+// a whole picture stretched over a width x height rectangle at (left, top)
+static drawquad_t Draw_PicRect (const image_t *image, int left, int top, int width, int height)
+{
+	drawquad_t	q = Draw_Rect (left, top, width, height);
+
+	q.sl = image->sl;
+	q.tl = image->tl;
+	q.sh = image->sh;
+	q.th = image->th;
+	return q;
+}
+
+// glyph (0..255) of a 16x16-cell font as an 8x8 square at (left, top)
+static drawquad_t Draw_FontCell (int left, int top, int glyph)
+{
+	drawquad_t	q = Draw_Rect (left, top, 8, 8);
+
+	q.sl = (glyph & 15) * 0.0625f;
+	q.tl = (glyph >> 4) * 0.0625f;
+	q.sh = q.sl + 0.0625f;
+	q.th = q.tl + 0.0625f;
+	return q;
+}
+
+// queues character ch of st's font at (x, y); a space, or a character wholly above the screen, draws nothing
+static void Draw_QueueChar (const glqstate_t *st, int x, int y, int ch, const float *rgba)
+{
+	drawquad_t	q;
+
+	ch &= 255;
+	if ( (ch&127) == 32 || y <= -8 )
+		return;
+
+	q = Draw_FontCell (x, y, ch);
+	Draw_QueueQuad (st, &q, rgba);
+}
+
+// queues the quad of a picture, uploading the scrap first when a picture was added to it
+static void Draw_QueuePic (const glqstate_t *st, const drawquad_t *q, const float *rgba)
 {
 	if (scrap_dirty)
 		Scrap_Upload ();
-
-	Draw_BeginFade (opacity);
-	Draw_PicQuad (image, left, top, width, height);
-	Draw_EndFade ();
+	Draw_QueueQuad (st, q, rgba);
 }
 
-// draws a picture without a fade: blended, or with r_picblend 0 its see-through edges cut by the alpha test, as the
+// queues a picture blended at the given opacity
+static void Draw_FadedPic (image_t *image, int left, int top, int width, int height, float opacity)
+{
+	const float	rgba[4] = { 1, 1, 1, opacity };
+	glqstate_t	st = Draw_State (image->texnum, GLE_TEXTURE, true);
+	drawquad_t	q = Draw_PicRect (image, left, top, width, height);
+
+	Draw_QueuePic (&st, &q, rgba);
+}
+
+// queues a picture without a fade: blended, or with r_picblend 0 its see-through edges cut by the alpha test, as the
 // original game did
 static void Draw_PlainPic (image_t *image, int left, int top, int width, int height)
 {
+	glqstate_t	st;
+	drawquad_t	q;
+
 	if (r_picblend->value)
 	{
 		Draw_FadedPic (image, left, top, width, height, 1.0f);
 		return;
 	}
-
-	if (scrap_dirty)
-		Scrap_Upload ();
-
-	qglEnable (GL_ALPHA_TEST);
-	Draw_PicQuad (image, left, top, width, height);
-	qglDisable (GL_ALPHA_TEST);
+	st = Draw_State (image->texnum, GLE_TEXTURE | GLE_REPLACE | GLE_ATEST, false);
+	q = Draw_PicRect (image, left, top, width, height);
+	Draw_QueuePic (&st, &q, draw_white);
 }
 
 
@@ -172,24 +227,14 @@ void Draw_InitLocal (void)
 ================
 Draw_Char
 
-Draws one 8*8 graphics character with 0 being transparent.
-It can be clipped to the top of the screen to allow the console to be
-smoothly scrolled off.
+Queues one 8x8 console character, blended. A space, or a character wholly above the screen, draws nothing.
 ================
 */
 void Draw_Char (int x, int y, int ch)
 {
-	ch &= 255;
+	glqstate_t	st = Draw_State (draw_chars->texnum, GLE_TEXTURE | GLE_REPLACE, true);
 
-	if ( (ch&127) == 32 )
-		return;		// space
-
-	if (y <= -8)
-		return;			// totally off screen
-
-	Draw_BeginBlend ();
-	Draw_FontCell (draw_chars, x, y, ch, 0);
-	qglDisable (GL_BLEND);
+	Draw_QueueChar (&st, x, y, ch, draw_white);
 }
 
 /*
@@ -202,14 +247,10 @@ The console draws its warnings and errors with it.
 */
 void Draw_CharColor (int x, int y, int ch, const float *tint)
 {
-	if ( (ch&127) == 32 || y <= -8 )
-		return;
+	const float	rgba[4] = { tint[0], tint[1], tint[2], 1 };
+	glqstate_t	st = Draw_State (draw_chars->texnum, GLE_TEXTURE, true);
 
-	GL_TexEnv (GL_MODULATE);
-	qglColor3f (tint[0], tint[1], tint[2]);
-	Draw_Char (x, y, ch);
-	GL_TexEnv (GL_REPLACE);
-	qglColor3f (1, 1, 1);
+	Draw_QueueChar (&st, x, y, ch, rgba);
 }
 
 /*
@@ -222,18 +263,17 @@ edge moved right by a quarter of its height. rgba NULL or a style bit not define
 */
 void Draw_CharStyle (int x, int y, int ch, const float *rgba, unsigned style)
 {
+	glqstate_t	st = Draw_State (draw_chars->texnum, GLE_TEXTURE, true);
+	drawquad_t	q;
+
 	if (!rgba || (style & ~R2D_CHAR_ITALIC))
 		return;
-
-	ch &= 255;
 	if ( (ch&127) == 32 || y <= -8 )
 		return;
 
-	Draw_BeginFade (rgba[3]);
-	qglColor4f (rgba[0], rgba[1], rgba[2], rgba[3]);
-	Draw_FontCell (draw_chars, x, y, ch, (style & R2D_CHAR_ITALIC) ? 2 : 0);
-	GL_TexEnv (GL_REPLACE);
-	Draw_EndFade ();
+	q = Draw_FontCell (x, y, ch & 255);
+	q.slant = (style & R2D_CHAR_ITALIC) ? 2 : 0;
+	Draw_QueueQuad (&st, &q, rgba);
 }
 
 /*
@@ -276,21 +316,6 @@ void Draw_GetPicSize (int *w, int *h, char *pic)
 	*h = gl->height;
 }
 
-// switches to blended, colour-modulated drawing at the given opacity
-static void Draw_BeginFade (float opacity)
-{
-	Draw_BeginBlend ();
-	GL_TexEnv (GL_MODULATE);
-	qglColor4f (1, 1, 1, opacity);
-}
-
-// back to unblended drawing with a full-intensity colour
-static void Draw_EndFade (void)
-{
-	qglDisable (GL_BLEND);
-	qglColor4f (1, 1, 1, 1);
-}
-
 void Draw_StretchPicFaded (int x, int y, int width, int height, char *name, float opacity)
 {
 	image_t *image;
@@ -307,42 +332,29 @@ void Draw_StretchPicFaded (int x, int y, int width, int height, char *name, floa
 
 void Draw_AltChar (int x, int y, int ch)
 {
+	glqstate_t	st = Draw_State (font_alt->texnum, GLE_TEXTURE, true);
+
 	// this font only has capitals
 	if ( (ch >= 'a' && ch <= 'z') || (ch >= 0xe1 && ch <= 0xfa) )
 		ch -= 32;
 
-	ch &= 255;
-
-	if ( (ch&127) == 32 )
-		return;
-
-	if (y <= -8)
-		return;
-
-	Draw_BeginFade (1);
-	Draw_FontCell (font_alt, x, y, ch, 0);
-	Draw_EndFade ();
+	Draw_QueueChar (&st, x, y, ch, draw_white);
 }
 
 void Draw_NoteChar (int x, int y, int ch)
 {
-	ch &= 255;
+	glqstate_t	st = Draw_State (font_note->texnum, GLE_TEXTURE | GLE_REPLACE, true);
 
-	if ( (ch&127) == 32 )
-		return;
-
-	if (y <= -8)
-		return;
-
-	Draw_BeginBlend ();
-	Draw_FontCell (font_note, x, y, ch, 0);
-	qglDisable (GL_BLEND);
+	Draw_QueueChar (&st, x, y, ch, draw_white);
 }
 
 void Draw_ScoreChar (int x, int y, int ch, const float *color, float scale, float opacity)
 {
-	int		cell, cellRow, cellColumn;
-	float	texTop, texLeft, texSize, quadSize;
+	const float	rgba[4] = { color[0], color[1], color[2], opacity };
+	glqstate_t	st = Draw_State (font_score->texnum, GLE_TEXTURE, true);
+	drawquad_t	q;
+	int			cell, cellRow, cellColumn;
+	float		texTop, texLeft, texSize, quadSize;
 
 	// the font starts at the space character, 11 cells per row
 	cell = (ch & 127) - 32;
@@ -360,24 +372,12 @@ void Draw_ScoreChar (int x, int y, int ch, const float *color, float scale, floa
 
 	quadSize = scale * 22;
 
-	Draw_BeginFade (opacity);
-	qglColor4f (color[0], color[1], color[2], opacity);
-
-	GL_Bind (font_score->texnum);
-
-	qglBegin (GL_QUADS);
-	qglTexCoord2f (texLeft, texTop);
-	qglVertex2f (x, y);
-	qglTexCoord2f (texLeft + texSize, texTop);
-	qglVertex2f (x+quadSize, y);
-	qglTexCoord2f (texLeft + texSize, texTop + texSize);
-	qglVertex2f (x+quadSize, y+quadSize);
-	qglTexCoord2f (texLeft, texTop + texSize);
-	qglVertex2f (x, y+quadSize);
-	qglEnd ();
-
-	GL_TexEnv (GL_REPLACE);
-	Draw_EndFade ();
+	q = Draw_Rect (x, y, quadSize, quadSize);
+	q.sl = texLeft;
+	q.tl = texTop;
+	q.sh = texLeft + texSize;
+	q.th = texTop + texSize;
+	Draw_QueueQuad (&st, &q, rgba);
 }
 
 void Draw_PicFaded (int x, int y, char *name, float opacity)
@@ -401,7 +401,9 @@ channel times rgba[0..2] (0..1); its alpha is multiplied by rgba[3].
 */
 void Draw_PicColor (int x, int y, char *name, const float *rgba)
 {
-	image_t *image, *tinted;
+	image_t		*image, *tinted;
+	glqstate_t	st;
+	drawquad_t	q;
 
 	image = Draw_FindPic (name);
 	if (!image)
@@ -413,78 +415,57 @@ void Draw_PicColor (int x, int y, char *name, const float *rgba)
 	tinted = GL_TintBase (image);
 	if (!tinted)
 		tinted = image;
-
-	Draw_BeginFade (rgba[3]);
-	qglColor4f (rgba[0], rgba[1], rgba[2], rgba[3]);
-	Draw_PicQuad (tinted, x, y, image->width, image->height);
-	Draw_EndFade ();
+	st = Draw_State (tinted->texnum, GLE_TEXTURE, true);
+	q = Draw_PicRect (tinted, x, y, image->width, image->height);
+	Draw_QueueQuad (&st, &q, rgba);
 }
 
 /*
 ================
 Draw_2DQuads
 
-Refexport slot 40: count quads of four vertices, blended (added with R2D_ADDITIVE), in one batch. Each is drawn as the
-triangles of its vertices 0 1 2 and 0 2 3, the colours interpolated over each. s and t run 0..1 across the picture;
-the picture is sampled clamped to its edges (outside 0..1 its edge texels), or repeated with R2D_REPEAT (outside 0..1
-the picture again), and its texture's own wrap mode is put back afterwards (a .props file or a glTF sampler may have
-set one; Draw_TileClear counts on repeat). Every picture has a texture of its own: no picture file goes into the scrap.
-NULL name draws the colours alone, and ignores R2D_REPEAT. A missing picture, verts NULL, count below 1 or a flag bit
-not defined draws nothing.
+Refexport slot 40: count quads of four vertices, each drawn as the triangles 0 1 2 and 0 2 3, blended (added with
+R2D_ADDITIVE). s and t run 0..1 across the picture, clamped at its edges or repeated with R2D_REPEAT. NULL name draws
+the colours alone. A missing picture, NULL verts, count below 1 or an unknown flag draws nothing.
 ================
 */
 void Draw_2DQuads (char *name, const r2dvert_t *verts, int count, unsigned flags)
 {
-	static const int	corners[6] = { 0, 1, 2, 0, 2, 3 };	// each quad's two triangles
-	image_t				*image = NULL;
-	const r2dvert_t		*quad, *end, *v;
-	GLint				wrap_s = 0, wrap_t = 0, wrap = (flags & R2D_REPEAT) ? GL_REPEAT : 0x812F /* GL_CLAMP_TO_EDGE */;
-	int					k;
+	image_t		*image;
+	glqstate_t	st = Draw_State (0, 0, true);
+	GLint		wrap_s = 0, wrap_t = 0, wrap = (flags & R2D_REPEAT) ? GL_REPEAT : GLC_CLAMP_TO_EDGE;
 
 	if (!verts || count < 1 || (flags & ~(R2D_ADDITIVE | R2D_REPEAT)))
 		return;
+	if (flags & R2D_ADDITIVE)
+		st.blend_dst = GL_ONE;
 
-	if (name)
+	if (!name)
 	{
-		image = Draw_FindPic (name);
-		if (!image)
-			return;
-		GL_Bind (image->texnum);
-		qglGetTexParameteriv (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, &wrap_s);
-		qglGetTexParameteriv (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, &wrap_t);
-		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap);
-		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap);
+		Draw_QueueVerts (&st, verts, count);
+		return;
 	}
-	else
-		qglDisable (GL_TEXTURE_2D);
 
-	qglEnable (GL_BLEND);
-	qglBlendFunc (GL_SRC_ALPHA, (flags & R2D_ADDITIVE) ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
-	GL_TexEnv (GL_MODULATE);
-	qglShadeModel (GL_SMOOTH);
+	image = Draw_FindPic (name);
+	if (!image)
+		return;
+	st.texnum = image->texnum;
+	st.env = GLE_TEXTURE;
 
-	qglBegin (GL_TRIANGLES);
-	for (quad = verts, end = verts + (size_t)count * 4; quad < end; quad += 4)
-		for (k = 0; k < 6; k++)
-		{
-			v = &quad[corners[k]];
-			qglColor4fv (v->rgba);
-			qglTexCoord2f (v->s, v->t);
-			qglVertex2f (v->x, v->y);
-		}
-	qglEnd ();
+	// quads already queued are drawn with the texture's own wrap mode; these with the one asked for, which is put back
+	// after them
+	GLQ_Flush ();
+	GL_Bind (image->texnum);
+	qglGetTexParameteriv (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, &wrap_s);
+	qglGetTexParameteriv (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, &wrap_t);
+	qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap);
+	qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap);
 
-	qglShadeModel (GL_FLAT);
-	qglBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-	GL_TexEnv (GL_REPLACE);
-	Draw_EndFade ();
-	if (image)
-	{
-		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap_s);
-		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap_t);
-	}
-	else
-		qglEnable (GL_TEXTURE_2D);
+	Draw_QueueVerts (&st, verts, count);
+	GLQ_Flush ();
+
+	qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap_s);
+	qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap_t);
 }
 
 void Draw_StretchPic (int x, int y, int width, int height, char *name)
@@ -531,7 +512,9 @@ refresh window.
 */
 void Draw_TileClear (int x, int y, int w, int h, char *pic)
 {
-	image_t	*image;
+	image_t		*image;
+	glqstate_t	st;
+	drawquad_t	q;
 
 	image = Draw_FindPic (pic);
 	if (!image)
@@ -540,17 +523,13 @@ void Draw_TileClear (int x, int y, int w, int h, char *pic)
 		return;
 	}
 
-	GL_Bind (image->texnum);
-	qglBegin (GL_QUADS);
-	qglTexCoord2f (x/64.0, y/64.0);
-	qglVertex2f (x, y);
-	qglTexCoord2f ( (x+w)/64.0, y/64.0);
-	qglVertex2f (x+w, y);
-	qglTexCoord2f ( (x+w)/64.0, (y+h)/64.0);
-	qglVertex2f (x+w, y+h);
-	qglTexCoord2f ( x/64.0, (y+h)/64.0 );
-	qglVertex2f (x, y+h);
-	qglEnd ();
+	st = Draw_State (image->texnum, GLE_TEXTURE | GLE_REPLACE, false);
+	q = Draw_Rect (x, y, w, h);
+	q.sl = x/64.0;
+	q.tl = y/64.0;
+	q.sh = (x+w)/64.0;
+	q.th = (y+h)/64.0;
+	Draw_QueueQuad (&st, &q, draw_white);
 }
 
 
@@ -563,7 +542,11 @@ Fills a box of pixels with a single color
 */
 void Draw_Fill (int x, int y, int width, int height, int paletteIndex)
 {
-	byte	*color;
+	const byte	*color;
+	float		rgba[4] = { 0, 0, 0, 1 };
+	glqstate_t	st = Draw_State (0, 0, false);
+	drawquad_t	q = Draw_Rect (x, y, width, height);
+	int			i;
 
 	if ( (unsigned)paletteIndex > 255)
 	{
@@ -571,42 +554,32 @@ void Draw_Fill (int x, int y, int width, int height, int paletteIndex)
 		return;
 	}
 
-	qglDisable (GL_TEXTURE_2D);
-
-	color = (byte *)&d_8to24table[paletteIndex];
-	qglColor3f (color[0]/255.0f, color[1]/255.0f, color[2]/255.0f);
-	Draw_SolidQuad (x, y, width, height);
-	qglColor3f (1, 1, 1);
-
-	qglEnable (GL_TEXTURE_2D);
+	color = (const byte *)&d_8to24table[paletteIndex];
+	for (i = 0; i < 3; i++)
+		rgba[i] = color[i]/255.0f;
+	Draw_QueueQuad (&st, &q, rgba);
 }
 
 //=============================================================================
 
 void Draw_FillColor (int x, int y, int width, int height, float red, float green, float blue, float opacity)
 {
-	qglDisable (GL_TEXTURE_2D);
-	Draw_BeginBlend ();
-	GL_TexEnv (GL_MODULATE);
-	qglColor4f (red, green, blue, opacity);
+	const float	rgba[4] = { red, green, blue, opacity };
+	glqstate_t	st = Draw_State (0, 0, true);
+	drawquad_t	q = Draw_Rect (x, y, width, height);
 
-	Draw_SolidQuad (x, y, width, height);
-
-	Draw_EndFade ();
-	qglEnable (GL_TEXTURE_2D);
+	Draw_QueueQuad (&st, &q, rgba);
 }
 
 
 
 void Draw_FadeScreen (void)
 {
-	qglEnable (GL_BLEND);
-	qglDisable (GL_TEXTURE_2D);
-	qglColor4f (0, 0, 0, 0.8f);
-	Draw_SolidQuad (0, 0, vid.width, vid.height);
-	qglColor4f (1, 1, 1, 1);
-	qglEnable (GL_TEXTURE_2D);
-	qglDisable (GL_BLEND);
+	static const float	rgba[4] = { 0, 0, 0, 0.8f };
+	glqstate_t			st = Draw_State (0, 0, true);
+	drawquad_t			q = Draw_Rect (0, 0, vid.width, vid.height);
+
+	Draw_QueueQuad (&st, &q, rgba);
 }
 
 
@@ -625,7 +598,11 @@ void Draw_StretchRaw (int x, int y, int width, int height, int cols, int rows, b
 	int			sourceColumn, columnStep;
 	float		rowScale, texBottom;
 	byte		*sourceLine;
+	glqstate_t	st = Draw_State (0, GLE_TEXTURE | GLE_REPLACE, false);
+	drawquad_t	q;
 
+	// the frame is uploaded into texture 0, so a frame still queued is drawn first
+	GLQ_Flush ();
 	GL_Bind (0);
 
 	// taller frames are squashed into 256 texture rows; columns always map to 256
@@ -660,16 +637,10 @@ void Draw_StretchRaw (int x, int y, int width, int height, int cols, int rows, b
 	qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
 	qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
 
-	qglBegin (GL_QUADS);
-	qglTexCoord2f (0, 0);
-	qglVertex2f (x, y);
-	qglTexCoord2f (1, 0);
-	qglVertex2f (x+width, y);
-	qglTexCoord2f (1, texBottom);
-	qglVertex2f (x+width, y+height);
-	qglTexCoord2f (0, texBottom);
-	qglVertex2f (x, y+height);
-	qglEnd ();
+	q = Draw_Rect (x, y, width, height);
+	q.sh = 1;
+	q.th = texBottom;
+	Draw_QueueQuad (&st, &q, draw_white);
 }
 
 

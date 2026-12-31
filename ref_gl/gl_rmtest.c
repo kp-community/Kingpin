@@ -535,6 +535,7 @@ static int RunOne (const tcfg_t *c, model_t *tm, int nframes, dlight_t *testdl)
 	entity_t	te;
 	int			k;
 
+	GLV_LegacyBegin ("RunOne");
 	SetupEntity (&te, c, nframes);
 	currententity = &te;
 	currentmodel = tm;
@@ -568,6 +569,7 @@ static int RunOne (const tcfg_t *c, model_t *tm, int nframes, dlight_t *testdl)
 	FnvMuzzle (NULL);
 	tseg_cur = 0;
 	tactive = 0;
+	GLV_LegacyEnd ();
 	return tlen;
 }
 
@@ -803,6 +805,7 @@ static void PxCase (const tcfg_t *c, model_t *tm, int nframes, dlight_t *testdl,
 	entity_t	te;
 	int			k;
 
+	GLV_LegacyBegin ("PxCase");
 	while (qglGetError () != GL_NO_ERROR)
 		;
 	PxSetup3D (fog);
@@ -828,6 +831,7 @@ static void PxCase (const tcfg_t *c, model_t *tm, int nframes, dlight_t *testdl,
 	qglReadBuffer (GL_BACK);
 	qglPixelStorei (GL_PACK_ALIGNMENT, 1);
 	qglReadPixels (0, 0, PX_W, PX_H, GL_RGB, GL_UNSIGNED_BYTE, tile);		// bottom row first
+	GLV_LegacyEnd ();
 }
 
 static void PxSink (int type, int flags, vec3_t origin, vec3_t dir, int a5, float life, float size0, float size1, float a9, float size, float a11, float a12, float a13)
@@ -1477,6 +1481,7 @@ static void PtTile (model_t *mod, const ptile_t *t, int size, float dist, float 
 	refdef_t	saved = r_newrefdef;
 	float		sv_dir = r_directional_lighting->value, sv_sh = gl_shadows->value, sv_lerp = r_lerpmodels->value;
 
+	GLV_LegacyBegin ("PtTile");
 	while (qglGetError () != GL_NO_ERROR)
 		;
 	ml_post_off = 1;
@@ -1535,6 +1540,7 @@ static void PtTile (model_t *mod, const ptile_t *t, int size, float dist, float 
 	ml_post_off = 0;
 	gl_shadows->value = sv_sh;
 	r_lerpmodels->value = sv_lerp;
+	GLV_LegacyEnd ();
 }
 
 // draws the tiles of one model (a mosaic row) and lists them in the index

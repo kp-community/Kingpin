@@ -125,12 +125,14 @@ static void GL_MipMapNPOT (byte *in, int w, int h)
 	}
 }
 
-// sets the upload mode for one GL_LoadPic; returns the cap to restore afterwards
+// sets the upload mode for one GL_LoadPic and binds the image's texture; returns the cap to restore afterwards
 static int GL_BeginUpload (image_t *image, int width, int height)
 {
 	int		oldcap = gl_upload_cap;
 	imagetype_t	type = image->type;
 
+	GLQ_Flush ();
+	GL_Bind (image->texnum);
 	gl_upload_lightclass = GL_LightClass (image);
 	gl_upload_modern = gl_upload_decoded || gl_upload_hires || type != it_pic;	// stock images above 256 / NPOT at full size too (patch parity)
 	if (gl_upload_modern && !gl_upload_maxsize && !gl_upload_decoded)
@@ -206,6 +208,20 @@ void GL_TexEnv( GLenum mode )
 		qglTexEnvf( GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, mode );
 		lastmodes[gl_state.currenttmu] = mode;
 	}
+}
+
+// Makes texture unit 0 active, in GL and in GL_SelectTexture's cache, whatever the cache believed.
+void GL_SelectUnit0 (void)
+{
+	qglActiveTexture (GLC_TEXTURE0);
+	gl_state.currenttmu = 0;
+}
+
+// After code that may have bound textures without GL_Bind: unit 0 active, and what units 0 and 1 hold is unknown.
+void GL_ForgetBindings (void)
+{
+	GL_SelectUnit0 ();
+	gl_state.currenttextures[0] = gl_state.currenttextures[1] = -1;
 }
 
 void GL_Bind (int texnum)
@@ -301,7 +317,7 @@ static void GL_SetAnisotropy (void)
 		if (a > glcaps.max_anisotropy)
 			a = glcaps.max_anisotropy;
 	}
-	qglTexParameterf (GL_TEXTURE_2D, 0x84FE /* GL_TEXTURE_MAX_ANISOTROPY_EXT */, a);
+	qglTexParameterf (GL_TEXTURE_2D, GLC_TEXTURE_MAX_ANISOTROPY, a);
 }
 
 // the bound texture's filters and the anisotropy they allow
@@ -332,6 +348,7 @@ void GL_UpdateAnisotropy (void)
 	gl_anisotropy->modified = false;
 	if (!glcaps.max_anisotropy)
 		return;
+	GLQ_Flush ();
 	for (i=0, glt=gltextures ; i<numgltextures ; i++, glt++)
 	{
 		if (glt->type != it_pic && glt->type != it_sky)
@@ -364,6 +381,7 @@ void GL_TextureMode (char *modename)
 
 	gl_filter_min = modes[mode].minimize;
 	gl_filter_max = modes[mode].maximize;
+	GLQ_Flush ();
 
 	// re-filter every mipmapped texture; an image with its own fixed filter keeps it
 	for (index = 0, image = gltextures ; index < numgltextures ; index++, image++)
@@ -479,6 +497,7 @@ int	scrap_uploads;
 
 void Scrap_Upload (void)
 {
+	GLQ_Flush ();
 	scrap_uploads++;
 	GL_Bind(scrap_textures[0]);
 	GL_Upload8 (scrap_texels[0], BLOCK_WIDTH, BLOCK_HEIGHT, false, false );
@@ -1413,7 +1432,6 @@ image_t *GL_LoadPic (char *name, byte *pic, int width, int height, imagetype_t t
 
 	image->scrap = false;
 	image->texnum = GL_NewTexture ();
-	GL_Bind (image->texnum);
 
 	mipmap = type != it_pic && type != it_sky;
 	savedcap = GL_BeginUpload (image, width, height);
@@ -1447,7 +1465,6 @@ image_t *GL_LoadPicPalette (char *name, byte *pic, int width, int height, imaget
 
 	image->scrap = false;
 	image->texnum = GL_NewTexture ();
-	GL_Bind (image->texnum);
 
 	savedcap = GL_BeginUpload (image, width, height);
 	has_alpha = GL_Upload8Own (pic, width, height, type != it_pic && type != it_sky, type == it_sprite, palette);
@@ -1866,10 +1883,10 @@ image_t *GL_LoadDecodedEmissive (char *name, byte *pixels, int w, int h)
 // the LINEAR family keeps gl_texturemode)
 static void GL_SetSampler (image_t *image, const gl_embed_t *opt)
 {
-	if (opt->wrap_s == 33071 || opt->wrap_s == 33648)
-		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, opt->wrap_s == 33071 ? 0x812F /* GL_CLAMP_TO_EDGE */ : 0x8370 /* GL_MIRRORED_REPEAT */);
-	if (opt->wrap_t == 33071 || opt->wrap_t == 33648)
-		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, opt->wrap_t == 33071 ? 0x812F : 0x8370);
+	if (opt->wrap_s == GLC_CLAMP_TO_EDGE || opt->wrap_s == GLC_MIRRORED_REPEAT)
+		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, opt->wrap_s);
+	if (opt->wrap_t == GLC_CLAMP_TO_EDGE || opt->wrap_t == GLC_MIRRORED_REPEAT)
+		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, opt->wrap_t);
 	if (opt->min_filter == GL_NEAREST || opt->min_filter == GL_NEAREST_MIPMAP_NEAREST || opt->min_filter == GL_NEAREST_MIPMAP_LINEAR)
 		image->filter_min = opt->min_filter;
 	if (opt->mag_filter == GL_NEAREST)
@@ -2094,11 +2111,12 @@ image_t *GL_LoadPbr (char *name, const byte *rgba, int w, int h, int kind, const
 	image_t		*image;
 	byte		*a, *b;
 	int			i, cap = GL_DecodedCap (), uw = w, uh = h, level, alpha = 0;
-	int			ifmt = (kind == PBR_IMG_COLOUR || kind == PBR_IMG_ENV) ? 0x8C43 /* GL_SRGB8_ALPHA8 */ : GL_RGBA8;
+	int			ifmt = (kind == PBR_IMG_COLOUR || kind == PBR_IMG_ENV) ? GLC_SRGB8_ALPHA8 : GL_RGBA8;
 
 	GL_PbrTables ();
 	if (strlen (name) >= sizeof(image->name) || w <= 0 || h <= 0)
 		return NULL;
+	GLQ_Flush ();
 	if (uw > cap || uh > cap)
 	{
 		if (uw >= uh)
@@ -2317,8 +2335,8 @@ static void GL_ImageWrap (image_t *image)
 	if (image->props && RM_ImagePropsWrap ((rm_propset_t *)image->props))
 	{
 		GL_Bind (image->texnum);
-		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, 0x812F /* GL_CLAMP_TO_EDGE */);
-		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, 0x812F);
+		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GLC_CLAMP_TO_EDGE);
+		qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GLC_CLAMP_TO_EDGE);
 	}
 }
 
@@ -2694,6 +2712,7 @@ not loaded uses the missing-texture picture's: those two stay
 */
 static void GL_FreeImage (image_t *image)
 {
+	GLQ_Flush ();
 	if (image->tint_of)
 		image->tint_of->tint = NULL;
 	if (image->tint)

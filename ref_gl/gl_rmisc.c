@@ -21,6 +21,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // r_misc.c
 
 #include "gl_local.h"
+#include "gl_core.h"
 #include "gl_imgenc.h"
 
 /*
@@ -78,7 +79,7 @@ static void R_InitLaserTexture (void)
 	}
 	r_lasertexture = GL_LoadPic ("***r_laser***", (byte *)pixels, 32, 16, it_kp_1, 32);
 	GL_Bind (r_lasertexture->texnum);
-	qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, 0x812F /* GL_CLAMP_TO_EDGE */);
+	qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GLC_CLAMP_TO_EDGE);
 }
 
 void R_InitParticleTexture (void)
@@ -234,6 +235,7 @@ void GL_ScreenShot_f (void)
 	if (!pixels)
 		return;
 
+	GLQ_Flush ();
 	qglPixelStorei (GL_PACK_ALIGNMENT, 1);
 	qglReadPixels (0, 0, vid.width, vid.height, GL_RGB, GL_UNSIGNED_BYTE, pixels);
 

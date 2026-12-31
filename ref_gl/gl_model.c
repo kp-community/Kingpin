@@ -2141,10 +2141,10 @@ counted; each problem was printed in one line. Returns the number of errors: the
 */
 cvar_t	*r_pbr;
 
-// pbr materials are drawn as retail ones (as the files without the key) with r_pbr 0 or when the pbr program does not fit the driver
+// pbr materials are drawn as retail ones (as the files without the key) with r_pbr 0
 int Mod_PbrDisabled (void)
 {
-	return !(r_pbr && r_pbr->value) || !glcaps.pbr_ok;
+	return !(r_pbr && r_pbr->value);
 }
 
 int Mod_PbrErrors (rmodel_t *rm, const char *name)
@@ -2580,8 +2580,7 @@ static void Mod_LoadAliasModelEx (model_t *mod, void *buffer, byte *gonly, int g
 	rm_pbr_disabled = Mod_PbrDisabled ();
 	RM_PropsResolve (rm, mod->name, RMP_RESOLVE_IMAGES);
 	if (rm->props.pbr_off)
-		R_Printf (PRINT_DEVELOPER, "Mod_ForName: %s: its pbr materials are drawn with retail shading (%s)\n", mod->name,
-			!glcaps.pbr_ok ? glcaps.pbr_reason : "r_pbr 0");
+		R_Printf (PRINT_DEVELOPER, "Mod_ForName: %s: its pbr materials are drawn with retail shading (r_pbr 0)\n", mod->name);
 	RM_GltfColourCheck (rm, mod->name);			// a glTF base colour factor the resolved skin does not show, and how colours are drawn
 	Mod_PropsImages (mod, rm, glb);
 	if (rm->gltf)
@@ -2744,7 +2743,9 @@ void R_BeginRegistration (char *mapName)
 
 	// flushmap is read by the engine's collision map loader; make the cvar exist
 	ri.Cvar_Get ("flushmap", "0", 0);
+	GLV_LegacyBegin ("R_BeginRegistration");	// the map's load builds lightmaps and GLSL 1.20 programs with fixed-function calls
 	r_worldmodel = Mod_ForName(bspPath, true);
+	GLV_LegacyEnd ();
 
 	r_viewcluster = -1;
 }
@@ -2762,7 +2763,9 @@ struct model_s *R_RegisterModel (char *name)
 	int			index;
 	dsprite_t	*spriteHeader;
 
+	GLV_LegacyBegin ("R_RegisterModel");		// a model's load builds its GLSL 1.20 programs (RM_WarmModel)
 	model = Mod_ForName (name, false);
+	GLV_LegacyEnd ();
 	if (!model)
 		return NULL;
 
