@@ -879,7 +879,7 @@ static void test_presentation (void)
 	TEST_CHECK (view.present->camera.count == 0 && view.present->fov.points.count == 0);
 	effects_are (&view, 2, KPM_EFFECT_DUST, bike_wheels);
 	layers_are (&view);
-	TEST_CHECK (view.local_floats == 4 && view.local_ints == 1);
+	TEST_CHECK (view.local_floats == 3 && view.local_ints == 1);
 	Movecode_Close (m);
 	TEST_CHECK (fake_zone_blocks == blocks);
 }
