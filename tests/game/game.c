@@ -1577,7 +1577,7 @@ static void Scene_SoundProbe (int argc, char **argv)
 		return;
 	}
 	memset (&rec, 0, sizeof(rec));
-	rec.s.size = (uint32_t)Scene_Int (argv[4], 0, (int)sizeof(rec));
+	rec.s.size = Scene_Int (argv[4], 0, (int)sizeof(rec));
 	rec.s.entity = Scene_AnyInt (argv[5]);
 	rec.s.channel = Scene_AnyInt (argv[6]);
 	(void)strtol (argv[7], &end, 10);		// a whole number, or a name

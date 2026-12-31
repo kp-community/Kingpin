@@ -86,7 +86,7 @@ static int32_t KP_EXT_CALL SV_SoundStart (const kp_sound_t *sound)
 	if (!sound || sound->size < KP_SOUND_SIZE_MIN)
 		return KP_SOUND_BAD_VALUE;
 	memset (&s, 0, sizeof(s));
-	memcpy (&s, sound, SV_SoundReadSize (sound->size));
+	memcpy (&s, sound, SV_SoundReadSize ((uint32_t)sound->size));	// size is at least KP_SOUND_SIZE_MIN here
 	if (!SV_SoundEntityGood (s.entity))
 		return KP_SOUND_BAD_ENTITY;
 	if (!SV_SoundValuesGood (&s))

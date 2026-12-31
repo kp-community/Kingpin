@@ -92,7 +92,8 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // each "none" at zero. The library sets size to sizeof (kp_sound_t) as it was built. The server reads the members
 // that lie wholly within both size and the record it was built with, takes the rest of its own record as zero, and
 // ignores what lies past it. So a server older than a member plays the sound without that addition, as a client older
-// than a field does. A size below KP_SOUND_SIZE_MIN, the record's first size, is refused. Start ignores a flag bit not
+// than a field does. A size below KP_SOUND_SIZE_MIN, the record's first size, is refused, a negative one too. flags
+// gains flags under the same name, each on a bit not used before and "none" when clear. Start ignores a flag bit not
 // defined here, as a receiver does, so a server older than a flag plays the sound without it.
 // The additions, each "none" at zero:
 //  - start_ms: the client skips the first start_ms milliseconds of the sound and plays from there. The time is counted
@@ -181,7 +182,7 @@ extern "C" {
 // a sound, as Start takes it
 typedef struct kp_sound_s
 {
-	uint32_t	size;			// sizeof (kp_sound_t) as the library was built
+	int32_t		size;			// sizeof (kp_sound_t) as the library was built
 	int32_t		entity;			// a good entity
 	int32_t		channel;		// gi.sound's channel
 	int32_t		sound;			// a good sound

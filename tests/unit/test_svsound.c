@@ -194,7 +194,7 @@ static kp_sound_t Test_Record (void)
 	kp_sound_t	s;
 
 	memset (&s, 0, sizeof(s));
-	s.size = sizeof(s);
+	s.size = (int32_t)sizeof(s);
 	s.entity = TEST_ENT;
 	s.channel = 3;
 	s.sound = TEST_SOUND;
@@ -255,14 +255,14 @@ static void test_sound_used (void)
 	TEST_CHECK (SV_SoundUsed ());
 }
 
-// a record below the first size is refused; the server's size plays; a longer record's tail is not read, nor a part
+// a record below the first size is refused, a negative size too; the server's size plays; a longer record's tail is not read, nor a part
 // of a member past the server's record
 static void test_size (void)
 {
 	struct { kp_sound_t s; uint32_t tail[4]; }	longer;
 	kp_sound_t	s;
 	msgk_sound_t	plain;
-	uint32_t	size;
+	int32_t		size;
 
 	Test_Reset ();
 	TEST_CHECK (Test_Start (NULL) == KP_SOUND_BAD_VALUE);
@@ -273,6 +273,11 @@ static void test_size (void)
 	TEST_CHECK (Test_Start (&s) == KP_SOUND_BAD_VALUE);
 	s.size = 0;
 	TEST_CHECK (Test_Start (&s) == KP_SOUND_BAD_VALUE);
+	s.size = -1;
+	TEST_CHECK (Test_Start (&s) == KP_SOUND_BAD_VALUE);
+	s.size = INT32_MIN;
+	TEST_CHECK (Test_Start (&s) == KP_SOUND_BAD_VALUE);
+	TEST_CHECK (kpnp_sounds == 0);
 
 	s = Test_Record ();
 	TEST_CHECK (Test_Start (&s) == KP_SOUND_OK);
@@ -281,16 +286,16 @@ static void test_size (void)
 
 	memset (&longer, 0xFF, sizeof(longer));
 	longer.s = Test_Record ();
-	longer.s.size = sizeof(longer);
+	longer.s.size = (int32_t)sizeof(longer);
 	TEST_CHECK (Test_Start (&longer.s) == KP_SOUND_OK);
 	TEST_CHECK (kpnp_sounds == 2);
 	TEST_CHECK (Test_SameSound (&plain, &kpnp_sound));
 
-	for (size = sizeof(kp_sound_t) + 1; size < sizeof(kp_sound_t) + sizeof(int32_t); size++)
+	for (size = (int32_t)sizeof(kp_sound_t) + 1; size < (int32_t)(sizeof(kp_sound_t) + sizeof(int32_t)); size++)
 	{
 		longer.s.size = size;
-		TEST_CHECK_ (Test_Start (&longer.s) == KP_SOUND_OK, "size %u", (unsigned)size);
-		TEST_CHECK_ (Test_SameSound (&plain, &kpnp_sound), "size %u", (unsigned)size);
+		TEST_CHECK_ (Test_Start (&longer.s) == KP_SOUND_OK, "size %d", (int)size);
+		TEST_CHECK_ (Test_SameSound (&plain, &kpnp_sound), "size %d", (int)size);
 	}
 }
 
