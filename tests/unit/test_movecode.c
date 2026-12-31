@@ -72,12 +72,14 @@ See the GNU General Public License for more details.
 //                    span (count, offset, size, memory, an empty one anywhere, shared bytes),
 //                    modes, view bits, signals (source, index in each source's count), curves
 //                    (needed, input for the count, finite, x never falling, equal x), numbers
-//                    (roll, shake_hz with and without a shake), the effects (their span, kind,
-//                    each point's edge, gate's source, index and integer word, gate_bit with and
-//                    without a gate, rate curve), the layers (their span, sound source, value
-//                    against num_values, curves' points and inputs, names (their span, no names,
-//                    names or pick without KPM_SOUND_NAMES, a shared table), the pick (integer
-//                    sources, indices, none)), and the first of two faults
+//                    (roll, shake_hz with and without a shake, aim_rate, recenter_wait with and
+//                    without an aim_rate), the aim on modes 2 to 5 and 7 to 9 (taken on 0, 1, 6
+//                    and the module's own), the effects (their span, kind, each point's edge,
+//                    gate's source, index and integer word, gate_bit with and without a gate, rate
+//                    curve), the layers (their span, sound source, value against num_values,
+//                    curves' points and inputs, names (their span, no names, names or pick without
+//                    KPM_SOUND_NAMES, a shared table), the pick (integer sources, indices, none)),
+//                    and the first of two faults
 //                    each curve's y at both ends of its range, one float outside it, not a number  present_ranges
 //                    the camera's roll and shake_hz at their edges                                 present_numbers
 //                    the tables added up (a table named twice twice): the memory's size and one   present_sum
@@ -2577,25 +2579,25 @@ static void test_run_values_count (void)
 // the places, from MOVEDECL_TABLES, of the tables Pres_Base writes
 #define T_E0		0			// present[0]: mode 16, a field of view curve and the camera
 #define T_E1		64			// present[1]: mode 17, nothing else
-#define T_CAM		128			// the camera (148 bytes)
-#define P_DIST		276			// one point each, for the camera's seven curves and a field of view
-#define P_HEIGHT	284
-#define P_ROTATE	292
-#define P_POSITION	300
-#define P_COURSE	308
-#define P_LOOK		316
-#define P_SHAKE		324
-#define P_FOV1		332
-#define S3			340			// three points, x 0, 50 and 100, y 0.5: the field of view's, with the speed as its input
-#define T_FX		364			// two effects (96 bytes), which no entry names until a test says so (FXON)
-#define P_RATE0		460			// the first effect's rate: one point, y 10
-#define P_RATE1		468			// the second's: two points over the speed, (0, 0) and (100, 40)
-#define T_LAY		484			// two layers (216 bytes), which no entry names until a test says so (LAYON)
-#define P_LVOL0		700			// the first layer's volume: two points over local float 0, (0, 0.5) and (1, 1)
-#define P_LPITCH1	716			// the second's pitch: one point, y 1.5
-#define P_SPARE		724			// one point, for a curve a test moves (Pres_YOpens)
-#define T_NAMES		732			// three sound names (192 bytes), which no layer has until a test says so (NAMON)
-#define T_END		924			// the tables' bytes
+#define T_CAM		128			// the camera (156 bytes)
+#define P_DIST		284			// one point each, for the camera's seven curves and a field of view
+#define P_HEIGHT	292
+#define P_ROTATE	300
+#define P_POSITION	308
+#define P_COURSE	316
+#define P_LOOK		324
+#define P_SHAKE		332
+#define P_FOV1		340
+#define S3			348			// three points, x 0, 50 and 100, y 0.5: the field of view's, with the speed as its input
+#define T_FX		372			// two effects (96 bytes), which no entry names until a test says so (FXON)
+#define P_RATE0		468			// the first effect's rate: one point, y 10
+#define P_RATE1		476			// the second's: two points over the speed, (0, 0) and (100, 40)
+#define T_LAY		492			// two layers (216 bytes), which no entry names until a test says so (LAYON)
+#define P_LVOL0		708			// the first layer's volume: two points over local float 0, (0, 0.5) and (1, 1)
+#define P_LPITCH1	724			// the second's pitch: one point, y 1.5
+#define P_SPARE		732			// one point, for a curve a test moves (Pres_YOpens)
+#define T_NAMES		740			// three sound names (192 bytes), which no layer has until a test says so (NAMON)
+#define T_END		932			// the tables' bytes
 #define PT(rel)		(MOVEDECL_TABLES + (rel))
 
 // a declaration with a presentation and its tables
@@ -2764,6 +2766,7 @@ static void Pres_Poke (pres_t *p, const poke_t *k)
 #define NZ	"KPM_PRESENT_NOT_ZERO: "
 #define BE	"KPM_PRESENT_BAD_EFFECT: "
 #define BD	"KPM_PRESENT_BAD_SOUND: "
+#define BA	"KPM_PRESENT_BAD_AIM: "
 
 // the field of view's curve given a signal's source and index
 #define SIGNAL(name, source, index, why)	{ name, { TI (SRC (FOV), source), TI (IDX (FOV), index) }, why }
@@ -2843,34 +2846,34 @@ static void test_present_refusals (void)
 			TI (E0F (camera.size), 2) }, NULL },
 		{ "camera.offset 1 past a multiple of 4", { TI (E0F (camera.offset), PT (T_CAM) + 1) },
 			BT "present[0].camera.offset is 4225, not a multiple of 4" },
-		{ "camera.size 144", { TI (E0F (camera.size), 144) }, BT "present[0].camera.size is 144, not 148" },
+		{ "camera.size 144", { TI (E0F (camera.size), 144) }, BT "present[0].camera.size is 144, not 156" },
 		{ "camera at -4", { TI (E0F (camera.offset), -4) },
 			BT "present[0].camera of 1 entries at -4 does not fit in the memory of 65536" },
-		{ "camera one past the end", { TI (E0F (camera.offset), 65536 - 148 + 4) },
-			BT "present[0].camera of 1 entries at 65392 does not fit in the memory of 65536" },
-		{ "camera at the end", { TI (E0F (camera.offset), 65536 - 148) },
+		{ "camera one past the end", { TI (E0F (camera.offset), 65536 - 156 + 4) },
+			BT "present[0].camera of 1 entries at 65384 does not fit in the memory of 65536" },
+		{ "camera at the end", { TI (E0F (camera.offset), 65536 - 156) },
 			BC CAM0 ".distance has no points, which it needs" },
 		{ "entry 1's camera.count 2", { TI (E1F (camera.count), 2) }, BT "present[1].camera.count is 2 (0 to 1)" },
 		{ "two entries share a camera", { TI (E1F (camera.offset), PT (T_CAM)), TI (E1F (camera.count), 1),
-			TI (E1F (camera.size), 148) }, NULL },
+			TI (E1F (camera.size), 156) }, NULL },
 
 		// a curve's span of points
 		{ "points.count -1", { TI (PCNT (FOV), -1) },
 			BT "present[0].fov.points.count is -1 (0 to 2147483647)" },
 		{ "points.offset 2 past a multiple of 4", { TI (POFF (FOV), PT (S3) + 2) },
-			BT "present[0].fov.points.offset is 4438, not a multiple of 4" },
+			BT "present[0].fov.points.offset is 4446, not a multiple of 4" },
 		{ "points.size 4", { TI (PSIZ (FOV), 4) }, BT "present[0].fov.points.size is 4, not 8" },
 		{ "points one past the end", { TI (POFF (FOV), 65536 - 24 + 4) },
 			BT "present[0].fov.points of 3 entries at 65516 does not fit in the memory of 65536" },
 		{ "points at the end", { TI (POFF (FOV), 65536 - 24) }, NULL },
 		{ "points.count 2147483647", { TI (PCNT (FOV), INT32_MAX) },
-			BT "present[0].fov.points of 2147483647 entries at 4436 does not fit in the memory of 65536" },
+			BT "present[0].fov.points of 2147483647 entries at 4444 does not fit in the memory of 65536" },
 		{ "no points, any offset, size and no input", { TI (PCNT (FOV), 0), TI (SRC (FOV), 0), TI (POFF (FOV), 1),
 			TI (PSIZ (FOV), 3) }, NULL },
 		{ "a camera curve's points at -4", { TI (POFF (CAMC (distance)), -4) },
 			BT CAM0 ".distance.points of 1 entries at -4 does not fit in the memory of 65536" },
 		{ "a camera curve's points 2 past a multiple of 4", { TI (POFF (CAMC (distance)), PT (P_DIST) + 2) },
-			BT CAM0 ".distance.points.offset is 4374, not a multiple of 4" },
+			BT CAM0 ".distance.points.offset is 4382, not a multiple of 4" },
 		{ "two curves share their points", { TI (POFF (CAMC (height)), PT (P_DIST)) }, NULL },
 
 		// the entries' modes
@@ -2988,6 +2991,57 @@ static void test_present_refusals (void)
 		{ "shake_hz NaN without a shake", { TI (PCNT (CAMC (shake)), 0), TF (CAMC (shake_hz), NAN) },
 			NZ CAM0 ".shake_hz is " },
 
+		// the aim: aim_rate from 0 and finite; recenter_wait above 0 with an aim_rate, all bits 0 without one
+		{ "aim_rate 12, recenter_wait 0.6", { TF (CAMC (aim_rate), 12), TF (CAMC (recenter_wait), 0.6f) }, NULL },
+		{ "aim_rate and recenter_wait FLT_MAX", { TF (CAMC (aim_rate), FLT_MAX), TF (CAMC (recenter_wait), FLT_MAX) },
+			NULL },
+		{ "recenter_wait FLT_MIN", { TF (CAMC (aim_rate), 12), TF (CAMC (recenter_wait), FLT_MIN) }, NULL },
+		{ "aim_rate -1", { TF (CAMC (aim_rate), -1), TF (CAMC (recenter_wait), 0.6f) },
+			BN CAM0 ".aim_rate is -1 (0, at most " },
+		{ "aim_rate NaN", { TF (CAMC (aim_rate), NAN), TF (CAMC (recenter_wait), 0.6f) },
+			BN CAM0 ".aim_rate is not finite" },
+		{ "aim_rate infinite", { TF (CAMC (aim_rate), INFINITY), TF (CAMC (recenter_wait), 0.6f) },
+			BN CAM0 ".aim_rate is not finite" },
+		{ "aim_rate -infinite", { TF (CAMC (aim_rate), -INFINITY), TF (CAMC (recenter_wait), 0.6f) },
+			BN CAM0 ".aim_rate is not finite" },
+		{ "recenter_wait 0 with an aim", { TF (CAMC (aim_rate), 12) },
+			BN CAM0 ".recenter_wait is 0 (above 0, at most " },
+		{ "recenter_wait -1 with an aim", { TF (CAMC (aim_rate), 12), TF (CAMC (recenter_wait), -1) },
+			BN CAM0 ".recenter_wait is -1 (above 0, at most " },
+		{ "recenter_wait -0 with an aim", { TF (CAMC (aim_rate), 12), TF (CAMC (recenter_wait), -0.0f) },
+			BN CAM0 ".recenter_wait is -0 (above 0, at most " },
+		{ "recenter_wait NaN with an aim", { TF (CAMC (aim_rate), 12), TF (CAMC (recenter_wait), NAN) },
+			BN CAM0 ".recenter_wait is not finite" },
+		{ "recenter_wait infinite with an aim", { TF (CAMC (aim_rate), 12), TF (CAMC (recenter_wait), INFINITY) },
+			BN CAM0 ".recenter_wait is not finite" },
+		// aim_rate -0 is in its range and its bits are not all 0, so it asks for a wait (the client takes it as no aim)
+		{ "aim_rate -0 with no wait", { TF (CAMC (aim_rate), -0.0f) },
+			BN CAM0 ".recenter_wait is 0 (above 0, at most " },
+		{ "recenter_wait without an aim", { TF (CAMC (recenter_wait), 0.6f) },
+			NZ CAM0 ".recenter_wait is 0.6, without aim_rate (0)" },
+		{ "recenter_wait -0 without an aim", { TF (CAMC (recenter_wait), -0.0f) },
+			NZ CAM0 ".recenter_wait is -0, without aim_rate (0)" },
+		{ "recenter_wait NaN without an aim", { TF (CAMC (recenter_wait), NAN) }, NZ CAM0 ".recenter_wait is " },
+
+		// the aim on the engine's modes (entry 0, whose view is 0): refused on 2 to 5 and 7 to 9, after the camera's
+		// numbers; 0, 1 and 6 take it, as the module's own 16 does, and a camera without an aim is taken on any of them
+#define AIM_ON(m, why) \
+		{ "the aim on mode " #m, { DK (modes[0], m), TI (E0F (mode), m), TF (CAMC (aim_rate), 12), \
+			TF (CAMC (recenter_wait), 0.6f) }, why }
+#define AIM_REFUSED(m)	AIM_ON (m, BA CAM0 ".aim_rate is 12 on mode " #m ", one of 2 to 5 or 7 to 9")
+		AIM_ON (0, NULL), AIM_ON (1, NULL), AIM_ON (6, NULL),
+		AIM_REFUSED (2), AIM_REFUSED (3), AIM_REFUSED (4), AIM_REFUSED (5),
+		AIM_REFUSED (7), AIM_REFUSED (8), AIM_REFUSED (9),
+#undef AIM_REFUSED
+#undef AIM_ON
+		{ "a camera without an aim on mode 4", { DK (modes[0], 4), TI (E0F (mode), 4) }, NULL },
+		{ "aim_rate -0 on mode 4, with a wait", { DK (modes[0], 4), TI (E0F (mode), 4), TF (CAMC (aim_rate), -0.0f),
+			TF (CAMC (recenter_wait), 0.6f) }, NULL },
+		{ "aim_rate FLT_MIN on mode 9", { DK (modes[0], 9), TI (E0F (mode), 9), TF (CAMC (aim_rate), FLT_MIN),
+			TF (CAMC (recenter_wait), 0.6f) }, BA CAM0 ".aim_rate is 1.17549e-38 on mode 9, one of 2 to 5 or 7 to 9" },
+		{ "an aim's bad number on mode 4: the number first", { DK (modes[0], 4), TI (E0F (mode), 4),
+			TF (CAMC (aim_rate), 12) }, BN CAM0 ".recenter_wait is 0 (above 0, at most " },
+
 		// an entry's effects span
 		{ "effects named, as the tests write them", { FXON }, NULL },
 		{ "effects.count -1", { FXON, TI (E0F (effects.count), -1) },
@@ -2996,7 +3050,7 @@ static void test_present_refusals (void)
 		{ "effects.count 0, any offset and size", { FXON, TI (E0F (effects.count), 0), TI (E0F (effects.offset), 1),
 			TI (E0F (effects.size), 2) }, NULL },
 		{ "effects.offset 2 past a multiple of 4", { FXON, TI (E0F (effects.offset), PT (T_FX) + 2) },
-			BT "present[0].effects.offset is 4462, not a multiple of 4" },
+			BT "present[0].effects.offset is 4470, not a multiple of 4" },
 		{ "effects.size 44", { FXON, TI (E0F (effects.size), 44) }, BT "present[0].effects.size is 44, not 48" },
 		{ "effects.size 52", { FXON, TI (E0F (effects.size), 52) }, BT "present[0].effects.size is 52, not 48" },
 		{ "effects at -4", { FXON, TI (E0F (effects.offset), -4) },
@@ -3005,7 +3059,7 @@ static void test_present_refusals (void)
 			BT "present[0].effects of 2 entries at 65444 does not fit in the memory of 65536" },
 		{ "effects at the end", { FXON, TI (E0F (effects.offset), 65536 - 96) }, BE EF0 ".effect is 0 (1 or 2)" },
 		{ "effects.count 2147483647", { FXON, TI (E0F (effects.count), INT32_MAX) },
-			BT "present[0].effects of 2147483647 entries at 4460 does not fit in the memory of 65536" },
+			BT "present[0].effects of 2147483647 entries at 4468 does not fit in the memory of 65536" },
 		{ "entry 1's effects.count -1", { FXON, TI (E1F (effects.count), -1) },
 			BT "present[1].effects.count is -1 (0 to 2147483647)" },
 		{ "two entries share the effects", { FXON, TI (E1F (effects.offset), PT (T_FX)), TI (E1F (effects.count), 2),
@@ -3119,7 +3173,7 @@ static void test_present_refusals (void)
 		{ "layers.count 0, any offset and size", { LAYON, TI (E0F (layers.count), 0), TI (E0F (layers.offset), 1),
 			TI (E0F (layers.size), 2) }, NULL },
 		{ "layers.offset 2 past a multiple of 4", { LAYON, TI (E0F (layers.offset), PT (T_LAY) + 2) },
-			BT "present[0].layers.offset is 4582, not a multiple of 4" },
+			BT "present[0].layers.offset is 4590, not a multiple of 4" },
 		{ "layers.size 88", { LAYON, TI (E0F (layers.size), 88) }, BT "present[0].layers.size is 88, not 108" },
 		{ "layers.size 104", { LAYON, TI (E0F (layers.size), 104) }, BT "present[0].layers.size is 104, not 108" },
 		{ "layers.size 112", { LAYON, TI (E0F (layers.size), 112) }, BT "present[0].layers.size is 112, not 108" },
@@ -3130,7 +3184,7 @@ static void test_present_refusals (void)
 		{ "layers at the end", { LAYON, TI (E0F (layers.offset), 65536 - 216) },
 			BD LY0 ".sound is 0 (1 to 3)" },
 		{ "layers.count 2147483647", { LAYON, TI (E0F (layers.count), INT32_MAX) },
-			BT "present[0].layers of 2147483647 entries at 4580 does not fit in the memory of 65536" },
+			BT "present[0].layers of 2147483647 entries at 4588 does not fit in the memory of 65536" },
 		{ "entry 1's layers.count -1", { LAYON, TI (E1F (layers.count), -1) },
 			BT "present[1].layers.count is -1 (0 to 2147483647)" },
 		{ "two entries share the layers", { LAYON, TI (E1F (layers.offset), PT (T_LAY)), TI (E1F (layers.count), 2),
@@ -3197,9 +3251,9 @@ static void test_present_refusals (void)
 		{ "names.count -1", { NAMON, TI (LYB (0, names.count), -1) },
 			BT NM0 ".count is -1 (0 to 2147483647)" },
 		{ "names.count 2147483647", { NAMON, TI (LYB (0, names.count), INT32_MAX) },
-			BT NM0 " of 2147483647 entries at 4828 does not fit in the memory of 65536" },
+			BT NM0 " of 2147483647 entries at 4836 does not fit in the memory of 65536" },
 		{ "names.offset 2 past a multiple of 4", { NAMON, TI (LYB (0, names.offset), PT (T_NAMES) + 2) },
-			BT NM0 ".offset is 4830, not a multiple of 4" },
+			BT NM0 ".offset is 4838, not a multiple of 4" },
 		{ "names.size 60", { NAMON, TI (LYB (0, names.size), 60) }, BT NM0 ".size is 60, not 64" },
 		{ "names.size 68", { NAMON, TI (LYB (0, names.size), 68) }, BT NM0 ".size is 68, not 64" },
 		{ "names at -4", { NAMON, TI (LYB (0, names.offset), -4) },
@@ -3530,11 +3584,11 @@ static void test_present_numbers (void)
 // larger: two entries over one camera, each with a field of view of points over zeros
 static void test_present_sum (void)
 {
-	// named: the two entries 128, then for each its field of view's points, the camera 148 and its 7 curves' 56 bytes
-	const int	rest = (65536 - 128 - 2 * (148 + 7 * 8)) / 8;
+	// named: the two entries 128, then for each its field of view's points, the camera 156 and its 7 curves' 56 bytes
+	const int	rest = (65536 - 128 - 2 * (156 + 7 * 8)) / 8;
 	const char	*const expect[3] = { NULL,
 		BT "present[1].camera[0].shake.points makes the tables named 65544 bytes, more than the memory of 65536",
-		BT "present[1].fov.points makes the tables named 65868 bytes, more than the memory of 65536" };
+		BT "present[1].fov.points makes the tables named 65876 bytes, more than the memory of 65536" };
 	pres_t		pres;
 	char		why[256];
 	movecode_t	*m;
@@ -3565,10 +3619,10 @@ static void test_present_sum (void)
 
 // the effects' table in the sum: as many as fit with the tables named so far are read (the first has no kind: refused
 // as an effect), one more is refused as a table. Named before them: the entries 128, entry 0's field of view 24, its
-// camera 148 and the camera's 7 curves' 56 bytes
+// camera 156 and the camera's 7 curves' 56 bytes
 static void test_present_effects_sum (void)
 {
-	const int	room = (65536 - 128 - 24 - 148 - 7 * 8) / (int)sizeof(kpm_effect_t);
+	const int	room = (65536 - 128 - 24 - 156 - 7 * 8) / (int)sizeof(kpm_effect_t);
 	pres_t		pres;
 	char		why[256], expect[160];
 	movecode_t	*m;
@@ -3588,7 +3642,7 @@ static void test_present_effects_sum (void)
 		else
 			snprintf (expect, sizeof(expect),
 				BT "present[0].effects makes the tables named %d bytes, more than the memory of 65536",
-				128 + 24 + 148 + 7 * 8 + (room + 1) * (int)sizeof(kpm_effect_t));
+				128 + 24 + 156 + 7 * 8 + (room + 1) * (int)sizeof(kpm_effect_t));
 		TEST_CHECK_ (!strncmp (why, expect, strlen (expect)), "reason \"%s\", not \"%s\"", why, expect);
 		Movecode_Close (m);
 	}
@@ -3599,7 +3653,7 @@ static void test_present_effects_sum (void)
 // no sound source: refused as a layer), one more is refused as a table
 static void test_present_layers_sum (void)
 {
-	const int	room = (65536 - 128 - 24 - 148 - 7 * 8) / (int)sizeof(kpm_layer_t);
+	const int	room = (65536 - 128 - 24 - 156 - 7 * 8) / (int)sizeof(kpm_layer_t);
 	pres_t		pres;
 	char		why[256], expect[160];
 	movecode_t	*m;
@@ -3619,7 +3673,7 @@ static void test_present_layers_sum (void)
 		else
 			snprintf (expect, sizeof(expect),
 				BT "present[0].layers makes the tables named %d bytes, more than the memory of 65536",
-				128 + 24 + 148 + 7 * 8 + (room + 1) * (int)sizeof(kpm_layer_t));
+				128 + 24 + 156 + 7 * 8 + (room + 1) * (int)sizeof(kpm_layer_t));
 		TEST_CHECK_ (!strncmp (why, expect, strlen (expect)), "reason \"%s\", not \"%s\"", why, expect);
 		Movecode_Close (m);
 	}
@@ -3743,9 +3797,9 @@ static void test_present_names (void)
 // are read (the first is empty: refused as a name), one more is refused as a table
 static void test_present_names_sum (void)
 {
-	// named before layer 1's names: the entries 128, entry 0's field of view 24, its camera 148 and the camera's curves
+	// named before layer 1's names: the entries 128, entry 0's field of view 24, its camera 156 and the camera's curves
 	// 56, its two layers, layer 0's volume's two points and its three names, and layer 1's pitch's one point
-	const int	before = 128 + 24 + 148 + 7 * 8 + 2 * (int)sizeof(kpm_layer_t) + 2 * 8 + 3 * KPM_MAX_SOUND_NAME + 8;
+	const int	before = 128 + 24 + 156 + 7 * 8 + 2 * (int)sizeof(kpm_layer_t) + 2 * 8 + 3 * KPM_MAX_SOUND_NAME + 8;
 	const int	room = (65536 - before) / KPM_MAX_SOUND_NAME;
 	pres_t		pres;
 	char		why[256], expect[200];

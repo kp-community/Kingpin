@@ -31,7 +31,8 @@ See the GNU General Public License for more details.
 //
 //   Movecode_Open  the vehicle module                   opens; runs 16 and 17, not 0; 4 values, 18 words  module_opens
 //   Movecode_View  the presentation: the car's camera as curves over the speed, the local yaw rate
-//                  and the record's shake, its field of view; the bike's view flags and no camera    presentation
+//                  and the record's shake, its aim, its field of view; the bike's view flags and no
+//                  camera                                                                            presentation
 //                  the wheels' effects: the car's four smoke, the bike's two dust, each at its wheel,
 //                  gated by its contact bit, at a rate over the slip word                            presentation
 //                  the car's seven layers: six engine recordings by name (on and off load, at
@@ -884,9 +885,9 @@ static void car_layers_are (const movecode_view_t *view)
 
 // the module's presentation through Movecode_View: the car has a camera, whose distance, height and rates and whose
 // field of view are curves over the speed between 200 and 1200 units a second, whose course fades in up to 200, whose
-// look is over the local yaw rate and whose shake is the record's shake word, and four wheels that give off smoke; the
-// bike has view flags, no camera and two wheels that give off dust; both have the engine and skid layers, and the module
-// declares 4 movement values
+// look is over the local yaw rate, whose shake is the record's shake word and which turns to the aim (aim_rate 12,
+// recenter_wait 0.6), and four wheels that give off smoke; the bike has view flags, no camera and two wheels that give
+// off dust; both have the engine and skid layers, and the module declares 4 movement values
 static void test_presentation (void)
 {
 	static const float	distance[] = { 200, 100, 1200, 150 }, height[] = { 200, 24, 1200, 32 };
@@ -922,6 +923,7 @@ static void test_presentation (void)
 	points_are (&view, &camera->look_ahead, KPM_SIGNAL_LOCAL, 0, look, 2);
 	points_are (&view, &camera->shake, KPM_SIGNAL_RECORD, WORD_SHAKE, shake, 2);
 	TEST_CHECK (camera->roll == 0 && camera->shake_hz == 7);
+	TEST_CHECK (camera->aim_rate == 12 && camera->recenter_wait == 0.6f);
 	effects_are (&view, 4, KPM_EFFECT_SMOKE, car_wheels);
 	car_layers_are (&view);
 
