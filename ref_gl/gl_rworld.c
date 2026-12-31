@@ -256,14 +256,15 @@ void RW_InitPrograms (void)
 
 /* ==================================================================================================================== */
 
-// dlight: auto (the derived value) = no dynamic lights on a specular surface while gl_specular is on; on / off from a texture's .props
-qboolean RW_NoDlights (const mtexinfo_t *ti)
+// whether dynamic lights light the surface: a texture's .props dlight on or off decides, and by default every surface
+// but a specular one while gl_specular is on
+qboolean RW_TakesDlights (const mtexinfo_t *ti)
 {
 	const rm_wmat_t	*w = ti->wmat;
 
 	if (w->dlight == RMW_DLIGHT_AUTO)
-		return gl_specular->value && w->spec && (ti->flags & SURF_SPECULAR);
-	return w->dlight == RMW_DLIGHT_OFF;
+		return !(gl_specular->value && w->spec && (ti->flags & SURF_SPECULAR));
+	return w->dlight != RMW_DLIGHT_OFF;
 }
 
 // a surface the buckets take: one polygon in the buffer, lightmapped, neither blended nor alpha-tested
@@ -831,7 +832,7 @@ static qboolean WL_Lights (msurface_t *surf, byte idx[4])
 	idx[0] = idx[1] = idx[2] = idx[3] = 255;
 	if (surf->dlightframe != r_framecount || !r_newrefdef.num_dlights)
 		return true;
-	if (RW_NoDlights (surf->texinfo))
+	if (!RW_TakesDlights (surf->texinfo))
 		return true;		// R_AddDynamicLights skips these
 	for (i = 0; i < r_newrefdef.num_dlights; i++)
 	{
@@ -874,7 +875,7 @@ static void WL_LightsAny (msurface_t *surf, byte idx[4])
 	int		n = 0, i;
 
 	idx[0] = idx[1] = idx[2] = idx[3] = 255;
-	if (surf->dlightframe != r_framecount || !r_newrefdef.num_dlights || RW_NoDlights (surf->texinfo))
+	if (surf->dlightframe != r_framecount || !r_newrefdef.num_dlights || !RW_TakesDlights (surf->texinfo))
 		return;
 	for (i = 0; i < r_newrefdef.num_dlights && n < WL_MAXLIGHTS; i++)
 		if (surf->dlightbits & (1u << i))

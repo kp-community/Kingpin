@@ -790,7 +790,7 @@ void R_AddDynamicLights (msurface_t *surf)
 	vec3_t		lightOrigin;
 	qboolean	darkening;
 
-	if (RW_NoDlights (surf->texinfo))
+	if (!RW_TakesDlights (surf->texinfo))
 		return;
 
 	sampleW = (surf->extents[0]>>4)+1;
