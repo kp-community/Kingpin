@@ -35,6 +35,7 @@ See the GNU General Public License for more details.
 #include "client.h"
 #include "snd_loc.h"
 #include "cl_present.h"
+#include "snd_hold.h"
 
 // one layer's state from frame to frame, and its evaluation this frame
 typedef struct
@@ -87,7 +88,7 @@ static void S_VoiceAdvance (slayer_t *s, sfx_t *sfx, float pitch, float dt)
 
 	if (!sc || sc->length <= 0 || !(dt > 0))
 		return;
-	loop = sc->loopstart > 0 && sc->loopstart < sc->length ? sc->loopstart : 0;
+	loop = S_HoldLoop (sc->loopstart, sc->length);
 	turns = fmod ((double)pitch * dt * dma.speed / (sc->length - loop), 1.0) * 4294967296.0;
 	s->place += turns < 4294967296.0 ? (unsigned)turns : 0;
 }
@@ -135,25 +136,27 @@ static void S_VoiceSlots (slayer_t *state, int count)
 	}
 }
 
-// the layer s on its slot, at its pitch held to the mixer's range; whether it plays its entity's own loop sound
+// the layer s on its slot; whether it plays its entity's own loop sound
 static qboolean S_VoicePlay (const slayer_t *s)
 {
-	float	pitch = s->now.pitch < S_HOLD_MIN_PITCH ? S_HOLD_MIN_PITCH
-		: s->now.pitch > S_HOLD_MAX_PITCH ? S_HOLD_MAX_PITCH : s->now.pitch;
 	int		entity_sound = s->now.entity ? cl_entities[s->now.entity].current.sound : 0;
 
-	return S_SetHoldVoice (s->slot, S_VoiceSound (s->now.sound), pitch, s->now.volume, s->place)
+	return S_SetHoldVoice (s->slot, S_VoiceSound (s->now.sound), s->now.pitch, s->now.volume, s->place)
 		&& entity_sound && s->now.sound == entity_sound;
 }
 
-// evaluates p's layers, moves each one's place on by dt seconds and holds the loudest
+// evaluates p's layers, each pitch held to the mixer's range, moves each one's place on by dt seconds at that pitch and
+// holds the loudest
 static void S_VoiceHold (const clpresent_t *p, slayer_t *state, float dt)
 {
+	float	*pitch;
 	int		i;
 
 	for (i = 0; i < p->num_layers; i++)
 	{
 		CL_PresentLayer (p, i, &state[i].now);
+		pitch = &state[i].now.pitch;
+		*pitch = *pitch < S_HOLD_MIN_PITCH ? S_HOLD_MIN_PITCH : *pitch > S_HOLD_MAX_PITCH ? S_HOLD_MAX_PITCH : *pitch;
 		S_VoiceAdvance (&state[i], S_VoiceSound (state[i].now.sound), state[i].now.pitch, dt);
 	}
 	S_VoiceChoose (state, p->num_layers);

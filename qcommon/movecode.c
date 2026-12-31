@@ -818,7 +818,7 @@ static qboolean MC_CheckLayers (mcwalk_t *w, const kpm_present_t *p, int i)
 	if (!MC_CheckSpan (w, name, &p->layers, sizeof(kpm_layer_t), INT_MAX, &table))
 		return false;
 	layers = table;
-	for (j = 0 ; j < p->layers.count ; j++)
+	for (j = 0 ; layers && j < p->layers.count ; j++)
 	{
 		snprintf (name, sizeof(name), "present[%d].layers[%d]", i, j);
 		if (!MC_CheckLayer (w, name, &layers[j]))
