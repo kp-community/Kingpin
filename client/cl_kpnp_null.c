@@ -47,6 +47,11 @@ qboolean CL_KpnpActive (void)
 	return false;
 }
 
+qboolean CL_KpnpEntered (void)
+{
+	return false;
+}
+
 qboolean CL_KpnpWakeDue (void)
 {
 	return false;
@@ -71,11 +76,6 @@ void CL_KpnpUserinfo (const char *info)
 
 void CL_KpnpDisconnect (void)
 {
-}
-
-qboolean CL_KpnpStuffText (const char *text, void (*forward) (const char *command))
-{
-	return true;
 }
 
 qboolean CL_KpnpRecord (const char *path)

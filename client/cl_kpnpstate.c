@@ -14,8 +14,8 @@ See the GNU General Public License for more details.
 */
 /*
 cl_kpnpstate.c: what a KPNP connection (KP-RFC 0003) gives the client's state: the level, its tables, the snapshots, the
-events and a LEGACY unit's stuffed text. A value that is out of range closes the connection (clk_close_t); none
-raises an error. Compiled only in a build with libkpnp.
+events and the stuffed text of a KPNP demo's LEGACY units. A value that is out of range closes the connection
+(clk_close_t); none raises an error. Compiled only in a build with libkpnp.
 */
 #include <limits.h>
 
@@ -253,7 +253,7 @@ static qboolean KS_SetEntry (const msgk_table_t *t, uint32_t index, const char *
 		return true;		// index 255 means the player's own model: a model table past protocol 32's has no entry there
 	if (t->rt)
 		CL_TableEntry (t->rt, (int)index, value, KS_SkinLength (t, index, value));
-	else if (cs <= CS_STATUSBAR || cs >= CS_AIRACCEL)	// not the status bar's tail: entry CS_STATUSBAR holds the whole bar
+	else if (MSG_KpnpEntryOf (cs) == cs)	// not the status bar's tail: entry CS_STATUSBAR holds the whole bar
 		CL_ConfigString (cs, value, 0);
 	return true;
 }
@@ -594,7 +594,7 @@ qboolean CL_KpnpSnapshot (const kpnp_client *client, const kpnp_client_event *ev
 /*
 ==============================================================================
 
-EVENTS AND STUFFED TEXT
+EVENTS AND A DEMO'S STUFFED TEXT
 
 ==============================================================================
 */
@@ -623,7 +623,7 @@ qboolean CL_KpnpEvent (const kpnp_client_event *ev, clk_close_t *why)
 	return true;
 }
 
-// a stuffed command this client does not run, named once in a level
+// a demo's stuffed command that is not run, named once in a level
 static void KS_NoteDiscarded (kpnp_span command)
 {
 	char	name[32];
@@ -636,7 +636,7 @@ static void KS_NoteDiscarded (kpnp_span command)
 	for (i = 0; i < command.n && i < sizeof(name) - 1; i++)
 		name[i] = (command.p[i] >= ' ' && command.p[i] < 127) ? command.p[i] : '?';
 	name[i] = 0;
-	Com_Printf ("The server's command \"%s\" is not run: a KPNP connection runs no console text from the server\n", name);
+	Com_Printf ("The demo's command \"%s\" is not run: a KPNP demo runs only \"play\"\n", name);
 }
 
 // "play": each word is a sound's name, started when it is a path this client may use
@@ -655,12 +655,12 @@ static void KS_StuffPlay (kpnp_span args)
 			S_StartLocalSound (path.text);
 }
 
-// a LEGACY unit's stuffed text (9.4): sounds are played, a command for the server goes back to it, the rest is not run
-qboolean CL_KpnpStuffText (const char *text, void (*forward) (const char *command))
+// a KPNP demo's stuffed text (9.4): plays its sounds and runs nothing else (a demo has no server, so "cmd" is dropped
+// too); false when it ends the play (disconnect)
+qboolean CL_KpnpStuffText (const char *text)
 {
 	kpnp_stuffed_iter	it;
 	kpnp_stuffed_cmd	cmd;
-	char				arg[KPNP_COMMAND_TEXT_MAX + 1];
 
 	memset (&it, 0, sizeof(it));
 	it.size = sizeof(it);
@@ -677,12 +677,6 @@ qboolean CL_KpnpStuffText (const char *text, void (*forward) (const char *comman
 			KS_StuffPlay (cmd.arg);
 			break;
 		case KPNP_STUFF_CMD:
-			if (!cmd.arg.n)
-				break;
-			if (KS_CopySpan (arg, sizeof(arg), cmd.arg))
-				forward (arg);
-			else
-				KS_NoteDiscarded (cmd.command);
 			break;
 		case KPNP_STUFF_DISCONNECT:
 			return false;

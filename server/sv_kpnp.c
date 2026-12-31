@@ -27,6 +27,7 @@ sv_kpnp_null.c stands in for this file in a build without libkpnp.
 */
 #include "sv_kpnp.h"
 #include "sv_lagcore.h"
+#include "../qcommon/msg_tent.h"
 #include "../qcommon/movecode.h"
 #include "../qcommon/movelevel.h"
 #include "kpnp/codec/negotiate.h"
@@ -224,6 +225,67 @@ static void SVK_GameBytes (client_t *cl, uint32_t kind, const byte *data, int si
 		cl->kpnp.overflowed = true;
 }
 
+// sends a sound event; true when the library took it. A reliable one it cannot take costs the client its place, as
+// game bytes do
+static qboolean SVK_Sound (client_t *cl, const msgk_sound_t *sound, qboolean reliable)
+{
+	kpnp_event_out	ev;
+
+	memset (&ev, 0, sizeof(ev));
+	ev.size = sizeof(ev);
+	ev.cls = kpnp_class_id_of (MSGK_SOUND);
+	ev.tick = kpnp_tick_of ((uint64_t)sv.framenum);
+	ev.row = sound;
+	ev.reliable = reliable;
+	switch (kpnp_server_send_event (svk, SVK_Id (cl), &ev))
+	{
+	case KPNP_OK:
+		cl->kpnp.counts.sound_events++;
+		return true;
+	case KPNP_E_BUFFER:
+	case KPNP_E_LIMIT:
+		if (reliable)
+			cl->kpnp.overflowed = true;
+		return false;
+	default:
+		return false;
+	}
+}
+
+// sets msg up to read a unit as a client reads it: from its bytes, or, for a GAMEDATA unit, from its items
+static void SVK_UnitReader (sizebuf_t *msg, uint32_t kind, const byte *data, int size)
+{
+	SZ_Init (msg, (byte *)data, size);		// read, never written
+	msg->cursize = size;
+	msg->item = kind == KPNP_GB_GAMEDATA ? MSG_KpnpGameDataItem : NULL;
+}
+
+// a game's own sound message, its number already read, sent as a sound event like the engine's own sounds. KPNP
+// carries no svc_sound unit, so a unit that is not exactly one sound message, names an entity of MAX_EDICTS or
+// more, or is refused by the library is counted and not sent
+static void SVK_SoundUnit (client_t *cl, sizebuf_t *msg, qboolean reliable)
+{
+	msgk_sound_t	s;
+
+	if (MSG_ReadSound (msg, &s) && msg->readcount == msg->cursize && s.entity < MAX_EDICTS
+		&& SVK_Sound (cl, &s, reliable))
+		cl->kpnp.counts.game_sounds++;
+	else
+		cl->kpnp.counts.game_sounds_unsent++;
+}
+
+// a game unit for a client whose level is sent, by its first message: a sound as an event, any other as game bytes
+static void SVK_Unit (client_t *cl, uint32_t kind, const byte *data, int size, qboolean reliable)
+{
+	sizebuf_t	msg;
+
+	SVK_UnitReader (&msg, kind, data, size);
+	if (MSG_ReadByte (&msg) == svc_sound)
+		SVK_SoundUnit (cl, &msg, reliable);
+	else
+		SVK_GameBytes (cl, kind, data, size, reliable);
+}
+
 // a unit for a client whose level is due: the library takes nothing for it until the level is sent, so a reliable unit
 // of game bytes waits in the slot's protocol 32 buffer, which KPNP does not use, and follows the level's READY as a
 // unit of its own (the library judges each unit by its first byte), as it reaches a protocol 32 client that is still
@@ -248,7 +310,7 @@ static void SVK_Hold (client_t *cl, uint32_t kind, const byte *data, int size, q
 	SZ_Write (held, (void *)data, size);
 }
 
-// the units SVK_Hold kept, each to the library with its kind; none for a client that has lost its place (it is dropped
+// the units SVK_Hold kept, each sent as SVK_Unit sends it; none for a client that has lost its place (it is dropped
 // at its next send)
 static void SVK_SendHeld (client_t *cl)
 {
@@ -260,7 +322,7 @@ static void SVK_SendHeld (client_t *cl)
 		size = held->data[at + 1] | held->data[at + 2] << 8;
 		if (at + SVK_HELD_HEAD + size > held->cursize)
 			break;		// (never: SVK_Hold writes whole records)
-		SVK_GameBytes (cl, held->data[at], held->data + at + SVK_HELD_HEAD, size, true);
+		SVK_Unit (cl, held->data[at], held->data + at + SVK_HELD_HEAD, size, true);
 	}
 	SZ_Clear (&cl->netchan.message);
 }
@@ -1632,32 +1694,6 @@ void SV_KpnpSend (client_t *cl)
 		SVK_CapWindow (cl);
 }
 
-// a sound as an event, under the rule of game bytes
-static void SVK_Sound (client_t *cl, const msgk_sound_t *sound, qboolean reliable)
-{
-	kpnp_event_out	ev;
-
-	memset (&ev, 0, sizeof(ev));
-	ev.size = sizeof(ev);
-	ev.cls = kpnp_class_id_of (MSGK_SOUND);
-	ev.tick = kpnp_tick_of ((uint64_t)sv.framenum);
-	ev.row = sound;
-	ev.reliable = reliable;
-	switch (kpnp_server_send_event (svk, SVK_Id (cl), &ev))
-	{
-	case KPNP_OK:
-		cl->kpnp.counts.sound_events++;
-		break;
-	case KPNP_E_BUFFER:
-	case KPNP_E_LIMIT:
-		if (reliable)
-			cl->kpnp.overflowed = true;
-		break;
-	default:
-		break;
-	}
-}
-
 // a unit as its level sends it: on a level beyond protocol 32 what the game wrote (a buffer with a log) goes as GAMEDATA
 // items (9.3), and one whose log no longer matches its bytes (a raw write) is dropped, as protocol 32's bytes cannot hold
 // it; any other is protocol 32's bytes. Gives the kind and the bytes; *size is -1 for a unit dropped
@@ -1683,7 +1719,8 @@ void SV_KpnpUnit (client_t *cl, const sizebuf_t *unit, qboolean reliable, const 
 	int			size;
 	uint32_t	kind;
 
-	if (!unit->cursize || unit->data[0] == svc_configstring)	// (the tables carry configuration strings)
+	// the engine's configuration strings reach KPNP clients through the tables; a game's own message of one is not sent
+	if (!unit->cursize || unit->data[0] == svc_configstring)
 		return;
 	if (sound)
 	{
@@ -1699,7 +1736,7 @@ void SV_KpnpUnit (client_t *cl, const sizebuf_t *unit, qboolean reliable, const 
 	if (cl->kpnp.level_due)
 		SVK_Hold (cl, kind, data, size, reliable);
 	else
-		SVK_GameBytes (cl, kind, data, size, reliable);
+		SVK_Unit (cl, kind, data, size, reliable);
 }
 
 // a configuration string set during the game: the tables take it for the server, not a unit for each client

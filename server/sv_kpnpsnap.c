@@ -240,7 +240,7 @@ kpnp_result SV_KpnpSetConfigstring (kpnp_server *svk, int index)
 {
 	kpnp_result	r;
 
-	r = SVK_SetEntry (svk, index);
+	r = SVK_SetEntry (svk, MSG_KpnpEntryOf (index));
 	if (r != KPNP_OK && r != KPNP_EMPTY && SVK_FirstTime (SVK_TOLD_STRING))
 		Com_Printf ("KPNP: configuration string %i could not be set (%d): KPNP clients do not have it\n", index, r);
 	return r;

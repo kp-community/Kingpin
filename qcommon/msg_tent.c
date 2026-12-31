@@ -71,3 +71,51 @@ qboolean MSG_ReadMuzzleFlash (sizebuf_t *msg, mflash_t *mf)
 	mf->weapon = MSG_ReadByte (msg);
 	return true;
 }
+
+qboolean MSG_ReadSound (sizebuf_t *msg, msgk_sound_t *s)
+{
+	int		flags, channel;
+
+	memset (s, 0, sizeof(*s));
+	flags = MSG_ReadByte (msg);
+	s->index = MSG_ReadByte (msg);
+
+	if (flags & SND_VOLUME)
+		s->volume = MSG_ReadByte (msg) / 255.0;
+	else
+		s->volume = DEFAULT_SOUND_PACKET_VOLUME;
+
+	if (flags & SND_ATTENUATION)
+		s->attenuation = MSG_ReadByte (msg) / 64.0;
+	else
+		s->attenuation = DEFAULT_SOUND_PACKET_ATTENUATION;
+
+	if (flags & SND_OFFSET)
+		s->offset = MSG_ReadByte (msg) / 1000.0;
+	else if (flags & SND_OFFSET_NEG)
+	{
+		s->offset = MSG_ReadByte (msg) / 64.0;
+		s->offset *= -1.0;
+	}
+
+	if (flags & SND_ENT)
+	{	// entity relative
+		channel = MSG_ReadShort (msg);
+		s->entity = channel >> 3;
+		s->channel = channel & 7;
+	}
+
+	if (flags & SND_POS)
+	{	// positioned in space
+		MSG_ReadPos (msg, s->origin);
+		s->flags = MSGK_SOUND_POSITIONED;
+	}
+	return msg->readcount <= msg->cursize;
+}
+
+int MSG_ConfigstringRoom (int cs)
+{
+	if (cs >= CS_STATUSBAR && cs < CS_AIRACCEL)
+		return (CS_AIRACCEL - cs) * MAX_QPATH;
+	return MAX_QPATH;
+}

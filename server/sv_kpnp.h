@@ -27,7 +27,8 @@ See the GNU General Public License for more details.
 // words that the game's movement module declares, from movelevel), every configstring set so far, the baselines; what
 // was declared is counted in decl
 kpnp_result SV_KpnpDeclare (kpnp_server *svk, msgk_level_log_t *decl);
-// configstring index, set during the game, as its table entry; KPNP_EMPTY for a string of no table
+// configstring index, set during the game, as its table entry (a write of the status bar's slots 8 to 28 sends entry 7,
+// the whole status bar, again); KPNP_EMPTY for a string of no table
 kpnp_result SV_KpnpSetConfigstring (kpnp_server *svk, int index);
 // sends entry index of resource table t, set during the game, as its KPNP table entry (any index, the classic range too)
 kpnp_result SV_KpnpSetEntry (kpnp_server *svk, restable_t t, int index);

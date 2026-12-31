@@ -15,7 +15,8 @@
   kpnpdemo.py --kphost EXE --kingpin EXE --renderer LIB --game-library LIB --game DIR --out DIR
 
 The scenes kpnp_entities, kpnp_effects, kpnp_hud, kpnp_level_change, kpnp_crowd, kpnp_wide_walk (a wide level past
-4,096 units), kpnp_wide_tent (GAMEDATA) and kpnp_tables_demo (wide tables) are played in kphost with
+4,096 units), kpnp_wide_tent (GAMEDATA), kpnp_tables_demo (wide tables), kpnp_game_text (a game's stuffed text) and
+kpnp_game_sound (a game's own sound message) are played in kphost with
 `record kpd` from their first frame in the game to a `stop` before their end. Each recording is played back by a second
 run of kphost, which asks for `demomap kpd.kpnp` (no server runs) and ends play with `set nextserver quit`; its
 client-state log is compared with the live play's from the second frame the demo shows to its last, with
@@ -26,6 +27,13 @@ kpnpdemo.rules. Then, on recordings of kpnp_hud:
   chain     two demos played one after the other by `nextserver`; `disconnect` during play neither runs nor clears it
   refused   `record` while a demo plays; `demomap` of a .kpnp file on a dedicated server
   speed     the wheel's speed, stop and step; `timedemo 1` takes one frame for each snapshot
+A recording's play runs only `play` of a game's stuffed text (there is no server: `cmd` sends nothing, and the rest is
+not run), so of kpnp_game_text it has none of what the client prints when the text runs live: the answers of the check
+words (`check name=[...]` lines), the lines of the bind and the bind list (`Server bound j`, `j "+moveup" (server)`) and
+the refusal (`unbind can only be used locally`); kpnpdemo.rules leaves every print out of the comparison (`any event
+print`). The settings the live text changes (fov, m_pitch, gl_polyblend, ...) reach no state of the log but the tick
+lines, whose differences the verdict allows (TINY). The game's sound is a kp.sound event of the recording and plays as
+live (kpnp_game_sound).
 Linux only: a play must be able to run in kphost. Exits 77 (skipped) where it cannot."""
 
 import argparse
@@ -52,6 +60,8 @@ SCENES = (
     "kpnp_wide_walk",
     "kpnp_wide_tent",
     "kpnp_tables_demo",
+    "kpnp_game_text",
+    "kpnp_game_sound",
 )
 RULES = Path(__file__).with_name("kpnpdemo.rules")
 RECORDING = "kpd"  # the name `record` is given

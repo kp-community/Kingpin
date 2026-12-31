@@ -126,6 +126,8 @@ void MSG_KpnpClassText (const struct kpnp_class_desc *c, char *text, size_t size
 const struct kpnp_table_desc *MSG_KpnpTableDescs (const int sizes[RT_NUM], size_t *count);
 const msgk_table_t *MSG_KpnpTables (int *count);
 const msgk_table_t *MSG_KpnpTableOf (int cs, int *index);	// configuration string cs's table and its entry there
+// the configuration string whose entry carries cs: CS_STATUSBAR for the status bar's tail (8 to 28), else cs itself
+int MSG_KpnpEntryOf (int cs);
 const msgk_table_t *MSG_KpnpTableNamed (const char *name);	// NULL for a name of no table of this engine's
 
 // the rows of an entity and the player. wideparts stages the parts as a parts.wide run instead of a parts run. A part run
@@ -167,6 +169,8 @@ typedef struct
 	uint64_t	applied;		// the server: rows run; the client: the newest command the server said it applied
 	uint64_t	units;			// game-byte units the library took, or received
 	uint64_t	sound_events;	// kp.sound events the library took, or received
+	uint64_t	game_sounds;	// the server: units of a game's own sound message the library took as kp.sound events
+	uint64_t	game_sounds_unsent;	// the server: units of a game's own sound message not sent
 	uint64_t	table_sets;		// table entries set once the level was sent, or received after READY
 	uint64_t	snaps_missed;	// the client: snapshot numbers it never read (made, but expired, lost or incomplete)
 	uint64_t	signon_ignored;	// the server: protocol 32 sign-on and download commands ignored

@@ -123,6 +123,11 @@ class Client:
         """a string command, sent with the next datagram"""
         self.lines.append(f"cmd {quoted(text)}")
 
+    def gamecmd(self, text: str) -> None:
+        """a string command whose word is the game library's own (not one of cmd's words; svin.c refuses a typo of
+        those), sent as a client's forwarded command, over KPNP and protocol 32 alike"""
+        self.lines.append(f"gamecmd {quoted(text)}")
+
     def wait(self, msec: int) -> None:
         """nothing is sent for msec milliseconds"""
         self.lines.append(f"wait {msec}")
@@ -2335,6 +2340,51 @@ def kpnp_configstring() -> Scenario:
 
 
 @scenario
+def game_words() -> Scenario:
+    """A protocol 32 client sends words only a game library knows (`gamecmd`, which the input file's reader allows
+    apart from `cmd`'s list): "boost 3" and "wavehand". The server hands each to the game as a client's forwarded
+    command; the stub game does not know them and tells the client so."""
+    s = new(game_words, 4000)
+    p = s.client(500)
+    s.client(700).move(MOVE_MSEC)
+    p.move(1000)
+    p.gamecmd("boost 3")
+    p.move(500)
+    p.gamecmd("wavehand")
+    p.move(1500)
+    s.expect_ge_count(2, "ClientCommand", "ent=1")
+    s.expect_got(1, "boost")
+    s.expect_got(1, "wavehand")
+    s.expect(1, "spawned", 3500)
+    s.expect(2, "spawned", 3500)
+    return s
+
+
+@scenario
+def kpnp_game_words() -> Scenario:
+    """A KPNP client sends the same words as a console command ("boost 3", "wavehand"): the server hands each to the
+    game as it does a protocol 32 client's, with its arguments, and the stub game answers it."""
+    s = new(kpnp_game_words, 4000)
+    s.set("sv_kpnp", "1")
+    k = s.client(500, 3800, options=("kpnp",))
+    s.client(700).move(MOVE_MSEC)
+    k.move(1000, yaw=90, fwd=30)
+    k.gamecmd("boost 3")
+    k.move(500, yaw=90, fwd=30)
+    k.gamecmd("wavehand")
+    k.move(1500, yaw=270, fwd=30)
+    s.expect_kpnp(1, "accepted")
+    s.expect_ge_count(2, "ClientCommand", "ent=1")
+    s.expect_kpnp(1, "legacy msgs=12 print=Unknown command ?boost?")
+    s.expect_kpnp(1, "legacy msgs=12 print=Unknown command ?wavehand?")
+    s.expect_left(1)
+    s.expect_clean(1)
+    s.expect(1, "spawned", 3500)
+    s.expect(2, "spawned", 3500)
+    return s
+
+
+@scenario
 def kpnp_signon_cmd() -> Scenario:
     """A KPNP client sends, as console commands, every sign-on and download command of protocol 32 that the server's
     table of commands holds (new, configstrings 0, baselines 0, begin, spawnack, download maps/x.bsp, nextdl, download2,
@@ -3367,6 +3417,124 @@ def kpnp_wide_sound() -> Scenario:
     s.expect_clean(1)
     s.expect(1, "spawned", 4500)
     s.expect_gaps(1)
+    return s
+
+
+# ---- a game's own messages: units a game writes itself that KPNP's table of LEGACY messages does not list ----
+
+SVC_NOP, SVC_SOUND, SVC_PRINT = 8, 11, 12  # the message numbers (qcommon/qcommon.h)
+SVC_UNLISTED = 22  # a message number no table of KPNP's lists
+SND_VOLUME, SND_ATTENUATION, SND_POS, SND_ENT = 1, 2, 4, 8  # a sound message's flags (qcommon/qcommon.h)
+UNIT_SOUND = 9  # the sound the game's sound messages name: a configuration string the stub game sets on each map
+UNIT_SOUND_NAME = "gen/beep.wav"
+
+
+@dataclass(frozen=True)
+class GameSound:
+    """a sound message a game writes itself, field by field, through the stub game's msg verb to the scene's player:
+    its target (unicast_r reliable, unicast not), its entity and channel (written as one short, entity * 8 + channel),
+    the volume and attenuation bytes when they are written (-1: their flag is clear) and its position when it has one;
+    and the values a client reads from those bytes"""
+
+    target: str
+    entity: int
+    channel: int
+    volume: int = -1
+    attenuation: int = -1
+    position: tuple[int, int, int] | None = None
+
+    def line(self, layout: str = "", *values: object) -> list[object]:
+        """the msg verb's words: the sound message, then the fields of layout with their values in the same unit"""
+        flags = SND_ENT | (SND_POS if self.position else 0)
+        bytes_ = []
+        for flag, byte in ((SND_VOLUME, self.volume), (SND_ATTENUATION, self.attenuation)):
+            if byte >= 0:
+                flags |= flag
+                bytes_.append(byte)
+        sound = "bbb" + "b" * len(bytes_) + "s" + ("p" if self.position else "")
+        fields = [SVC_SOUND, flags, UNIT_SOUND, *bytes_, self.entity * 8 + self.channel, *(self.position or ())]
+        return ["msg", self.target, sound + layout, *fields, *values]
+
+    def event(self) -> str:
+        """the start of a KPNP client's line for the kp.sound event of this sound"""
+        positioned = 1 if self.position else 0  # MSGK_SOUND_POSITIONED
+        return f"event sound entity={self.entity} index={UNIT_SOUND} channel={self.channel} flags={positioned} "
+
+    def values(self) -> str:
+        """the rest of that line: the position, and the volume and attenuation as protocol 32's client reads their
+        bytes (volume in 255ths, attenuation in 64ths; 1 when not written)"""
+        x, y, z = self.position or (0, 0, 0)
+        volume = self.volume / 255 if self.volume >= 0 else 1
+        attenuation = self.attenuation / 64 if self.attenuation >= 0 else 1
+        return f" origin={x:.3f},{y:.3f},{z:.3f} volume={volume:.3f} attenuation={attenuation:.3f} offset=0.000"
+
+
+# the sounds a client is sent: reliable, unreliable, and with the volume and attenuation
+GAME_SOUNDS = (GameSound("unicast_r", 1, 2), GameSound("unicast", 1, 3), GameSound("unicast_r", 1, 4, 128, 192))
+GAME_NEGATIVE = GameSound("unicast_r", -1, 0)  # a channel short of -8 (0xFFF8): entity -1, which KPNP does not send
+GAME_WIDE_SOUND = GameSound("unicast_r", 1, 5, position=(20000, 128, 64))  # past protocol 32's 4,096
+
+
+def game_units_play(s: Scenario) -> None:
+    """the game's lines on the first map of game_units and kpnp_game_units: to client 1, the three sounds of
+    GAME_SOUNDS, the sound of a negative entity, svc_nop, message 22, and a sound followed by a print in one unit"""
+    s.sv(0, "cs", "sound", UNIT_SOUND, UNIT_SOUND_NAME)
+    s.sv(30, "player", 1)
+    for frame, sound in enumerate(GAME_SOUNDS, 30):
+        s.sv(frame, *sound.line())
+    s.sv(33, *GAME_NEGATIVE.line())
+    s.sv(34, "msg", "unicast_r", "b", SVC_NOP)
+    s.sv(35, "msg", "unicast_r", "b", SVC_UNLISTED)
+    s.sv(36, *GAME_SOUNDS[0].line("bbz", SVC_PRINT, 2, "after"))  # a print at PRINT_HIGH
+
+
+@scenario
+def kpnp_game_units() -> Scenario:
+    """A game writes messages itself to one KPNP client, field by field (game_units_play's lines): its sound messages,
+    one in a unit, reach that client as kp.sound events with the values protocol 32's client reads from the bytes,
+    reliable or not; a sound of a negative entity (a channel short of 0xFFF8) and a sound followed by a print in one
+    unit are not sent, and the server's close line counts them (game_sounds_unsent=2) beside the sounds (game_sounds);
+    svc_nop and message 22 go to the library, which refuses them (UNIT_REFUSED=2). Then the operator changes to a wide
+    level (gamemap), and a sound at x = 20,000, past protocol 32's 4,096, written as GAMEDATA, reaches the client with
+    its position whole. The second KPNP client is sent none of them. Both leave with their CLOSE."""
+    s = new(kpnp_game_units, 13000)
+    for _ in range(2):
+        s.client(500, 12000, options=("kpnp", "wide")).move(MOVE_MSEC)
+    game_units_play(s)
+    wide(s, 40)  # the next level is wide
+    s.op(4500, f"gamemap {WIDE_MAP}")
+    s.sv(60, "cs", "sound", UNIT_SOUND, UNIT_SOUND_NAME)  # (frames 60 and later run on the wide level)
+    s.sv(65, "player", 1)
+    s.sv(65, *GAME_WIDE_SOUND.line())
+    for sound in (*GAME_SOUNDS, GAME_WIDE_SOUND):
+        s.expect_kpnp(1, sound.event())
+        s.expect_kpnp_holds(1, sound.values())
+    s.expect_kpnp_count(1, "event sound ", len(GAME_SOUNDS) + 1)
+    s.expect_kpnp_order(1, f"level serial=2 map={WIDE_MAP} open=0", GAME_WIDE_SOUND.event())
+    s.expect_no_kpnp(1, "legacy msgs=12 print=after")
+    s.expect_no_kpnp(2, "event sound ")
+    s.expect_log("kpnp.closed", "client=bot01", "game_sounds=4 game_sounds_unsent=2", "UNIT_REFUSED=2")
+    s.expect_log("kpnp.closed", "client=bot02", "game_sounds=0 game_sounds_unsent=0")
+    s.expect_no_log("kpnp.closed", "client=bot02", "UNIT_REFUSED")
+    for number in (1, 2):
+        s.expect(number, "spawned", 4000)
+        s.expect(number, "spawned", 11500)
+        s.expect_left(number, levels=True)
+        s.expect_clean(number)
+        s.expect_gaps(number)
+    return s
+
+
+@scenario
+def game_units() -> Scenario:
+    """kpnp_game_units' first map over protocol 32: the game writes the same messages itself to the first of two
+    protocol 32 clients (game_units_play); the hash pins the bytes each client is sent."""
+    s = new(game_units, 6000)
+    s.client(500).move(MOVE_MSEC)
+    s.client(500).move(MOVE_MSEC)
+    game_units_play(s)
+    s.expect(1, "spawned", 5500)
+    s.expect(2, "spawned", 5500)
     return s
 
 
