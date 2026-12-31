@@ -314,10 +314,12 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //    above 255 is one a receiver need not hold (KP-RFC 0003, Section 5.6). This server declares it as an unsigned
 //    integer of encoding 0 with no divisor, whether or not the level defines a layout. Baselines carry none.
 // An entity whose number's entry is empty, refused or not yet arrived is drawn as with no layout: neither side waits
-// for a TABLESET (KP-RFC 0003, Section 7.5). This engine's client binds a table of that name only when it has 256
-// entries or fewer, and only the first of that name in a level; it leaves any other unbound (no layouts in that level)
-// and closes no connection for it. The table's name fixes its text's form and meaning: a change to either takes a new
-// name. Protocol 32 clients and KPNP clients that do not read the table and the field draw each entity whole.
+// for a TABLESET (KP-RFC 0003, Section 7.5). A KPNP client whose stated limits cannot hold the level's tables with
+// "KP_part_layouts" is closed with reason 2 before the level is sent to it (KP-RFC 0003, Section 7.6), as kp_tables.h
+// says of its tables. This engine's client binds a table of that name only when it has 256 entries or fewer, and only
+// the first of that name in a level; it leaves any other unbound (no layouts in that level) and closes no connection
+// for it. The table's name fixes its text's form and meaning: a change to either takes a new name. Protocol 32 clients
+// and KPNP clients that do not read the table and the field draw each entity whole.
 //
 // The direction of an entity the player steers or rides: the library sets the direction the player looks along in the
 // world, so that other clients draw the entity as the player's own client draws it. That is the view's yaw and pitch
