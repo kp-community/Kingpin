@@ -137,10 +137,12 @@ def inline_buckets() -> bytes:
     return m.pack()
 
 
-IBO_HALF = 4 * 1024 * 1024 // 12  # the triangles of 4 MB of indices: 349,525 (a group of buckets is at most this)
-# the first large bucket of world_ibo_groups: with the backdrop's seven quads and A (16 triangles), a group exactly
+# the triangles of 4 MB and of 8 MB of indices (349,525 and 699,050): the groups the renderer once wrote its per-frame
+# index stream in, and the whole of that stream
+IBO_HALF = 4 * 1024 * 1024 // 12
+IBO_LIMIT = 8 * 1024 * 1024 // 12
+# the first large bucket of world_ibo_groups: with the backdrop's seven quads and A (16 triangles), IBO_HALF exactly
 IBO_GROUP = IBO_HALF - 16
-IBO_LIMIT = 8 * 1024 * 1024 // 12  # the triangles of 8 MB of indices: 699,050, the most a bucket has to be drawn
 QUAD = 2  # the triangles of a quad
 IBO_TRIANGLES = 250  # a polygon of 252 corners
 IBO_ROW = 32  # the row of the picture (of 64, the middle) that the tiles of the index maps are in
@@ -159,11 +161,11 @@ def outline_tiles(tex: int, triangles: int, cell: int) -> list[Tile]:
 
 
 def band_map(huge: Sequence[int]) -> bytes:
-    """a map for the index stream: a tile A, then one cell of `huge` triangles for each number given, then a tile C,
+    """a map of very large buckets: a tile A, then one cell of `huge` triangles for each number given, then a tile C,
     side by side in the middle row of the picture, one cell (a tile of 20 pixels) each, which keeps the many overlapping
     triangles of a block cheap to fill; the rest of the picture is in flat backdrop faces of a bucket each, before
     them in the face lump, so that their buckets are the first. The blocks' faces are in buckets of their own, in that
-    order, so that the stream gets the small buckets first, then each large one"""
+    order: the small buckets are drawn first, then each large one"""
     cols, rows = BUCKETS
     cells = [IBO_ROW * cols + 16 + 4 * k - 2 * len(huge) for k in range(len(huge) + 2)]  # centred, four cells apart
     one = Kind(1, 1)

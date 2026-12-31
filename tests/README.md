@@ -372,8 +372,9 @@ draws whole: the lightmap pages (126 to 130 pages in a map, and 300 with a model
 and drawn again on the next map, `world_pages_300`; the widest and the tallest lightmap 1.21's page takes; two lightmaps larger
 than its page and light block, on a page the map sizes, `world_lightmap_large`; a map overlay whose
 pages make 128 or 129), the buckets of a draw set (2,047 to 8,193 pairs of texture and lightmap page, on the
-page program (r_worldshader 0), the world shader's two sets and a brush entity), the index stream (a bucket of more
-than 699,050 triangles), inline model 1,023 and `*1024`, and 65,536 leaves and clusters (the visibility rows the
+page program (r_worldshader 0), the world shader's two sets and a brush entity), buckets as large as the index stream
+the renderer once wrote each frame and larger (up to 699,051 triangles, each bucket one draw from the index buffers
+made when the map loads), inline model 1,023 and `*1024`, and 65,536 leaves and clusters (the visibility rows the
 renderer decompresses and merges). The maps at the limits the QBSP layout lifts (`gen/content.py`'s `LIMIT_MAPS`: `gen_chain`, a node chain
 1,506 deep; `gen_deep`, 131,078 deep; `gen_areas`, 3,001 areas in the QBSP layout; `gen_areas_i`, 301 areas, and
 `gen_areas_o`, 130 areas with 256 area portal records, in the IBSP layout; `gen_polys`, a 200-edge sky face and warped face;
@@ -406,9 +407,9 @@ Things to know when reading a count: the first frame of a map in which a surface
 draws it one at a time (a frame of `immediate` and `style`); on the world shader a surface whose style the shader has
 not brought up to date (the shader path never does) is taken by the shader every frame, so a map with an overlay, which
 forces the world shader, has no plain frame; a style changed on the page program (r_worldshader 0) rebuilds each tile's
-own part of its page (`uploads`) and draws the tile one at a time; when the index stream cannot hold a bucket the
-renderer draws nothing of it and nothing after it, with no message: those frames set `gl_clear`, so that the pixels left
-undrawn show the clear colour, which a bless requires of every pixel.
+own part of its page (`uploads`) and draws the tile one at a time; a bucket is one draw (`draws`), whatever its size:
+its surfaces' triangles are runs of the index buffers made when the map loads. A scene whose frames could leave pixels
+undrawn sets `gl_clear`, so that they show the clear colour, which a bless requires of every pixel.
 
 The scene builder's `frame()` takes `areabytes` (the length the host gives, when it is not that of `areabits`) and
 `kp_ext` (the dynamic lights' `kp_ext`, in their order; a light without one has 0, as before). A map that the driver

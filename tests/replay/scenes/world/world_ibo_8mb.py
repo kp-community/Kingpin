@@ -33,10 +33,10 @@ PLAIN = "left to right: A, a 699050-triangle block, C, then backdrop"
     same=[(2, 3), (4, 5)],
 )
 def world_ibo_8mb(s: Scene) -> None:
-    """a bucket of 699,050 triangles, 8,388,600 bytes of indices, the most the 8 MB stream holds and the most (12
-    bytes a triangle: 699,051 do not fit) that the renderer draws: it is written alone and drawn, then C, nine
-    draws; the next frame the stream is written again (it does not have the room left: it starts over); the same on
-    the world shader"""
+    """a bucket of 699,050 triangles (8,388,600 bytes of indices, the whole of the 8 MB index stream the renderer once
+    wrote each frame) between tiles A and C: every bucket is one draw from the index buffers made when the map loads,
+    nine in all (the backdrop's six, A, the block, C), and the next frame draws the same; the same on the world
+    shader"""
     room(s, "gen_t3_ibo_8mb")
     s.frame(VIEW, twod=caption(PLAIN))
     s.frame(VIEW, twod=caption(PLAIN))
