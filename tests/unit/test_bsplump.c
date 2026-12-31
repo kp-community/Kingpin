@@ -83,8 +83,9 @@ See the GNU General Public License for more details.
 //                                                    24 bytes; two of one name: the first; a damaged
 //                                                    directory: BSP_ERR_BSPX; an entry outside the file:
 //                                                    found, not inside                                      bspx_find_*
-//   F01 FitsOriginal each lump at its limit          true; one past: false (models 255, faces 32768, lighting
-//                                                    4 * MAX_MAP_LIGHTING); pop: any size                   fits_limits
+//   F01 FitsOriginal each lump at its limit          true; one past: false (models 255, faces 32768, planes
+//                                                    and leaf faces 32767, lighting 4 * MAX_MAP_LIGHTING);
+//                                                    pop: any size                                          fits_limits
 //   F02 FitsOriginal other layouts                   an empty QBSP or unknown file: false; empty IBSP: true fits_layouts
 //   F03 FitsOriginal a lump not in the file          one byte past the end, shifted, negative offset: false;
 //                                                    pop outside: true                                      fits_lumps_in_file
@@ -1352,11 +1353,11 @@ static void test_bspx_find_outside (void)
 
 static void test_fits_limits (void)
 {
-	// the planes, nodes, leafs, leaf brushes, brushes and brush sides less the box hull's room; the models one less than
-	// a byte numbers (the world is model 1), the faces a signed 16-bit leaf face number, the lighting four times
-	// MAX_MAP_LIGHTING, the area portals no more than the areas
-	static const int	limit[HEADER_LUMPS] = { 0x40000, 65536 - 12, 65536, 0x100000, 65536 - 6, 8192, 32768, 4 * 0x200000,
-		65536 - 1, 65536, 65536 - 1, 128000, 255999, 255, 8192 - 1, 65536 - 6, -1, 256, 256 };
+	// the nodes, leafs, leaf brushes, brushes and brush sides less the box hull's room; the models one less than a byte
+	// numbers (the world is model 1), the faces a signed 16-bit leaf face number, the planes and leaf faces the most a
+	// signed 16-bit number holds, the lighting four times MAX_MAP_LIGHTING, the area portals no more than the areas
+	static const int	limit[HEADER_LUMPS] = { 0x40000, 32767, 65536, 0x100000, 65536 - 6, 8192, 32768, 4 * 0x200000,
+		65536 - 1, 32767, 65536 - 1, 128000, 255999, 255, 8192 - 1, 65536 - 6, -1, 256, 256 };
 	int					lump;
 
 	Fake_Reset ();
