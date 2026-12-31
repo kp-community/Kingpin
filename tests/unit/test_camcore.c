@@ -97,6 +97,26 @@ static qboolean All_Finite (const camstate_t *s, const camout_t *out)
 	return isfinite (out->roll) && isfinite (s->yaw) && isfinite (s->target);
 }
 
+// whether the count floats of a and b are equal one by one
+static qboolean Same_Floats (const float *a, const float *b, int count)
+{
+	int		i;
+
+	for (i = 0; i < count; i++)
+		if (a[i] != b[i])
+			return false;
+	return true;
+}
+
+// whether two camera states hold the same numbers, member by member
+static qboolean Same_State (const camstate_t *a, const camstate_t *b)
+{
+	return a->valid == b->valid && a->pm_type == b->pm_type && Same_Floats (a->pos, b->pos, 3)
+		&& Same_Floats (a->vel, b->vel, 3) && a->yaw == b->yaw && Same_Floats (a->phase, b->phase, 6)
+		&& Same_Floats (a->eye, b->eye, 3) && Same_Floats (a->want, b->want, 3) && a->target == b->target
+		&& a->rotation_rate == b->rotation_rate && a->position_rate == b->position_rate;
+}
+
 static void test_restart_first (void)
 {
 	camstate_t	s;
@@ -170,7 +190,7 @@ static void test_hold_dt_zero (void)
 	in.heading = 80;
 	in.dt = 0;
 	CL_CamStep (&s, &in, &out2);
-	TEST_CHECK (!memcmp (&before, &s, sizeof (s)));
+	TEST_CHECK (Same_State (&before, &s));
 	TEST_CHECK (fabsf (out2.eye[0] - out.eye[0]) < 1e-4f && fabsf (out2.eye[1] - out.eye[1]) < 1e-4f
 		&& fabsf (out2.eye[2] - out.eye[2]) < 1e-4f);
 }

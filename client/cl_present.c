@@ -96,7 +96,7 @@ static qboolean CL_PresentSignal (const clpresent_t *p, const kpm_signal_t *s, d
 float CL_CurveAt (const kpm_point_t *points, int count, double x)
 {
 	int		lo = 0, hi = count - 1, mid;
-	double	y0, y1, y;
+	double	y0, y1, y, dx;
 
 	if (x < points[0].x)
 		return points[0].y;
@@ -112,7 +112,10 @@ float CL_CurveAt (const kpm_point_t *points, int count, double x)
 	}
 	y0 = points[lo].y;
 	y1 = points[hi].y;
-	y = y0 + (y1 - y0) * ((x - points[lo].x) / ((double)points[hi].x - points[lo].x));
+	dx = (double)points[hi].x - points[lo].x;
+	if (!(dx > 0))
+		return points[hi].y;		// x never falls, and the search left points[lo].x below points[hi].x
+	y = y0 + (y1 - y0) * ((x - points[lo].x) / dx);
 	if (y < (y0 < y1 ? y0 : y1))
 		y = y0 < y1 ? y0 : y1;
 	else if (y > (y0 > y1 ? y0 : y1))

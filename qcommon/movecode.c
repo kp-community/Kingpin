@@ -461,7 +461,8 @@ static const char *const movecode_status[] =
 	"KPM_PRESENT_BAD_SIGNAL", "KPM_PRESENT_BAD_CURVE", "KPM_PRESENT_BAD_NUMBER", "KPM_PRESENT_NOT_ZERO"
 };
 
-#define MCP_NAME	64		// a field's name in a refusal, with its terminator, at most
+#define MCP_NAME	64		// an entry's field's name in a refusal, with its terminator, at most; a name built on one
+						// is given room for it and what it adds
 
 // the check of one declaration's presentation: its module, the bytes of every table it has named so far (a table named
 // twice counts twice), and where a refusal is written
@@ -600,7 +601,7 @@ static qboolean MC_InRange (const mcfield_t *f, float v)
 // where the field needs them, and every point finite, its x not below the last one's and its y in f's range
 static qboolean MC_CheckCurve (mcwalk_t *w, const char *name, const mcfield_t *f, const kpm_curve_t *c)
 {
-	char				field[MCP_NAME];
+	char				field[3 * MCP_NAME];
 	const void			*table;
 	const kpm_point_t	*points;
 	int					i;
@@ -666,7 +667,7 @@ static qboolean MC_CheckNumber (mcwalk_t *w, const char *name, const mcfield_t *
 // the count fields of a record named prefix, each by its kind
 static qboolean MC_CheckFields (mcwalk_t *w, const char *prefix, const mcfield_t *fields, int count, const byte *record)
 {
-	char	name[MCP_NAME];
+	char	name[2 * MCP_NAME];
 	int		i;
 
 	for (i = 0 ; i < count ; i++)

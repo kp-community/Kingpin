@@ -3245,7 +3245,8 @@ static void test_present_view (void)
 	TEST_CHECK (camera->roll == 0.5f && camera->shake_hz == 8 && point->x == 0 && point->y == 100);
 
 	Movecode_View (m, 17, &view);
-	TEST_CHECK (view.present != NULL && (const byte *)view.present == view.image + PT (T_E1) && view.present->mode == 17);
+	TEST_ASSERT (view.present != NULL);
+	TEST_CHECK ((const byte *)view.present == view.image + PT (T_E1) && view.present->mode == 17);
 	TEST_CHECK (view.present->camera.count == 0 && view.local_floats == 2);
 
 	for (i = 0; i < (int)(sizeof(undeclared) / sizeof(undeclared[0])); i++)
