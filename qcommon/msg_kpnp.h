@@ -15,12 +15,14 @@ See the GNU General Public License for more details.
 /*
  * msg_kpnp.h: the rows KPNP (KP-RFC 0003) sends of the engine's state, its four classes and its configuration string
  * tables. The entity and player rows hold the engine's own structures; only what no engine structure holds is staged
- * beside them: the model parts and the lights, as runs of protocol 32's bytes. Also what the server and the client keep
- * of a connection for its log events (net_kpnp.c writes them), and GAMEDATA. Engine types only. Needs qcommon/qcommon.h
- * first.
+ * beside them: the model parts and the lights, as runs of protocol 32's bytes. Also the two classes of the HUD
+ * elements a game sets (game/kp_hud.h), what the server and the client keep of a connection for its log events
+ * (net_kpnp.c writes them), and GAMEDATA. Engine types only. Needs qcommon/qcommon.h first.
  */
 #ifndef MSG_KPNP_H
 #define MSG_KPNP_H
+
+#include "hudset.h"
 
 // a part run: the part count, the part mask and each part as protocol 32 writes them against an empty base
 #define	MSGK_PARTS_MAX		(2 + MAX_MODEL_PARTS * (4 + MAX_MODELPART_OBJECTS))
@@ -102,11 +104,37 @@ typedef struct msgk_sound_s
 	uint32_t	play_flags;		// KP_SOUND_FIXED_PITCH, KP_SOUND_UNOCCLUDED, KP_SOUND_SKIP_SILENCE
 } msgk_sound_t;
 
+// a row of KP_hud_element: an element as the game set it (kind 0: the element is removed)
+typedef struct
+{
+	uint32_t	id;
+	uint8_t		kind, anchor, align, unused;
+	int32_t		x, y;
+	uint32_t	width, height, depth, text_scale, flags, colour, picture;
+	int16_t		column_x[KP_HUD_COLUMNS];
+	uint8_t		column_align[KP_HUD_COLUMNS];
+} msgk_hudelem_t;
+
+// a row of KP_hud_content: a slot of an element, its text and its number
+typedef struct
+{
+	uint32_t	id, slot, source;
+	int32_t		number;
+	struct
+	{
+		uint32_t	len;
+		byte		data[KP_HUD_TEXT_MAX];
+	} text;
+} msgk_hudcontent_t;
+
 // the class numbers
 #define	MSGK_INPUT		1		// kp.usercmd: a usercmd_t
 #define	MSGK_PLAYER		2		// kp.player: an msgk_player_t
 #define	MSGK_ENTITY		3		// kp.entity: an msgk_entity_t
 #define	MSGK_SOUND		4		// kp.sound: an msgk_sound_t
+#define	MSGK_HUD_ELEMENT	5	// KP_hud_element: an msgk_hudelem_t
+#define	MSGK_HUD_CONTENT	6	// KP_hud_content: an msgk_hudcontent_t
+#define	MSGK_CLASS_MAX		MSGK_HUD_CONTENT	// the highest class number
 
 // a configuration string table: the strings first to first + count - 1, each at most length bytes. KP_part_layouts and
 // KP_lights, which hold no configuration string, have first -1 and their count entries
@@ -118,31 +146,26 @@ typedef struct
 	restable_t	rt;				// the resource table that can be larger than count on a level with wide tables, else 0
 } msgk_table_t;
 
-#define	MSGK_DECLARE_WIDEPARTS	1	// MSG_KpnpClasses: parts.wide in place of parts
+#define	MSGK_DECLARE_WIDEPARTS	1	// MSG_KpnpClasses: parts.wide in place of parts, on a level of more than 256 models
 #define	MSGK_DECLARE_DIRECTION	2	// MSG_KpnpClasses: the entity class declares the direction's three fields
 #define	MSGK_DECLARE_SHAPE		4	// MSG_KpnpClasses: the entity class declares the shape's seven fields
 #define	MSGK_DECLARE_LAYOUT		8	// MSG_KpnpClasses: the entity class declares KP_part_layout
 #define	MSGK_DECLARE_SOUND		16	// MSG_KpnpClasses: the sound class declares its four KP_sound fields
 #define	MSGK_DECLARE_LIGHT		32	// MSG_KpnpClasses: the entity class declares KP_light
+#define	MSGK_DECLARE_HUD		64	// MSG_KpnpClasses: the two HUD classes are declared too
 
 #define	MSGK_T_PART_LAYOUTS		12	// KP_part_layouts' number (not a configuration string table)
 #define	MSGK_T_LIGHTS			13	// KP_lights' number (not a configuration string table)
 
-// the four classes as the server declares them, and where a client keeps their fields: in these rows (msg_kpnp.c).
-// The player class's last fields are the movement values and then the movement state words; it declares the first
-// numvalues values (0 to PM_NUM_VALUES) and the first numstate words (0 to PM_STATE_WORDS), the counts the level's
-// movement module declares (0 and 0 without a module). declare holds MSGK_DECLARE_* flags. MSGK_DECLARE_WIDEPARTS is
-// for a level whose model table holds more than 256 entries, and applies to both classes. Each of the others adds a
-// group of KP_DRAFT_ENTITY_1's fields (game/kp_entity.h) after the entity class's other fields, in the order direction,
-// shape, layout, light, for a level whose game library looked the extension up. MSGK_DECLARE_SOUND adds
-// KP_DRAFT_SOUND_1's four fields (game/kp_sound.h) after kp.sound's other fields, for a level whose library looked
-// that extension up. A client binds every field always, and reads zeros where they are not declared. The classes
-// returned are good until the next call
+// the classes a level declares, and the rows a client keeps their fields in (msg_kpnp.c), good until the next call. The
+// player class declares its first numvalues movement values and numstate state words (0 without a movement module);
+// declare holds MSGK_DECLARE_* flags. A client binds every class and field and reads zeros where one is not declared
 struct kpnp_class_desc;
 struct kpnp_class_bind;
 struct kpnp_table_desc;
 const struct kpnp_class_desc *MSG_KpnpClasses (int numvalues, int numstate, int declare, size_t *count);
 const struct kpnp_class_bind *MSG_KpnpBinds (size_t *count);
+int MSG_KpnpClassNumber (const char *name);		// the number of a class this engine binds, by name; 0 for none
 // a class's fields in declared order, each with its form, encoding and parameter, for the log
 void MSG_KpnpClassText (const struct kpnp_class_desc *c, char *text, size_t size);
 // a sound event's KP_sound values as a receiver takes them: unknown flag bits are cleared, and a value outside
@@ -204,6 +227,15 @@ qboolean MSG_KpnpRowShape (const msgk_entity_t *row, int *kind, vec3_t mins, vec
 qboolean MSG_KpnpPlayerRow (msgk_player_t *row, const player_state_t *ps, const pmwide_t *pmw, const int sizes[RT_NUM]);
 qboolean MSG_KpnpRowPlayer (const msgk_player_t *row, player_state_t *ps, pmwide_t *pmw);
 
+// the rows of a HUD element and of a slot. A reader returns false for a row with an unsigned field past what the
+// engine's signed field holds, or a text longer than KP_HUD_TEXT_MAX. The slot's text points into the row, with no
+// zero after it.
+void MSG_KpnpHudElementRow (msgk_hudelem_t *row, int32_t id, const kp_hud_element_t *e);
+qboolean MSG_KpnpRowHudElement (const msgk_hudelem_t *row, int32_t *id, kp_hud_element_t *e);
+void MSG_KpnpHudContentRow (msgk_hudcontent_t *row, int32_t id, int slot, const hudslot_t *s);
+qboolean MSG_KpnpRowHudContent (const msgk_hudcontent_t *row, int32_t *id, int *slot, int *source, int32_t *number,
+	const char **text, uint32_t *len);
+
 // GAMEDATA (KP-RFC 0003, Section 9.3). A logged unit as GAMEDATA items: the bytes written to out (at most size); -1 when
 // they do not fit, the log is unusable, or an item is refused (the unit is then not sent as GAMEDATA)
 int MSG_KpnpGameData (const msglog_t *log, byte *out, int size);
@@ -221,6 +253,7 @@ typedef struct
 	char		map[MAX_QPATH];
 	int			tick_ms;
 	int			classes, tables, entries, baselines;
+	qboolean	hud;			// the server: the level declared the HUD classes (MSGK_DECLARE_HUD)
 	double		t_level, t_ready, t_enter, t_snapshot;
 	qboolean	logged;			// its event is written
 } msgk_level_log_t;
@@ -243,6 +276,8 @@ typedef struct
 	uint64_t	stepbacks;		// the client: entities a snapshot showed at its base's row after a newer snapshot showed them elsewhere
 	uint64_t	gaps;			// the client: entities a snapshot showed that the snapshot before left out and the one before that showed
 	uint64_t	cut_entities;	// the server: entities left out of snapshots at the client's max_entities
+	uint64_t	hud_records;	// the server: HUD element and slot records sent; the client: those it kept
+	uint64_t	hud_unsent;		// the server: HUD changes left unsent when the client's elements stopped for a level
 } msgk_counts_t;
 
 #endif

@@ -321,17 +321,18 @@ int64_t SV_KpnpLevelBytes (int light, int length)
 	return bytes;
 }
 
-// what the level's classes declare beyond protocol 32's fields, as MSGK_DECLARE_* flags: parts.wide for a model
-// table past protocol 32's, every group of the entity extension's fields once the game library has looked it up, and
-// kp.sound's KP_sound fields once it has looked KP_DRAFT_SOUND_1 up. Whether it has looked the entity extension up is
-// kept for the level's rows
+// what the level's classes declare beyond protocol 32's fields, as MSGK_DECLARE_* flags, kept for the level's rows:
+// parts.wide for a model table past protocol 32's, every group of the entity extension's fields once the game
+// library has looked it up, kp.sound's KP_sound fields once it has looked KP_DRAFT_SOUND_1 up, and the two HUD classes
+// once it has looked KP_DRAFT_HUD_1 up
 static int SVK_DeclareFlags (const int sizes[RT_NUM])
 {
 	svk_entity_fields = SV_EntityUsed ();
 	return (sizes[RT_MODELS] > MAX_MODELS ? MSGK_DECLARE_WIDEPARTS : 0)
 		| (svk_entity_fields ? MSGK_DECLARE_DIRECTION | MSGK_DECLARE_SHAPE | MSGK_DECLARE_LAYOUT | MSGK_DECLARE_LIGHT
 			: 0)
-		| (SV_SoundUsed () ? MSGK_DECLARE_SOUND : 0);
+		| (SV_SoundUsed () ? MSGK_DECLARE_SOUND : 0)
+		| (SV_HudUsed () ? MSGK_DECLARE_HUD : 0);
 }
 
 kpnp_result SV_KpnpDeclare (kpnp_server *svk, msgk_level_log_t *decl)
@@ -339,7 +340,7 @@ kpnp_result SV_KpnpDeclare (kpnp_server *svk, msgk_level_log_t *decl)
 	const kpnp_table_desc	*tables;
 	const kpnp_class_desc	*classes;
 	size_t					num_tables, num_classes;
-	int						numvalues, numstate;
+	int						numvalues, numstate, declare;
 	msgk_extra_sizes_t		extra = {SV_PartLayoutEntries (), SV_EntityLightEntries (), SV_EntityLightLongest ()};
 	kpnp_result				r;
 
@@ -354,7 +355,9 @@ kpnp_result SV_KpnpDeclare (kpnp_server *svk, msgk_level_log_t *decl)
 	SVK_TableSizes (svk_sizes);
 	tables = MSG_KpnpTableDescs (svk_sizes, &extra, &num_tables);
 	Movelevel_ServerRecords (&numvalues, &numstate);
-	classes = MSG_KpnpClasses (numvalues, numstate, SVK_DeclareFlags (svk_sizes), &num_classes);
+	declare = SVK_DeclareFlags (svk_sizes);
+	decl->hud = (declare & MSGK_DECLARE_HUD) != 0;
+	classes = MSG_KpnpClasses (numvalues, numstate, declare, &num_classes);
 	r = kpnp_server_tables (svk, tables, num_tables);
 	if (r == KPNP_OK)
 		r = kpnp_server_classes (svk, classes, num_classes);

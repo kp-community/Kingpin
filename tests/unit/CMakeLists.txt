@@ -87,6 +87,9 @@ kp_unit_test(svgamespy)
 if(WIN32)
 	target_link_libraries(test_svgamespy PRIVATE ws2_32)
 endif()
+# a player's HUD elements: the set's rules, room and changes (hudset), and the server's table (svhud) against a fake set
+kp_unit_test(hudset ../../qcommon/hudset.c)
+kp_unit_test(svhud ../../server/sv_hud.c fakes_hudset.c)
 # wide levels: the wide calls of the movement extension (sv_movewide.c) with the engine's move, against fakes of the
 # server
 kp_unit_test(movewide ../../server/sv_movewide.c ../../qcommon/pmove.c fakes_movewide.c)
@@ -166,11 +169,12 @@ kp_unit_test(fshash ../../qcommon/fs_hash.c)
 kp_unit_test(sha256 ../../qcommon/sha256.c)
 # KPNP's classes and tables, against libkpnp (cmake/kpnp.cmake)
 if(KP_KPNP_DIR)
-	kp_unit_test(msg_kpnp ../../qcommon/msg_kpnp.c ../../qcommon/msg.c ../../qcommon/restable.c)
+	kp_unit_test(msg_kpnp ../../qcommon/msg_kpnp.c ../../qcommon/net_kpnp.c ../../qcommon/msg.c ../../qcommon/restable.c)
 	target_link_libraries(test_msg_kpnp PRIVATE ${KP_KPNP_LIBRARIES})
-	# the units the server gives a KPNP client, against a fake library: libkpnp's headers, not its code
-	kp_unit_test(svkpnp ../../server/sv_kpnp.c ../../server/sv_lagcore.c ../../qcommon/msg.c ../../qcommon/msg_tent.c
-		../../qcommon/sha256.c fakes_svkpnp.c)
+	# the units and the HUD elements the server gives a KPNP client, against a fake library: libkpnp's headers, not its
+	# code
+	kp_unit_test(svkpnp ../../server/sv_kpnp.c ../../server/sv_kpnphud.c ../../server/sv_lagcore.c
+		../../qcommon/hudset.c ../../qcommon/msg.c ../../qcommon/msg_tent.c ../../qcommon/sha256.c fakes_svkpnp.c)
 	target_include_directories(test_svkpnp PRIVATE $<TARGET_PROPERTY:kpnp::kpnp,INTERFACE_INCLUDE_DIRECTORIES>)
 	target_compile_definitions(test_svkpnp PRIVATE $<TARGET_PROPERTY:kpnp::kpnp,INTERFACE_COMPILE_DEFINITIONS>)
 	add_dependencies(test_svkpnp kp_buildid)		# kp_build.h holds the release the build reads from qcommon.h

@@ -32,6 +32,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <stddef.h>
 
 #include "../qcommon/qcommon.h"
+#include "../qcommon/hudset.h"
 #include "../ref_gl/ref.h"
 #include "kpframe.h"
 #include "kppose.h"
@@ -181,6 +182,7 @@ typedef struct
 	//
 	char		layout[1024];		// general 2D overlay
 	int			inventory[MAX_ITEMS];
+	hudset_t	hud;				// the elements the server set (KP_DRAFT_HUD_1, game/kp_hud.h); empty at each level
 
 	//
 	// non-gameserver infornamtion
@@ -716,7 +718,8 @@ void CL_CopyString (char *dst, const char *src, int size);	// cl_main.c: strncpy
 float CalcFov (float fov_x, float width, float height);	// cl_view.c
 float V_DemoFov (float recorded);	// cl_view.c, cl_demofov
 void DrawStringScoreboard (int x, int y, char *s, const float *color);	// console.c
-void Con_DrawText (int x, int y, const char *s, int len, int advance, float scale, const float *color, qboolean capitals);
+void Con_DrawText (int x, int y, const char *s, int len, int advance, float scale, const float *color,
+	qboolean capitals, float alpha);
 extern const float	con_colors[12][3];		// console.c: the community patch's text colours
 #define CON_COLOR_TEXT		(con_colors[0])
 #define CON_COLOR_ALT		(con_colors[1])

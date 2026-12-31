@@ -13,8 +13,8 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 See the GNU General Public License for more details.
 */
 /*
-sv_kpnp_null.c: sv_kpnp.c's calls in a build without libkpnp (KP_KPNP_DIR empty): no KPNP, every client is a protocol 32
-client, the local one included, and there is no sv_kpnp setting.
+sv_kpnp_null.c: the calls of sv_kpnp.c and sv_kpnphud.c in a build without libkpnp (KP_KPNP_DIR empty): no KPNP, every
+client is a protocol 32 client, the local one included, and there is no sv_kpnp setting.
 */
 #include "server.h"
 
@@ -121,4 +121,13 @@ void SV_KpnpConfigstring (int index)
 
 void SV_KpnpTableEntry (restable_t t, int index)
 {
+}
+
+hudset_t *SV_ClientHudSet (int client, int *status)
+{
+	*status = KP_HUD_BAD_CLIENT;
+	if (client < 0 || client >= maxclients->value || svs.clients[client].state < cs_connected)
+		return NULL;
+	*status = KP_HUD_NOT_SHOWN;
+	return NULL;
 }

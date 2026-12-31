@@ -2523,6 +2523,65 @@ def kpnp_overflow() -> Scenario:
     return s
 
 
+FLOW_FILL, FLOW_BYTES = 40, 1000  # kpnp_hud_flow's elements, and the text of each
+FLOW_RATE = 25000  # the rate its HUD client states, bytes a second
+HUD_RECORD = 64  # what the server's budget counts for a HUD record besides its text (server/sv_kpnphud.c)
+HUD_BURST = 2048  # the most the server's budget holds at once (server/sv_kpnphud.c)
+MSGK_HUD_ELEMENT, MSGK_HUD_CONTENT = 5, 6  # the HUD's event classes (qcommon/msg_kpnp.h), as the event lines name them
+
+
+@scenario
+def kpnp_hud_flow() -> Scenario:
+    """Two KPNP clients, one with the option hud: the server's HELLO lists KP_DRAFT_HUD_1 for that one only. The game
+    looks the extension up as the level spawns (hudtable); Shown answers OK for the first and NOT_SHOWN for the second.
+    In one frame the game fills 40 elements of 1,000 bytes of text each for the first (hudfill), and it prints a
+    reliable line to both clients in every frame while the records go out. The records reach the first client in their
+    order, every element before any slot, over the following frames: the server sends within half the client's stated
+    rate and at most 2,048 bytes at once, so the records arrive over more than 30 snapshots, not at once. Every print
+    arrives, neither client is dropped, the server's close line for the first counts its 80 records with hud_unsent=0,
+    and the second is sent no record."""
+    fill, prints = 30, 40  # the fill's frame; the frames with a print, past the last record's
+    s = new(kpnp_hud_flow, 9000)
+    s.set("sv_kpnp", "1")
+    s.client(500, 8500, options=("kpnp", "hud", f"rate={FLOW_RATE}")).move(MOVE_MSEC)
+    s.client(700, 8500, options=("kpnp",)).move(MOVE_MSEC)
+    s.sv(0, "hudtable")
+    s.sv(fill, "hudshown", 0, 1)
+    s.sv(fill, "hudshown", 1, 1)
+    s.sv(fill, "hudfill", 0, FLOW_FILL, FLOW_BYTES)
+    for i in range(prints):
+        s.sv(fill + i, "print", 2, f'"fill {i:02d}"')  # (PRINT_HIGH)
+    s.expect_con("hudshown 0 1 0")
+    s.expect_con("hudshown 1 1 1")
+    s.expect_con(f"hudfill 0 {FLOW_FILL} {FLOW_BYTES} 0")
+    s.expect_kpnp(1, "ext name=KP_DRAFT_HUD_1")
+    s.expect_no_kpnp(2, "ext name=KP_DRAFT_HUD_1")
+    element, content = f"event class={MSGK_HUD_ELEMENT} ", f"event class={MSGK_HUD_CONTENT} "
+    s.expect_kpnp_count(1, element, FLOW_FILL)
+    s.expect_kpnp_count(1, content, FLOW_FILL)
+    s.expect_kpnp_order(1, *[element] * FLOW_FILL, *[content] * FLOW_FILL)
+    # The server may send 2,048 bytes at once and 1,250 more each frame (half of 25,000 bytes a second, at 10 frames a
+    # second). The records cost 40 * 64 + 40 * (1,000 + 64) = 45,120 bytes, more than the first frame's 2,048, so the
+    # rest take (45,120 - 2,048) / 1,250 = 34 frames, a snapshot each; two fewer are asked for, as a margin.
+    cost = FLOW_FILL * HUD_RECORD + FLOW_FILL * (FLOW_BYTES + HUD_RECORD)
+    spread = (cost - HUD_BURST) // (FLOW_RATE // 20) - 2
+    s.expect_kpnp_order(1, content, *["snap n="] * spread, content)
+    for number in (1, 2):
+        for i in range(prints):
+            s.expect_kpnp_holds(number, f"print=fill {i:02d}")
+        s.expect_kpnp(number, "accepted")
+        s.expect_clean(number)
+        s.expect_left(number)
+        s.expect_gaps(number)
+        s.expect(number, "spawned", 8000)
+    s.expect_no_kpnp(2, element)
+    s.expect_no_kpnp(2, content)
+    s.expect_no_con("overflowed")
+    s.expect_log("kpnp.closed", "client=bot01", f"hud_records={2 * FLOW_FILL} hud_unsent=0 stepbacks=")
+    s.expect_log("kpnp.closed", "client=bot02", "hud_records=0 hud_unsent=0 stepbacks=")
+    return s
+
+
 # ---- KPNP on a map that protocol 32 clients can't play, and a level change on one connection ----
 
 REFUSED = "print\\x0aThis client can't play the map {} over the network."  # a refusal's sentence, as the log has it

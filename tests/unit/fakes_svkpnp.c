@@ -12,8 +12,9 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-// a fake libkpnp and the server services server/sv_kpnp.c calls. test_svkpnp.c sets what the library answers and reads
-// what the fakes were given through the variables of fakes_svkpnp.h; every other service does nothing
+// a fake libkpnp and the server services server/sv_kpnp.c and server/sv_kpnphud.c call. test_svkpnp.c sets what the
+// library answers and reads what the fakes were given through the variables of fakes_svkpnp.h; every other service does
+// nothing
 #include <stdlib.h>
 #include "fakes.h"
 #include "fakes_svkpnp.h"
@@ -57,6 +58,10 @@ kpnp_result		fake_begin_result = KPNP_E_STATE;
 int				fake_manifest_calls;
 int				fake_files_builds;
 int				fake_files_clears;
+hudroom_t		fake_hello_room;
+qboolean		fake_hello_room_read;
+qboolean		fake_hello_hud;
+qboolean		fake_declare_hud;
 
 static int		fake_event_next;	// the index in fake_events of the next event to hand out
 qboolean		fake_module;
@@ -264,10 +269,27 @@ kpnp_result kpnp_server_send_event (kpnp_server *s, kpnp_conn_id c, const kpnp_e
 	f = &fake_sent_events[fake_sent_event_count++];
 	memset (f, 0, sizeof(*f));
 	f->cls = e->cls.v;
+	f->tick = e->tick.v;
 	f->reliable = e->reliable;
 	if (e->cls.v == MSGK_SOUND)
 		f->sound = *(const msgk_sound_t *)e->row;
+	else if (e->cls.v == MSGK_HUD_ELEMENT)
+	{
+		f->id = ((const msgk_hudelem_t *)e->row)->id;
+		f->kind = ((const msgk_hudelem_t *)e->row)->kind;
+	}
+	else if (e->cls.v == MSGK_HUD_CONTENT)
+	{
+		f->id = ((const msgk_hudcontent_t *)e->row)->id;
+		f->slot = ((const msgk_hudcontent_t *)e->row)->slot;
+		f->len = ((const msgk_hudcontent_t *)e->row)->text.len;
+	}
 	return fake_event_result;
+}
+
+const char *kpnp_result_name (kpnp_result r)
+{
+	return r == KPNP_E_INVALID ? "KPNP_E_INVALID" : "KPNP_UNKNOWN";
 }
 
 kpnp_result kpnp_server_param (kpnp_server *s, kpnp_conn_id c, const kpnp_param_change *p)
@@ -374,10 +396,38 @@ qboolean Netkpnp_HasExtension (const kpnp_ev_hello *hello, const char *name)
 	const char *const	*e;
 
 	(void)hello;
+	if (fake_hello_hud && !strcmp (name, KP_HUD_DRAFT1))
+		return true;
 	for (e = fake_hello_ext; e && *e; e++)
 		if (!strcmp (*e, name))
 			return true;
 	return false;
+}
+
+qboolean Netkpnp_HudRoom (const kpnp_ev_hello *hello, hudroom_t *room)
+{
+	(void)hello;
+	memset (room, 0, sizeof(*room));
+	if (!fake_hello_room_read)
+		return false;
+	*room = fake_hello_room;
+	return true;
+}
+
+// ---- the HUD rows: the id, the kind, the slot and the text's length only ----
+
+void MSG_KpnpHudElementRow (msgk_hudelem_t *row, int32_t id, const kp_hud_element_t *e)
+{
+	memset (row, 0, sizeof(*row));
+	row->id = (uint32_t)id;
+	row->kind = (uint8_t)e->kind;
+}
+
+void MSG_KpnpHudContentRow (msgk_hudcontent_t *row, int32_t id, int slot, const hudslot_t *s)
+{
+	row->id = (uint32_t)id;
+	row->slot = (uint32_t)slot;
+	row->text.len = s->len;
 }
 
 void Netkpnp_CountsText (const kpnp_conn_summary *sum, const msgk_level_log_t *level, const msgk_counts_t *n, char *out,
@@ -450,7 +500,7 @@ qboolean MSG_KpnpGameDataItem (sizebuf_t *msg, msgitem_t *out)
 kpnp_result SV_KpnpDeclare (kpnp_server *svk, msgk_level_log_t *decl)
 {
 	(void)svk;
-	(void)decl;
+	decl->hud = fake_declare_hud;
 	return fake_begin_result;
 }
 

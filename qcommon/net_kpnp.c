@@ -18,6 +18,7 @@ Compiled only in a build with libkpnp.
 */
 #include "qcommon.h"
 #include "net_kpnp.h"
+#include "kpnp/codec/prim.h"
 
 #define	NETKPNP_STEP_MAX_MS	1000	// the most milliseconds one read of a KPNP clock adds to it (Netkpnp_Now)
 
@@ -233,10 +234,28 @@ static void Netkpnp_Name (const char *const *names, size_t count, uint64_t value
 		Com_sprintf (out, size, "%llu", (unsigned long long)value);
 }
 
+// the bytes after KP_HUD_DRAFT1 in this engine's client's HELLO: its room as five varints (game/kp_hud.h)
+static kpnp_span Netkpnp_HudOffer (void)
+{
+	static const hudroom_t	room = HUD_CLIENT_ROOM;
+	const uint32_t			field[] = {room.kinds, room.sources, room.elements, room.slots, room.text};
+	static uint8_t			bytes[sizeof(field) / sizeof(field[0]) * 10];	// (a varint takes at most ten bytes)
+	size_t					i, n, at = 0;
+
+	for (i = 0; i < sizeof(field) / sizeof(field[0]); i++)
+	{
+		if (kpnp_varint_encode (field[i], kpnp_mspan_of (bytes + at, sizeof(bytes) - at), &n) != KPNP_OK)
+			return kpnp_span_of (NULL, 0);
+		at += n;
+	}
+	return kpnp_span_of (bytes, at);
+}
+
 const kpnp_ext_offer *Netkpnp_Extensions (int offers, size_t *count)
 {
-	// no extension numbers anything (no block), and no offer carries bytes after the name. A row is offered when every
-	// flag it needs is set, and the offers keep the rows' order
+	// each row is offered when every flag it needs is set, in the rows' order. No extension needs a block of numbers,
+	// and only the client's HUD offer has bytes after its name. The two HUD rows offer the same name, with and without
+	// those bytes: a caller sets NETKPNP_OFFER_HUD_CLIENT or NETKPNP_OFFER_HUD_SERVER, never both
 	static const struct
 	{
 		int				needs;
@@ -250,7 +269,9 @@ const kpnp_ext_offer *Netkpnp_Extensions (int offers, size_t *count)
 		{ NETKPNP_OFFER_MOVECODE | NETKPNP_OFFER_MOVE_ORIENTED,
 			{ sizeof(kpnp_ext_offer), 0, NETKPNP_EXT_MOVE_ORIENTED, { NULL, 0 } } },
 		{ NETKPNP_OFFER_MOVECODE | NETKPNP_OFFER_MOVE_SPHERE,
-			{ sizeof(kpnp_ext_offer), 0, NETKPNP_EXT_MOVE_SPHERE, { NULL, 0 } } }
+			{ sizeof(kpnp_ext_offer), 0, NETKPNP_EXT_MOVE_SPHERE, { NULL, 0 } } },
+		{ NETKPNP_OFFER_HUD_CLIENT, { sizeof(kpnp_ext_offer), 0, KP_HUD_DRAFT1, { NULL, 0 } } },
+		{ NETKPNP_OFFER_HUD_SERVER, { sizeof(kpnp_ext_offer), 0, KP_HUD_DRAFT1, { NULL, 0 } } }
 	};
 	static kpnp_ext_offer	list[sizeof(rows) / sizeof(rows[0])];
 	size_t					i;
@@ -258,11 +279,17 @@ const kpnp_ext_offer *Netkpnp_Extensions (int offers, size_t *count)
 	*count = 0;
 	for (i = 0; i < sizeof(rows) / sizeof(rows[0]); i++)
 		if ((offers & rows[i].needs) == rows[i].needs)
-			list[(*count)++] = rows[i].offer;
+		{
+			list[*count] = rows[i].offer;
+			if (rows[i].needs == NETKPNP_OFFER_HUD_CLIENT)
+				list[*count].bytes = Netkpnp_HudOffer ();
+			(*count)++;
+		}
 	return list;
 }
 
-qboolean Netkpnp_HasExtension (const kpnp_ev_hello *hello, const char *name)
+// the peer's HELLO entry for the extension name, or NULL; an extension the HELLO names is active on the connection
+static const kpnp_ext_info *Netkpnp_FindExtension (const kpnp_ev_hello *hello, const char *name)
 {
 	size_t	i;
 
@@ -271,9 +298,39 @@ qboolean Netkpnp_HasExtension (const kpnp_ev_hello *hello, const char *name)
 		const kpnp_ext_info	*e = kpnp_strided_at (hello->ext, i);
 
 		if (!strcmp (e->name.text, name))
-			return true;
+			return e;
 	}
-	return false;
+	return NULL;
+}
+
+qboolean Netkpnp_HasExtension (const kpnp_ev_hello *hello, const char *name)
+{
+	return Netkpnp_FindExtension (hello, name) != NULL;
+}
+
+qboolean Netkpnp_HudRoom (const kpnp_ev_hello *hello, hudroom_t *room)
+{
+	const kpnp_ext_info	*e = Netkpnp_FindExtension (hello, KP_HUD_DRAFT1);
+	hudroom_t			offer;
+	uint32_t			*field[] = {&offer.kinds, &offer.sources, &offer.elements, &offer.slots, &offer.text};
+	kpnp_span			in;
+	uint64_t			v;
+	size_t				i, used;
+
+	memset (room, 0, sizeof(*room));
+	if (!e)
+		return false;
+	in = e->bytes;
+	for (i = 0; i < sizeof(field) / sizeof(field[0]); i++)
+	{
+		if (kpnp_varint_decode (in, &v, &used) != KPNP_OK || v > UINT32_MAX)
+			return false;
+		*field[i] = (uint32_t)v;
+		in.p += used;
+		in.n -= used;
+	}
+	*room = offer;		// (bytes after the fifth varint are not read)
+	return true;
 }
 
 // the names of the extensions, comma-separated; what does not fit is left out
@@ -337,14 +394,15 @@ void Netkpnp_CountsText (const kpnp_conn_summary *sum, const msgk_level_log_t *l
 	Com_sprintf (out, size, "map=%s seconds=%.1f bytes_sent=%llu bytes_received=%llu commands=%llu applied=%llu "
 		"units=%llu sound_events=%llu game_sounds=%llu game_sounds_unsent=%llu table_sets=%llu "
 		"paced_ms=%llu window_stalled_ms=%llu signon_ignored=%llu snaps_gone=%llu rows_read=%llu read_us=%llu "
-		"stepbacks=%llu gaps=%llu cut_entities=%llu",
+		"hud_records=%llu hud_unsent=%llu stepbacks=%llu gaps=%llu cut_entities=%llu",
 		KPLog_Q (level->map[0] ? level->map : "-"), st->age.v / 1000000.0, (unsigned long long)st->bytes_sent,
 		(unsigned long long)st->bytes_received, (unsigned long long)n->commands, (unsigned long long)n->applied,
 		(unsigned long long)n->units, (unsigned long long)n->sound_events, (unsigned long long)n->game_sounds,
 		(unsigned long long)n->game_sounds_unsent, (unsigned long long)n->table_sets,
 		(unsigned long long)(st->paced.v / 1000), (unsigned long long)(st->window_stalled.v / 1000),
 		(unsigned long long)n->signon_ignored, (unsigned long long)n->snaps_gone, (unsigned long long)n->rows_read,
-		(unsigned long long)n->read_us, (unsigned long long)n->stepbacks, (unsigned long long)n->gaps,
+		(unsigned long long)n->read_us, (unsigned long long)n->hud_records, (unsigned long long)n->hud_unsent,
+		(unsigned long long)n->stepbacks, (unsigned long long)n->gaps,
 		(unsigned long long)n->cut_entities);
 }
 

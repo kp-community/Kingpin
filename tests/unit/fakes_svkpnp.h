@@ -27,17 +27,20 @@ typedef struct
 	byte		data[MAX_MSGLEN];
 } fake_unit_t;
 
-// an event the library was given
+// an event the library was given: its class, tick and reliability, its row for a sound, and from a HUD row its id,
+// kind, slot and text length
 typedef struct
 {
 	uint32_t		cls;
+	uint64_t		tick;
 	qboolean		reliable;
-	msgk_sound_t	sound;		// its row, for a sound
+	msgk_sound_t	sound;
+	uint32_t		id, kind, slot, len;
 } fake_event_t;
 
 #define FAKE_MAX_UNITS	16
 #define FAKE_MAX_EVENTS	8
-#define FAKE_MAX_SENT_EVENTS	8
+#define FAKE_MAX_SENT_EVENTS	64
 #define FAKE_MAX_ITEMS	16
 
 // what the last call of SV_AntilagAck was given
@@ -73,6 +76,10 @@ extern qboolean		fake_module;				// what SV_MovementModule answers: the game run
 extern qboolean		fake_declares;				// what Movelevel_ServerDeclares answers
 extern const char	*fake_imports;				// the imports Movelevel_ServerImports finds, space-separated, or NULL
 extern const char	*const *fake_hello_ext;		// the extensions every HELLO lists, NULL-terminated, or NULL for none
+extern hudroom_t	fake_hello_room;			// what Netkpnp_HudRoom reads from any HELLO
+extern qboolean		fake_hello_room_read;		// whether it reads it whole
+extern qboolean		fake_hello_hud;				// whether every HELLO names KP_HUD_DRAFT1 (Netkpnp_HasExtension)
+extern qboolean		fake_declare_hud;			// whether the level SV_KpnpDeclare declares has the HUD classes
 extern int			fake_close_count;			// the calls of kpnp_server_close
 extern uint64_t		fake_close_reason;			// the reason of the last
 extern char			fake_close_text[MAX_STRING_CHARS];	// its text

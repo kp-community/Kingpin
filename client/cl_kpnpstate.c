@@ -94,6 +94,16 @@ static unsigned		ks_seen[MAX_EDICTS];
 static qboolean		ks_stuff_noted;		// a discarded stuffed command has been named in this level
 static qboolean		ks_sound_noted;		// a sound's KP_sound values left out have been named in this level
 
+// the level's number for each class whose events this client reads, by this engine's class number (MSGK_*); 0 for a
+// class the level has not declared
+static uint32_t		ks_class_ids[MSGK_CLASS_MAX + 1];
+
+// whether KP_DRAFT_HUD_1 is active on the connection; the room this client offers in its HELLO, and the empty room of a
+// connection without the extension
+static qboolean			ks_hud_active;
+static const hudroom_t	ks_hud_room = HUD_CLIENT_ROOM;
+static const hudroom_t	ks_no_room;
+
 // the tick of each of the last snapshots by its number, to find a snapshot's base among the frames held; the tick of the
 // snapshot before and of its base (-1 for none); ks_base_at, ks_prev_at and ks_pbase_at map an
 // entity's number to its place (plus one) in the frame of the base, of the snapshot before and of its base while the
@@ -161,7 +171,7 @@ static cl_move_t KS_Movement (const kpnp_client_event *ev)
 	return CL_MOVE_NONE;
 }
 
-// LEVEL: the level's data and the player
+// LEVEL: the level's data, the player, and an empty store for the server's HUD elements
 qboolean CL_KpnpLevel (const kpnp_client_event *ev, clk_close_t *why)
 {
 	uint64_t	usec, player;
@@ -177,6 +187,7 @@ qboolean CL_KpnpLevel (const kpnp_client_event *ev, clk_close_t *why)
 	memset (ks_snap_ticks, 0, sizeof(ks_snap_ticks));
 	ks_prev_tick = ks_prev_base_tick = -1;
 	ks_stuff_noted = ks_sound_noted = false;
+	memset (ks_class_ids, 0, sizeof(ks_class_ids));
 
 	usec = ev->u.level.tick_len.v;
 	player = ev->u.level.player.v;
@@ -198,6 +209,7 @@ qboolean CL_KpnpLevel (const kpnp_client_event *ev, clk_close_t *why)
 	ks_vis = NULL;
 	// the count only has to differ from the last level's: the library's serial starts again with each connection
 	CL_ServerData (cl.servercount + 1, false, game, (int)player - 1, title);
+	HUD_Init (&cl.hud, ks_hud_active ? &ks_hud_room : &ks_no_room, false);
 	cl.movement = KS_Movement (ev);
 	cl_soundload.trips = -1;
 	cls.frame_msec = (int)(usec / 1000);
@@ -764,8 +776,8 @@ static void KS_SoundAdditions (msgk_sound_t *s)
 	}
 }
 
-// EVENT: a sound (kp.sound) is started
-qboolean CL_KpnpEvent (const kpnp_client_event *ev, clk_close_t *why)
+// kp.sound: the sound is started
+static qboolean KS_SoundEvent (const kpnp_client_event *ev, clk_close_t *why)
 {
 	msgk_sound_t	s;
 
@@ -787,6 +799,119 @@ qboolean CL_KpnpEvent (const kpnp_client_event *ev, clk_close_t *why)
 
 	CL_ServerSound (&s);
 	return true;
+}
+
+// a HUD status's name, for the line that closes the connection
+static const char *KS_HudStatus (int status)
+{
+	static const char	*const names[] = {"OK", "NOT_SHOWN", "BAD_CLIENT", "BAD_VALUE", "NO_ELEMENT", "NO_ROOM"};
+
+	if (status < 0 || status >= (int)(sizeof(names) / sizeof(names[0])))
+		return "an unknown status";
+	return names[status];
+}
+
+// KP_hud_element: sets the element, or removes it (kind 0). A record that breaks game/kp_hud.h's rules or passes what
+// this client offered closes the connection.
+static qboolean KS_HudElementEvent (const kpnp_client_event *ev, clk_close_t *why)
+{
+	msgk_hudelem_t		row;
+	kp_hud_element_t	e;
+	int32_t				id;
+	int					status;
+
+	if (ev->u.event.row.n != sizeof(row))
+		return CL_KpnpRefuse (why, KPNP_CLOSE_PROTOCOL, "a HUD element row of %llu bytes",
+			(unsigned long long)ev->u.event.row.n);
+	if (!ks_hud_active)
+		return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "a HUD element on a connection without %s", KP_HUD_DRAFT1);
+	memcpy (&row, ev->u.event.row.p, sizeof(row));
+	if (!MSG_KpnpRowHudElement (&row, &id, &e))
+		return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "a HUD element %u: a value past 2147483647",
+			(unsigned)row.id);
+
+	e.flags &= KP_HUD_FLAGS_ALL;	// bits this client does not know are ignored
+	status = e.kind ? HUD_ElementRule (&e, cl.num_images) : KP_HUD_OK;
+	if (status == KP_HUD_OK)
+		status = HUD_SetElement (&cl.hud, id, &e);
+	if (status != KP_HUD_OK)
+		return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "a HUD element %d: %s", (int)id, KS_HudStatus (status));
+	return true;
+}
+
+// KP_hud_content: sets a slot of an element the client holds. A record that breaks game/kp_hud.h's rules for the
+// element's kind or passes what this client offered closes the connection.
+static qboolean KS_HudContentEvent (const kpnp_client_event *ev, clk_close_t *why)
+{
+	msgk_hudcontent_t	row;
+	const hudelem_t		*el;
+	const char			*text;
+	uint32_t			len;
+	int32_t				id, number;
+	int					slot, source, status;
+
+	if (ev->u.event.row.n != sizeof(row))
+		return CL_KpnpRefuse (why, KPNP_CLOSE_PROTOCOL, "a HUD content row of %llu bytes",
+			(unsigned long long)ev->u.event.row.n);
+	if (!ks_hud_active)
+		return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "a HUD slot on a connection without %s", KP_HUD_DRAFT1);
+	memcpy (&row, ev->u.event.row.p, sizeof(row));
+	if (row.text.len > sizeof(row.text.data))
+		return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "a HUD element %u, slot %u: a text of %u bytes",
+			(unsigned)row.id, (unsigned)row.slot, (unsigned)row.text.len);
+	if (!MSG_KpnpRowHudContent (&row, &id, &slot, &source, &number, &text, &len))
+		return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "a HUD element %u, slot %u: a value past 2147483647",
+			(unsigned)row.id, (unsigned)row.slot);
+
+	el = HUD_Find (&cl.hud, id);
+	status = el ? HUD_SlotRule (el->e.kind, slot, len > 0, source || number, source, number) : KP_HUD_NO_ELEMENT;
+	if (status == KP_HUD_OK)
+		status = HUD_SetSlot (&cl.hud, id, slot, source, number, text, len);
+	if (status != KP_HUD_OK)
+		return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "a HUD element %d, slot %d: %s", (int)id, slot,
+			KS_HudStatus (status));
+	return true;
+}
+
+// EVENT: by its class, a sound is started or the server's HUD elements change; counts takes the sounds and the HUD
+// records kept. An event of a class this client does not read closes the connection.
+qboolean CL_KpnpEvent (const kpnp_client_event *ev, msgk_counts_t *counts, clk_close_t *why)
+{
+	const uint32_t	class_id = ev->u.event.cls.v;
+	qboolean		ok;
+
+	// ks_class_ids holds 0 for a class the level has not declared, so class 0 must match none
+	if (!class_id)
+		return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "an event of class 0, which this client does not read");
+	if (class_id == ks_class_ids[MSGK_SOUND])
+	{
+		counts->sound_events++;
+		return KS_SoundEvent (ev, why);
+	}
+	if (class_id == ks_class_ids[MSGK_HUD_ELEMENT])
+		ok = KS_HudElementEvent (ev, why);
+	else if (class_id == ks_class_ids[MSGK_HUD_CONTENT])
+		ok = KS_HudContentEvent (ev, why);
+	else
+		return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "an event of class %u, which this client does not read",
+			(unsigned)class_id);
+	if (ok)
+		counts->hud_records++;
+	return ok;
+}
+
+// a class the level declared and the library bound: its number is kept when this client reads its events
+void CL_KpnpClassSeen (const char *name, kpnp_class_id id)
+{
+	const int	n = MSG_KpnpClassNumber (name);
+
+	if (n == MSGK_SOUND || n == MSGK_HUD_ELEMENT || n == MSGK_HUD_CONTENT)
+		ks_class_ids[n] = id.v;
+}
+
+void CL_KpnpSetHudActive (qboolean active)
+{
+	ks_hud_active = active;
 }
 
 // a demo's stuffed command that is not run, named once in a level

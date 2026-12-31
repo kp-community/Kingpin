@@ -13,10 +13,11 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 See the GNU General Public License for more details.
 */
 /*
-msg_kpnp.c: the engine's state as KPNP (KP-RFC 0003) sends it (msg_kpnp.h): the four classes of a level run by a game
-library of Kingpin 1.21's interface and the tables of its configuration strings (14.3, 16), and the rows of an entity
-and the player with their model parts and lights. One list per class gives the server's declaration of each field and
-where both sides keep it; the fields are in the order section 16 recommends. Compiled only in a build with libkpnp.
+msg_kpnp.c: the engine's state as KPNP (KP-RFC 0003) sends it (msg_kpnp.h). The classes: the four of a level run by a
+game library of Kingpin 1.21's interface, with the tables of its configuration strings (14.3, 16), and the two of the
+HUD elements a game sets (game/kp_hud.h). The rows: an entity and the player with their model parts and lights, a HUD
+element and a slot of one. One list per class gives the server's declaration of each field and where both sides keep
+it; the first four classes list their fields in the order section 16 recommends. Compiled only in a build with libkpnp.
 */
 #include "qcommon.h"
 #include "msg_kpnp.h"
@@ -105,6 +106,8 @@ enum
 #define	MSGK_ROW_player	msgk_player_t
 #define	MSGK_ROW_entity	msgk_entity_t
 #define	MSGK_ROW_sound	msgk_sound_t
+#define	MSGK_ROW_hudelem	msgk_hudelem_t
+#define	MSGK_ROW_hudcontent	msgk_hudcontent_t
 
 // kp.usercmd: every field of an input class is exact (7.4)
 #define MSGK_INPUT_FIELDS(X, R) \
@@ -342,12 +345,59 @@ enum
 	X (R, dry, "KP_sound.dry", KPNP_CT_U32, dry, MSGK_UINT, 0, 0) \
 	X (R, play_flags, "KP_sound.flags", KPNP_CT_U32, play_flags, MSGK_UINT, 0, 0)
 
+// one of a table's column stops, and one column's alignment
+#define	MSGK_COLUMN(X, R, n)	X (R, column_##n, "KP_hud.column." #n, KPNP_CT_I16, column_x[n], MSGK_SINT, 0, 0)
+#define	MSGK_COLUMN_ALIGN(X, R, n)	X (R, column_align_##n, "KP_hud.column_align." #n, KPNP_CT_U8, column_align[n], \
+	MSGK_UINT, 0, 0)
+
+// KP_hud_element (game/kp_hud.h): an element as the game set it; kind 0 removes it
+#define MSGK_HUDELEM_FIELDS(X, R) \
+	X (R, id, "KP_hud.id", KPNP_CT_U32, id, MSGK_UINT, 0, 0) \
+	X (R, kind, "KP_hud.kind", KPNP_CT_U8, kind, MSGK_UINT, 0, 0) \
+	X (R, anchor, "KP_hud.anchor", KPNP_CT_U8, anchor, MSGK_UINT, 0, 0) \
+	X (R, x, "KP_hud.x", KPNP_CT_I32, x, MSGK_SINT, 0, 0) \
+	X (R, y, "KP_hud.y", KPNP_CT_I32, y, MSGK_SINT, 0, 0) \
+	X (R, width, "KP_hud.width", KPNP_CT_U32, width, MSGK_UINT, 0, 0) \
+	X (R, height, "KP_hud.height", KPNP_CT_U32, height, MSGK_UINT, 0, 0) \
+	X (R, depth, "KP_hud.depth", KPNP_CT_U32, depth, MSGK_UINT, 0, 0) \
+	X (R, colour, "KP_hud.colour", KPNP_CT_U32, colour, MSGK_UINT, 0, 0) \
+	X (R, align, "KP_hud.align", KPNP_CT_U8, align, MSGK_UINT, 0, 0) \
+	X (R, text_scale, "KP_hud.text_scale", KPNP_CT_U32, text_scale, MSGK_UINT, 0, 0) \
+	X (R, flags, "KP_hud.flags", KPNP_CT_U32, flags, MSGK_UINT, 0, 0) \
+	X (R, picture, "KP_hud.picture", KPNP_CT_U32, picture, MSGK_INDEX, MSGK_T_IMAGES, 0) \
+	MSGK_COLUMN (X, R, 0) \
+	MSGK_COLUMN (X, R, 1) \
+	MSGK_COLUMN (X, R, 2) \
+	MSGK_COLUMN (X, R, 3) \
+	MSGK_COLUMN (X, R, 4) \
+	MSGK_COLUMN (X, R, 5) \
+	MSGK_COLUMN (X, R, 6) \
+	MSGK_COLUMN (X, R, 7) \
+	MSGK_COLUMN_ALIGN (X, R, 0) \
+	MSGK_COLUMN_ALIGN (X, R, 1) \
+	MSGK_COLUMN_ALIGN (X, R, 2) \
+	MSGK_COLUMN_ALIGN (X, R, 3) \
+	MSGK_COLUMN_ALIGN (X, R, 4) \
+	MSGK_COLUMN_ALIGN (X, R, 5) \
+	MSGK_COLUMN_ALIGN (X, R, 6) \
+	MSGK_COLUMN_ALIGN (X, R, 7)
+
+// KP_hud_content: a slot of an element, its text and its number as the server holds them
+#define MSGK_HUDCONTENT_FIELDS(X, R) \
+	X (R, id, "KP_hud.id", KPNP_CT_U32, id, MSGK_UINT, 0, 0) \
+	X (R, slot, "KP_hud.slot", KPNP_CT_U32, slot, MSGK_UINT, 0, 0) \
+	X (R, source, "KP_hud.source", KPNP_CT_U32, source, MSGK_UINT, 0, 0) \
+	X (R, number, "KP_hud.number", KPNP_CT_I32, number, MSGK_SINT, 0, 0) \
+	X (R, text, "KP_hud.text", KPNP_CT_BYTES, text, MSGK_BYTES, KP_HUD_TEXT_MAX, 0)
+
 // X (row, the class's number, kind, name)
 #define MSGK_CLASSES(X) \
 	X (input, MSGK_INPUT, KPNP_KIND_INPUT, "kp.usercmd") \
 	X (player, MSGK_PLAYER, KPNP_KIND_PLAYER, "kp.player") \
 	X (entity, MSGK_ENTITY, KPNP_KIND_ENTITY, "kp.entity") \
-	X (sound, MSGK_SOUND, KPNP_KIND_EVENT, "kp.sound")
+	X (sound, MSGK_SOUND, KPNP_KIND_EVENT, "kp.sound") \
+	X (hudelem, MSGK_HUD_ELEMENT, KPNP_KIND_EVENT, "KP_hud_element") \
+	X (hudcontent, MSGK_HUD_CONTENT, KPNP_KIND_EVENT, "KP_hud_content")
 
 // the bytes a member of a library C type (KPNP_CT_*) takes; a byte run's are its length and its room
 #define	MSGK_CTSIZE(ctype, param)	((ctype) == KPNP_CT_BYTES ? 4 + (param) : (ctype) <= KPNP_CT_U8 ? 1 \
@@ -371,21 +421,29 @@ MSGK_INPUT_FIELDS (MSGK_CHECK, input)
 MSGK_PLAYER_FIELDS (MSGK_CHECK, player)
 MSGK_ENTITY_FIELDS (MSGK_CHECK, entity)
 MSGK_SOUND_FIELDS (MSGK_CHECK, sound)
+MSGK_HUDELEM_FIELDS (MSGK_CHECK, hudelem)
+MSGK_HUDCONTENT_FIELDS (MSGK_CHECK, hudcontent)
 
 enum {MSGK_INPUT_FIELDS (MSGK_FIELD_NUMBER, input)};
 enum {MSGK_PLAYER_FIELDS (MSGK_FIELD_NUMBER, player)};
 enum {MSGK_ENTITY_FIELDS (MSGK_FIELD_NUMBER, entity)};
 enum {MSGK_SOUND_FIELDS (MSGK_FIELD_NUMBER, sound)};
+enum {MSGK_HUDELEM_FIELDS (MSGK_FIELD_NUMBER, hudelem)};
+enum {MSGK_HUDCONTENT_FIELDS (MSGK_FIELD_NUMBER, hudcontent)};
 
 static const kpnp_field_bind msgk_input_binds[] = {MSGK_INPUT_FIELDS (MSGK_BIND, input)};
 static const kpnp_field_bind msgk_player_binds[] = {MSGK_PLAYER_FIELDS (MSGK_BIND, player)};
 static const kpnp_field_bind msgk_entity_binds[] = {MSGK_ENTITY_FIELDS (MSGK_BIND, entity)};
 static const kpnp_field_bind msgk_sound_binds[] = {MSGK_SOUND_FIELDS (MSGK_BIND, sound)};
+static const kpnp_field_bind msgk_hudelem_binds[] = {MSGK_HUDELEM_FIELDS (MSGK_BIND, hudelem)};
+static const kpnp_field_bind msgk_hudcontent_binds[] = {MSGK_HUDCONTENT_FIELDS (MSGK_BIND, hudcontent)};
 
 static const kpnp_field_desc msgk_input_descs[] = {MSGK_INPUT_FIELDS (MSGK_DESC, input)};
 static const kpnp_field_desc msgk_player_descs[] = {MSGK_PLAYER_FIELDS (MSGK_DESC, player)};
 static const kpnp_field_desc msgk_entity_descs[] = {MSGK_ENTITY_FIELDS (MSGK_DESC, entity)};
 static const kpnp_field_desc msgk_sound_descs[] = {MSGK_SOUND_FIELDS (MSGK_DESC, sound)};
+static const kpnp_field_desc msgk_hudelem_descs[] = {MSGK_HUDELEM_FIELDS (MSGK_DESC, hudelem)};
+static const kpnp_field_desc msgk_hudcontent_descs[] = {MSGK_HUDCONTENT_FIELDS (MSGK_DESC, hudcontent)};
 
 #define MSGK_CLASS_DESC(R, num, kind, name) \
 	{sizeof(kpnp_class_desc), {num}, kind, 0, name, sizeof(MSGK_ROW_##R), msgk_##R##_descs, \
@@ -477,6 +535,27 @@ static size_t MSGK_EntityDeclared (int declare)
 	return n;
 }
 
+// the greatest record of an event class by 9.1's rule: 3 bytes of class number, 37 of head, 10 of "cmd", 10 for each
+// field of form 0, and for a byte run its greatest length and the 2 bytes of that length (below 16384)
+#define	MSGK_EVENT_RECORD_MAX(form0, run)	(3 + 37 + 10 + 10 * (form0) + ((run) ? (run) + 2 : 0))
+// the bytes an EVENT of 4096 bytes, the least max_message 4.5 allows, leaves for records
+#define	MSGK_EVENT_RECORD_BYTES	(4096 - 32)
+
+_Static_assert (KP_HUD_TEXT_MAX < 16384, "the HUD text's length is a varint of two bytes");
+_Static_assert (MSGK_EVENT_RECORD_MAX (MSGK_COUNT (msgk_hudelem_descs), 0) <= MSGK_EVENT_RECORD_BYTES,
+	"a KP_hud_element record fits any connection's message");
+_Static_assert (MSGK_EVENT_RECORD_MAX (MSGK_COUNT (msgk_hudcontent_descs) - 1, KP_HUD_TEXT_MAX)
+	<= MSGK_EVENT_RECORD_BYTES,
+	"a KP_hud_content record fits any connection's message");
+
+// whether a level declares class c: the HUD's two only when declare has MSGK_DECLARE_HUD
+static qboolean MSGK_ClassDeclared (const kpnp_class_desc *c, int declare)
+{
+	if (c->id.v == MSGK_HUD_ELEMENT || c->id.v == MSGK_HUD_CONTENT)
+		return (declare & MSGK_DECLARE_HUD) != 0;
+	return true;
+}
+
 const struct kpnp_class_desc *MSG_KpnpClasses (int numvalues, int numstate, int declare, size_t *count)
 {
 	const kpnp_field_desc	*values = &msgk_player_descs[MSGK_F_player_values_0];
@@ -494,8 +573,10 @@ const struct kpnp_class_desc *MSG_KpnpClasses (int numvalues, int numstate, int 
 
 	ne = MSGK_EntityDeclared (declare);
 
-	memcpy (msgk_declared, msgk_classes, sizeof(msgk_declared));
-	for (i = 0 ; i < MSGK_COUNT (msgk_declared) ; i++)
+	for (i = 0, *count = 0 ; i < MSGK_COUNT (msgk_classes) ; i++)
+		if (MSGK_ClassDeclared (&msgk_classes[i], declare))
+			msgk_declared[(*count)++] = msgk_classes[i];
+	for (i = 0 ; i < *count ; i++)
 	{
 		if (msgk_declared[i].fields == msgk_player_descs)
 		{
@@ -510,7 +591,6 @@ const struct kpnp_class_desc *MSG_KpnpClasses (int numvalues, int numstate, int 
 		else if (msgk_declared[i].fields == msgk_sound_descs && !(declare & MSGK_DECLARE_SOUND))
 			msgk_declared[i].field_count = MSGK_SOUND_BASE_FIELDS;
 	}
-	*count = MSGK_COUNT (msgk_declared);
 	return msgk_declared;
 }
 
@@ -541,6 +621,16 @@ qboolean MSG_KpnpSoundAdditions (msgk_sound_t *s)
 		dropped = true;
 	}
 	return dropped;
+}
+
+int MSG_KpnpClassNumber (const char *name)
+{
+	size_t	i;
+
+	for (i = 0; i < MSGK_COUNT (msgk_classes); i++)
+		if (!strcmp (msgk_classes[i].name, name))
+			return (int)msgk_classes[i].id.v;
+	return 0;
 }
 
 // "name:form.encoding.param" for each field, ":exact" after an exact one, joined by commas; a text longer than size
@@ -969,6 +1059,80 @@ qboolean MSG_KpnpRowPlayer (const msgk_player_t *row, player_state_t *ps, pmwide
 	}
 	MSGK_SignedAngles (ps->viewangles);
 	return MSGK_UnstageParts (&row->parts, &row->wparts, NULL, ps->model_parts);
+}
+
+void MSG_KpnpHudElementRow (msgk_hudelem_t *row, int32_t id, const kp_hud_element_t *e)
+{
+	memset (row, 0, sizeof(*row));
+	row->id = (uint32_t)id;
+	row->kind = (uint8_t)e->kind;
+	row->anchor = (uint8_t)e->anchor;
+	row->align = (uint8_t)e->align;
+	row->x = e->x;
+	row->y = e->y;
+	row->width = (uint32_t)e->width;
+	row->height = (uint32_t)e->height;
+	row->depth = (uint32_t)e->depth;
+	row->text_scale = (uint32_t)e->text_scale;
+	row->flags = e->flags;
+	row->colour = e->colour;
+	row->picture = (uint32_t)e->picture;
+	memcpy (row->column_x, e->column_x, sizeof(row->column_x));
+	memcpy (row->column_align, e->column_align, sizeof(row->column_align));
+}
+
+// copies an unsigned field to the engine's signed one; false when it is past INT32_MAX
+static qboolean MSGK_Signed (uint32_t field, int32_t *out)
+{
+	if (field > INT32_MAX)
+		return false;
+	*out = (int32_t)field;
+	return true;
+}
+
+qboolean MSG_KpnpRowHudElement (const msgk_hudelem_t *row, int32_t *id, kp_hud_element_t *e)
+{
+	memset (e, 0, sizeof(*e));
+	e->size = (int32_t)sizeof(*e);
+	e->kind = row->kind;
+	e->anchor = row->anchor;
+	e->align = row->align;
+	e->x = row->x;
+	e->y = row->y;
+	e->flags = row->flags;
+	e->colour = row->colour;
+	memcpy (e->column_x, row->column_x, sizeof(e->column_x));
+	memcpy (e->column_align, row->column_align, sizeof(e->column_align));
+	return MSGK_Signed (row->id, id) && MSGK_Signed (row->width, &e->width) && MSGK_Signed (row->height, &e->height)
+		&& MSGK_Signed (row->depth, &e->depth) && MSGK_Signed (row->text_scale, &e->text_scale)
+		&& MSGK_Signed (row->picture, &e->picture);
+}
+
+void MSG_KpnpHudContentRow (msgk_hudcontent_t *row, int32_t id, int slot, const hudslot_t *s)
+{
+	row->id = (uint32_t)id;
+	row->slot = (uint32_t)slot;
+	row->source = (uint32_t)s->source;
+	row->number = s->number;
+	row->text.len = s->len;
+	if (s->len)
+		memcpy (row->text.data, s->text, s->len);
+}
+
+qboolean MSG_KpnpRowHudContent (const msgk_hudcontent_t *row, int32_t *id, int *slot, int *source, int32_t *number,
+	const char **text, uint32_t *len)
+{
+	int32_t		n, s;
+
+	if (!MSGK_Signed (row->id, id) || !MSGK_Signed (row->slot, &n) || !MSGK_Signed (row->source, &s)
+		|| row->text.len > KP_HUD_TEXT_MAX)
+		return false;
+	*slot = n;
+	*source = s;
+	*number = row->number;
+	*text = (const char *)row->text.data;
+	*len = row->text.len;
+	return true;
 }
 
 /*
