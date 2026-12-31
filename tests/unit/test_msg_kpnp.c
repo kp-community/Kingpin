@@ -1953,16 +1953,12 @@ static void test_shape_classes (void)
 	TEST_CHECK (bind[2].fields[end - 1].offset == offsetof (msgk_entity_t, shape_maxs) + 2 * sizeof(float));
 }
 
-// with MSGK_DECLARE_LAYOUT the entity class ends with KP_part_layout, an unsigned integer of encoding 0 bound to the
-// row's byte, after whatever else a level declares (nothing, the direction, the shape, both, and with parts.wide); the
-// rest of the class and the other classes as without it
-static void test_layout_classes (void)
+// with flag the entity class ends with field (",NAME:..."), bound to the row's byte at offset, from_end fields before the
+// binding's end, after whatever else each of others declares; the rest of the class and the other classes as without it
+static void CheckFieldAppended (int flag, const char *field, const int *others, size_t count, size_t from_end,
+	size_t offset)
 {
-	static const char		layout[] = ",KP_part_layout:0.0.0";
-	static const int		others[] = {0, MSGK_DECLARE_DIRECTION, MSGK_DECLARE_SHAPE,
-		MSGK_DECLARE_DIRECTION | MSGK_DECLARE_SHAPE,
-		MSGK_DECLARE_WIDEPARTS | MSGK_DECLARE_DIRECTION | MSGK_DECLARE_SHAPE};
-	static char				without[4][2048], text[2048], expect[sizeof(without[0]) + sizeof(layout)];
+	static char				without[4][2048], text[2048], expect[2048 + 64];
 	const kpnp_class_desc	*desc;
 	const kpnp_class_bind	*bind;
 	const kpnp_field_desc	*f;
@@ -1970,7 +1966,7 @@ static void test_layout_classes (void)
 
 	bind = MSG_KpnpBinds (&num_bind);
 	TEST_ASSERT (num_bind == 4);
-	for (k = 0; k < sizeof(others) / sizeof(others[0]); k++)
+	for (k = 0; k < count; k++)
 	{
 		TEST_CASE_ ("declare %d", others[k]);
 		desc = MSG_KpnpClasses (PM_NUM_VALUES, PM_STATE_WORDS, others[k], &num);
@@ -1978,11 +1974,11 @@ static void test_layout_classes (void)
 		for (c = 0; c < num; c++)
 			MSG_KpnpClassText (&desc[c], without[c], sizeof(without[c]));
 		n = desc[2].field_count;
-		TEST_CHECK (!strstr (without[2], "KP_part_layout"));
+		TEST_CHECK (!strstr (without[2], field + 1));
 
-		desc = MSG_KpnpClasses (PM_NUM_VALUES, PM_STATE_WORDS, others[k] | MSGK_DECLARE_LAYOUT, &num);
-		TEST_ASSERT (num == 4 && desc[2].field_count == n + LAYOUT_FIELDS);
-		snprintf (expect, sizeof(expect), "%s%s", without[2], layout);
+		desc = MSG_KpnpClasses (PM_NUM_VALUES, PM_STATE_WORDS, others[k] | flag, &num);
+		TEST_ASSERT (num == 4 && desc[2].field_count == n + 1);
+		snprintf (expect, sizeof(expect), "%s%s", without[2], field);
 		MSG_KpnpClassText (&desc[2], text, sizeof(text));
 		TEST_CHECK_ (!strcmp (text, expect), "%s", text);
 		for (c = 0; c < num; c++)
@@ -1990,12 +1986,25 @@ static void test_layout_classes (void)
 			if (c == 2)
 				continue;
 			MSG_KpnpClassText (&desc[c], text, sizeof(text));
-			TEST_CHECK_ (!strcmp (text, without[c]), "%s as without the layout", desc[c].name);
+			TEST_CHECK_ (!strcmp (text, without[c]), "%s as without %s", desc[c].name, field + 1);
 		}
 		f = &desc[2].fields[n];
-		TEST_CHECK (f->bind == &bind[2].fields[bind[2].field_count - LIGHT_FIELDS - 1]);
-		TEST_CHECK (f->bind->ctype == KPNP_CT_U8 && f->bind->offset == offsetof (msgk_entity_t, part_layout));
+		TEST_CHECK (f->bind == &bind[2].fields[bind[2].field_count - from_end]);
+		TEST_CHECK (f->bind->ctype == KPNP_CT_U8 && f->bind->offset == offset);
 	}
+}
+
+// with MSGK_DECLARE_LAYOUT the entity class ends with KP_part_layout, an unsigned integer of encoding 0 bound to the
+// row's byte, after whatever else a level declares (nothing, the direction, the shape, both, and with parts.wide); the
+// rest of the class and the other classes as without it
+static void test_layout_classes (void)
+{
+	static const int	others[] = {0, MSGK_DECLARE_DIRECTION, MSGK_DECLARE_SHAPE,
+		MSGK_DECLARE_DIRECTION | MSGK_DECLARE_SHAPE,
+		MSGK_DECLARE_WIDEPARTS | MSGK_DECLARE_DIRECTION | MSGK_DECLARE_SHAPE};
+
+	CheckFieldAppended (MSGK_DECLARE_LAYOUT, ",KP_part_layout:0.0.0", others, sizeof(others) / sizeof(others[0]),
+		LIGHT_FIELDS + LAYOUT_FIELDS, offsetof (msgk_entity_t, part_layout));
 }
 
 // the entity row's shape: MSG_KpnpEntityRow stages none, MSG_KpnpShapeRow the kind and the lengths as given
@@ -2636,46 +2645,20 @@ static void test_light_tables (void)
 // KP_part_layout when both are declared; without it the classes are as a level without lights declares them
 static void test_light_classes (void)
 {
-	static const char		light[] = ",KP_light:0.0.0", both[] = ",KP_part_layout:0.0.0,KP_light:0.0.0";
-	static const int		others[] = {0, MSGK_DECLARE_DIRECTION, MSGK_DECLARE_SHAPE, MSGK_DECLARE_LAYOUT,
+	static const char	both[] = ",KP_part_layout:0.0.0,KP_light:0.0.0";
+	static const int	others[] = {0, MSGK_DECLARE_DIRECTION, MSGK_DECLARE_SHAPE, MSGK_DECLARE_LAYOUT,
 		MSGK_DECLARE_DIRECTION | MSGK_DECLARE_SHAPE | MSGK_DECLARE_LAYOUT,
 		MSGK_DECLARE_WIDEPARTS | MSGK_DECLARE_DIRECTION | MSGK_DECLARE_SHAPE | MSGK_DECLARE_LAYOUT};
-	static char				without[4][2048], text[2048], expect[sizeof(without[0]) + sizeof(light)];
+	static char			text[2048];
 	const kpnp_class_desc	*desc;
-	const kpnp_class_bind	*bind;
-	const kpnp_field_desc	*f;
-	size_t					num, num_bind, c, k, n;
+	size_t				num;
 
-	bind = MSG_KpnpBinds (&num_bind);
-	TEST_ASSERT (num_bind == 4);
-	for (k = 0; k < sizeof(others) / sizeof(others[0]); k++)
-	{
-		TEST_CASE_ ("declare %d", others[k]);
-		desc = MSG_KpnpClasses (PM_NUM_VALUES, PM_STATE_WORDS, others[k], &num);
-		TEST_ASSERT (num == 4);
-		for (c = 0; c < num; c++)
-			MSG_KpnpClassText (&desc[c], without[c], sizeof(without[c]));
-		n = desc[2].field_count;
-		TEST_CHECK (!strstr (without[2], "KP_light:"));
-
-		desc = MSG_KpnpClasses (PM_NUM_VALUES, PM_STATE_WORDS, others[k] | MSGK_DECLARE_LIGHT, &num);
-		TEST_ASSERT (num == 4 && desc[2].field_count == n + LIGHT_FIELDS);
-		snprintf (expect, sizeof(expect), "%s%s", without[2], light);
-		MSG_KpnpClassText (&desc[2], text, sizeof(text));
-		TEST_CHECK_ (!strcmp (text, expect), "%s", text);
-		if (others[k] & MSGK_DECLARE_LAYOUT)
-			TEST_CHECK (strlen (text) > sizeof(both) && !strcmp (text + strlen (text) - (sizeof(both) - 1), both));
-		for (c = 0; c < num; c++)
-		{
-			if (c == 2)
-				continue;
-			MSG_KpnpClassText (&desc[c], text, sizeof(text));
-			TEST_CHECK_ (!strcmp (text, without[c]), "%s as without the light", desc[c].name);
-		}
-		f = &desc[2].fields[n];
-		TEST_CHECK (f->bind == &bind[2].fields[bind[2].field_count - 1]);
-		TEST_CHECK (f->bind->ctype == KPNP_CT_U8 && f->bind->offset == offsetof (msgk_entity_t, light));
-	}
+	CheckFieldAppended (MSGK_DECLARE_LIGHT, ",KP_light:0.0.0", others, sizeof(others) / sizeof(others[0]),
+		LIGHT_FIELDS, offsetof (msgk_entity_t, light));
+	desc = MSG_KpnpClasses (PM_NUM_VALUES, PM_STATE_WORDS, MSGK_DECLARE_LAYOUT | MSGK_DECLARE_LIGHT, &num);
+	TEST_ASSERT (num == 4);
+	MSG_KpnpClassText (&desc[2], text, sizeof(text));
+	TEST_CHECK (strlen (text) > sizeof(both) && !strcmp (text + strlen (text) - (sizeof(both) - 1), both));
 }
 
 // MSG_KpnpEntityRow stages light number 0; over a connection whose level declares every group of the entity
