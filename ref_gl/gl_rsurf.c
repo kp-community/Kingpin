@@ -66,6 +66,7 @@ int		c_visible_textures;
 typedef struct
 {
 	int internal_format;
+	int	monolightmap;		// gl_monolightmap's first letter, upper-cased, read when the map loads: the pages' format and the texels follow it
 	int	current_lightmap_texture;
 
 	int			*textures;			// each page's texture name, 0 while the page has no texture
@@ -90,6 +91,12 @@ static qboolean	LM_AllocBlock (int w, int h, int *x, int *y);
 int LM_Texture (int page)
 {
 	return page >= 0 && page < gl_lms.texture_room ? gl_lms.textures[page] : 0;
+}
+
+// the letter the map's lightmap pages were made for; texels are written to match it
+int LM_MonoLightmap (void)
+{
+	return gl_lms.monolightmap;
 }
 
 // binds a page's texture for an upload, making its name first if it has none
@@ -1836,8 +1843,9 @@ void GL_BeginBuildingLightmaps (model_t *model, int widest, int tallest)
 
 	gl_lms.current_lightmap_texture = 1;
 
-	// the lightmaps' internal format follows gl_monolightmap
-	switch (toupper (gl_monolightmap->string[0]))
+	// the pages' format follows gl_monolightmap's first letter, upper or lower case
+	gl_lms.monolightmap = toupper ((unsigned char)gl_monolightmap->string[0]);
+	switch (gl_lms.monolightmap)
 	{
 	case 'A':
 	case 'C':
