@@ -473,6 +473,16 @@ void SV_Multicast (vec3_t origin, multicast_t to);
 void SV_StartSound (vec3_t origin, edict_t *entity, int channel,
 					int soundindex, float volume,
 					float attenuation, float timeofs);
+// gi.sound's ranges (SV_StartSound), which KP_DRAFT_SOUND_1's Start keeps (sv_sound.c)
+#define SV_SOUND_ATTENUATION_MAX	4
+#define SV_SOUND_TIMEOFS_MIN		(-3.5)
+#define SV_SOUND_TIMEOFS_MAX		0.255
+// sends a sound that has passed its checks, for gi.sound and KP_DRAFT_SOUND_1's Start alike: Kingpin's voice pitch,
+// then the protocol 32 message and the KPNP event to the clients that hear it. channel may carry CHAN_NO_PHS_ADD
+// and CHAN_RELIABLE; without MSGK_SOUND_POSITIONED the sound is at its entity
+void SV_SendSound (edict_t *entity, int channel, const msgk_sound_t *sound);
+// whether SV_SendSound can send a sound this frame without overflowing the multicast or reliable buffers
+qboolean SV_SoundFits (qboolean reliable);
 // the one way a message for one client is added to what it is sent: protocol 32's reliable message or datagram, or the
 // KPNP connection; sound is the sound a svc_sound unit starts, or NULL
 void SV_ClientUnit (client_t *cl, const sizebuf_t *unit, qboolean reliable, const msgk_sound_t *sound);
@@ -679,6 +689,8 @@ void PF_GetObjectBounds (char *mdx_filename, model_part_t *model_part);
 void PF_ClearObjectBoundsCached (void);
 void SV_ObjectBoundsRegister (void);	// offers KP_DRAFT_OBJECT_BOUNDS_1 (game/kp_object_bounds.h); at start-up
 void SV_CollisionRegister (void);	// offers KP_DRAFT_COLLISION_1 (sv_collision.c, game/kp_collision.h); at start-up
+void SV_SoundRegister (void);		// offers KP_DRAFT_SOUND_1 (sv_sound.c, game/kp_sound.h); at start-up
+qboolean SV_SoundUsed (void);		// the library has looked KP_DRAFT_SOUND_1 up: a level declares its KPNP fields
 // slot client's movement values while it holds a connection the server accepted (cs_connected or later), else NULL
 // (sv_user.c)
 int *SV_ClientMoveValues (int client);

@@ -47,7 +47,8 @@ See the GNU General Public License for more details.
  *   light e= light=                             an entity whose KP_light is not that of its last light line (kept as
  *                                               the dir line's are)
  *   wide model e= m=, wide part e= part= m=     an entity that appears whose model, or a part's model, is above 255
- *   event sound entity= index= ...              a kp.sound event; event class= for any other
+ *   event sound entity= index= ...              a kp.sound event (its KP_sound values last, when one is not 0);
+ *                                               event class= for any other
  *   legacy msgs= print= center= stuff= layout=  a unit of protocol 32 messages: their numbers and their texts
  *   gamedata ITEM... len=                       a unit of GAMEDATA items, and its length (GameDataEvent)
  *   diag NAME                                   a diagnostic of the library
@@ -1036,6 +1037,7 @@ static void SnapshotEvent (skc_t *k, const kpnp_client_event *ev)
 static void SoundEvent (skc_t *k, const kpnp_client_event *ev)
 {
 	msgk_sound_t	row;
+	char			added[80] = "";		// the KP_sound values, when one is not 0
 
 	if (ev->u.event.row.n < sizeof(row))
 	{
@@ -1045,10 +1047,13 @@ static void SoundEvent (skc_t *k, const kpnp_client_event *ev)
 	memcpy (&row, ev->u.event.row.p, sizeof(row));
 	if (row.index >= k->num_sounds || !k->sounds[row.index])
 		Logf (k, "fault sound index=%u has no entry of kp.sounds", row.index);
+	if (row.start_ms || row.lowpass_hz || row.dry || row.play_flags)
+		snprintf (added, sizeof(added), " start=%u lowpass=%u dry=%u play_flags=%u", (unsigned)row.start_ms,
+			(unsigned)row.lowpass_hz, (unsigned)row.dry, (unsigned)row.play_flags);
 	Logf (k, "event sound entity=%u index=%u channel=%u flags=%u tick=%llu predicted=%llu origin=%.3f,%.3f,%.3f "
-		"volume=%.3f attenuation=%.3f offset=%.3f", row.entity, row.index, row.channel, row.flags,
+		"volume=%.3f attenuation=%.3f offset=%.3f%s", row.entity, row.index, row.channel, row.flags,
 		(unsigned long long)ev->u.event.tick.v, (unsigned long long)ev->u.event.predicted.v, row.origin[0],
-		row.origin[1], row.origin[2], row.volume, row.attenuation, row.offset);
+		row.origin[1], row.origin[2], row.volume, row.attenuation, row.offset, added);
 }
 
 static void EventEvent (skc_t *k, const kpnp_client_event *ev)

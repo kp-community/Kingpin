@@ -23,7 +23,9 @@ See the GNU General Public License for more details.
 // A scene's enttable line looks up the server's entity extension (game/kp_entity.h) for its level. Its dir, eshape,
 // touching, sweepent, trigger, partlayout, elayout, lightdef and lightset lines then make the extension's calls, and its
 // dirprobe, shapeprobe, layoutprobe and lightprobe lines run the probe checklists of the direction, shape, layout and
-// light calls.
+// light calls. Its soundext and soundprobe lines look up and call the server's sound extension (game/kp_sound.h).
+#include <limits.h>
+
 #include "../../game/q_shared.h"
 #include "../../game/game.h"
 #include "../../game/kp_object_bounds.h"
@@ -32,6 +34,7 @@ See the GNU General Public License for more details.
 #include "../../game/kp_move.h"
 #include "../../game/kp_tables.h"
 #include "../../game/kp_entity.h"
+#include "../../game/kp_sound.h"
 #include "../host/host.h"
 
 #define TAG_GAME	765		// freed when the game ends
@@ -1522,6 +1525,77 @@ static void Scene_TraceBad (int argc, char **argv)
 		nullbox, overlap);
 }
 
+// the server's sound extension (game/kp_sound.h). A level declares kp.sound's KP_sound fields only when the game has
+// looked the name up, so only the soundext and soundprobe lines look it up
+static const kp_sound_draft1_t *Scene_SoundTable (void)
+{
+	return get_extension ? get_extension (KP_SOUND_DRAFT1) : NULL;
+}
+
+// `soundext`: looks the sound extension up, then `soundext table=T start=S` (T 1 when the server has the table, S 1
+// when Start is in it)
+static void Scene_SoundExt (int argc, char **argv)
+{
+	const kp_sound_draft1_t	*t;
+
+	Scene_Need (argc, 0, argv[2]);
+	t = Scene_SoundTable ();
+	(gi.dprintf) ("soundext table=%d start=%d\n", t != NULL, KP_SOUND_HAS (t, Start) ? 1 : 0);
+}
+
+// a whole number of a soundprobe line, any int
+static int Scene_AnyInt (const char *s)
+{
+	return Scene_Int (s, INT_MIN, INT_MAX);
+}
+
+// a value of a soundprobe line, any float: nan and inf included
+static float Scene_AnyFloat (const char *s)
+{
+	char	*end;
+	float	v = strtof (s, &end);
+
+	if (end == s || *end)
+		Scene_Error ("not a value:", s);
+	return v;
+}
+
+// `soundprobe LABEL SIZE ENT CHANNEL SOUND VOLUME ATTEN TIMEOFS POSITIONED X Y Z FLAGS START_MS LOWPASS DRY`: the sound
+// extension's Start with that record, then `soundprobe LABEL status=S`. SOUND is a sound's name, or a number: that
+// index. SIZE is the record's size: sizeof (kp_sound_t) as this game is built, or another, up to 64 bytes past it,
+// which are zero. Every value is passed as given, so that a line can ask for each refusal
+static void Scene_SoundProbe (int argc, char **argv)
+{
+	const kp_sound_draft1_t	*t = Scene_SoundTable ();
+	struct { kp_sound_t s; byte tail[64]; }	rec;		// a record longer than this game's, for a SIZE past it
+	char	*end;
+
+	Scene_Need (argc, 16, argv[2]);
+	if (!KP_SOUND_HAS (t, Start))
+	{
+		(gi.dprintf) ("soundprobe %s: no table\n", argv[3]);
+		return;
+	}
+	memset (&rec, 0, sizeof(rec));
+	rec.s.size = Scene_Int (argv[4], 0, (int)sizeof(rec));
+	rec.s.entity = Scene_AnyInt (argv[5]);
+	rec.s.channel = Scene_AnyInt (argv[6]);
+	(void)strtol (argv[7], &end, 10);		// a whole number, or a name
+	rec.s.sound = *end ? Scene_Sound (argv[7]) : Scene_AnyInt (argv[7]);
+	rec.s.volume = Scene_AnyFloat (argv[8]);
+	rec.s.attenuation = Scene_AnyFloat (argv[9]);
+	rec.s.timeofs = Scene_AnyFloat (argv[10]);
+	rec.s.positioned = Scene_AnyInt (argv[11]);
+	rec.s.origin[0] = Scene_AnyFloat (argv[12]);
+	rec.s.origin[1] = Scene_AnyFloat (argv[13]);
+	rec.s.origin[2] = Scene_AnyFloat (argv[14]);
+	rec.s.flags = (uint32_t)Scene_AnyInt (argv[15]);
+	rec.s.start_ms = Scene_AnyInt (argv[16]);
+	rec.s.lowpass_hz = Scene_AnyInt (argv[17]);
+	rec.s.dry = Scene_AnyInt (argv[18]);
+	(gi.dprintf) ("soundprobe %s status=%d\n", argv[3], (int)t->Start (&rec.s));
+}
+
 // the server's file service (game/kp_file.h); a scene that uses it fails without it
 static const kp_file_draft1_t *Scene_FileService (const char *verb)
 {
@@ -2740,6 +2814,8 @@ static const struct
 	{ "traceent", Scene_TraceEntity },
 	{ "trace", Scene_Trace },
 	{ "tracebad", Scene_TraceBad },
+	{ "soundext", Scene_SoundExt },
+	{ "soundprobe", Scene_SoundProbe },
 	{ "fileload", Scene_FileLoad },
 	{ "filekeep", Scene_FileKeep },
 	{ "filesource", Scene_FileSource },

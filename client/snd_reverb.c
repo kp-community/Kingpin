@@ -40,7 +40,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #define RV_PROBE_DIST	1200		// how far the room is measured, in each of the six directions
 #define RV_MOVE_XY		32			// the listener has to move this far in the plane, or RV_MOVE_Z up or down, for a new measurement
 #define RV_MOVE_Z		48
-#define RV_JUMP			256			// a move this long is a jump (teleport): the measurement is not smoothed with the old one
+#define RV_JUMP			SND_TELEPORT_STEP	// a move this long is a jump (teleport): the measurement is not smoothed with the old one
 
 // delay times in ms: the two ears differ so the reverb is not the same sound twice
 static const float	rv_comb_ms[2][RV_COMBS] = {{29.7f, 37.1f, 41.1f, 43.7f}, {30.9f, 36.1f, 42.3f, 44.9f}};

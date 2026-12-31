@@ -23,9 +23,14 @@ events and the stuffed text of a KPNP demo's LEGACY units. A value that is out o
 #include "kpnp/codec/gamebytes.h"
 #include "kpnp/codec/negotiate.h"
 #include "../qcommon/movelevel.h"
+#include "../game/kp_sound.h"
 
 #define	KS_SOUND_MAX_ATTN	64.0f	// the widest attenuation a sound event may carry
 #define	KS_SOUND_MAX_OFFSET	64.0f	// the widest offset it may carry, in seconds
+
+// a sound event's KP_sound.flags reach the client's start as they are
+_Static_assert (SND_START_FIXED_PITCH == KP_SOUND_FIXED_PITCH && SND_START_UNOCCLUDED == KP_SOUND_UNOCCLUDED
+	&& SND_START_SKIP_SILENCE == KP_SOUND_SKIP_SILENCE, "the client's start flags are KP_sound.flags' bits");
 
 typedef struct
 {
@@ -87,6 +92,7 @@ static unsigned		ks_snap_no;
 static unsigned		ks_seen[MAX_EDICTS];
 
 static qboolean		ks_stuff_noted;		// a discarded stuffed command has been named in this level
+static qboolean		ks_sound_noted;		// a sound's KP_sound values left out have been named in this level
 
 // the tick of each of the last snapshots by its number, to find a snapshot's base among the frames held; the tick of the
 // snapshot before and of its base (-1 for none); ks_base_at, ks_prev_at and ks_pbase_at map an
@@ -170,7 +176,7 @@ qboolean CL_KpnpLevel (const kpnp_client_event *ev, clk_close_t *why)
 	memset (ks_seen, 0, sizeof(ks_seen));
 	memset (ks_snap_ticks, 0, sizeof(ks_snap_ticks));
 	ks_prev_tick = ks_prev_base_tick = -1;
-	ks_stuff_noted = false;
+	ks_stuff_noted = ks_sound_noted = false;
 
 	usec = ev->u.level.tick_len.v;
 	player = ev->u.level.player.v;
@@ -740,6 +746,18 @@ EVENTS AND A DEMO'S STUFFED TEXT
 ==============================================================================
 */
 
+// checks a sound event's KP_sound values (MSG_KpnpSoundAdditions): unknown flag bits are cleared, and a value outside
+// KP_DRAFT_SOUND_1's range becomes 0, so the sound plays without it. Named once a level on the console;
+// never a protocol error
+static void KS_SoundAdditions (msgk_sound_t *s)
+{
+	if (MSG_KpnpSoundAdditions (s) && !ks_sound_noted)
+	{
+		ks_sound_noted = true;
+		Com_Printf ("kp.sound: KP_sound values out of range are left out of this level's sounds\n");
+	}
+}
+
 // EVENT: a sound (kp.sound) is started
 qboolean CL_KpnpEvent (const kpnp_client_event *ev, clk_close_t *why)
 {
@@ -759,6 +777,7 @@ qboolean CL_KpnpEvent (const kpnp_client_event *ev, clk_close_t *why)
 			s.volume, s.attenuation, s.offset);
 	if (s.offset < 0 && s.offset > -1.0f / 64)
 		s.offset = 0;	// below the smallest step protocol 32 sends: no pitch change, as its byte gives
+	KS_SoundAdditions (&s);
 
 	CL_ServerSound (&s);
 	return true;
