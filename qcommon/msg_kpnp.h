@@ -172,6 +172,10 @@ const msgk_table_t *MSG_KpnpTableOf (int cs, int *index);	// configuration strin
 int MSG_KpnpEntryOf (int cs);
 // the table of that name, the entity extension's included; NULL for a name of no table of this engine's
 const msgk_table_t *MSG_KpnpTableNamed (const char *name);
+// the bytes a table's TABLEDEF, and a TABLESET of entry index of table number table with a value of length bytes, take
+// on stream 0: the message's type and length, then its body (KP-RFC 0003 6.2)
+int64_t MSG_KpnpTableDefBytes (const struct kpnp_table_desc *desc);
+int64_t MSG_KpnpTableSetBytes (int table, uint32_t index, int64_t length);
 
 // the rows of an entity and the player, for a level whose resource tables have sizes entries (NULL: protocol 32's). A
 // level with more than MAX_MODELS models has its parts staged as a parts.wide run instead of a parts run. A model or a

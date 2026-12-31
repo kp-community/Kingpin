@@ -22,6 +22,7 @@ See the GNU General Public License for more details.
 
 _Static_assert (KL_MAX_NUMBER == KP_ENTITY_LIGHT_MAX, "the engine's light numbers are the extension's");
 _Static_assert (KL_ENTRY_MAX == KP_ENTITY_LIGHT_ENTRY_MAX, "the engine's longest entry is the extension's");
+_Static_assert (KPNP_LIB_ENTRY_MOST <= KL_ENTRY_MAX, "what the protocol library sends is within the extension's bound");
 _Static_assert (sizeof(((kplight_t *)0)->cookie) == MAX_QPATH, "SEL_ReadBlock's text holds a light with any cookie");
 
 // a light number's lights: Z_Malloc'ed, as many as the number's text had blocks; length is their wire text's bytes
@@ -136,12 +137,13 @@ int32_t KP_EXT_CALL SV_LightDefine (int32_t light, const char *text)
 		return KP_ENTITY_BAD_LIGHT;
 	if (!text || !SEL_Read (light, text, NULL, 0, &read))
 		return KP_ENTITY_BAD_VALUE;
-	if (read.length > KL_ENTRY_MAX)
+	if (read.length > KPNP_LIB_ENTRY_MOST)
 		return KP_ENTITY_NO_ROOM;
 	if (read.count)
 	{
 		SEL_TableNeed (light, (int)read.length, &entries, &bytes);
-		if (!SV_TablesFit (NULL, entries + SV_PartLayoutEntries (), bytes + SV_PartLayoutTableBytes ()))
+		if (!SV_TablesFit (NULL, entries + SV_PartLayoutEntries (), bytes + SV_PartLayoutTableBytes ())
+			|| SV_KpnpLevelBytes (light, (int)read.length) > KPNP_LIB_LEVEL_MOST)
 			return KP_ENTITY_NO_ROOM;
 	}
 	SEL_Empty (light);
@@ -217,6 +219,13 @@ int SV_EntityLightLongest (void)
 		if (sel_lights[l].length > longest)
 			longest = sel_lights[l].length;
 	return longest;
+}
+
+int SV_EntityLightLength (int light)
+{
+	if (light < 1 || light > KL_MAX_NUMBER || !SV_EntNumbersThisLevel (&sel_numbers))
+		return 0;
+	return sel_lights[light].length;
 }
 
 int64_t SV_EntityLightTableBytes (void)

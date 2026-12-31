@@ -81,11 +81,19 @@ static qboolean SVK_HasBaseline (const entity_state_t *s)
 	return s->modelindex || s->effects || s->sound;
 }
 
+// the bytes of value that SVK_SetValue gives table t: a value over the table's length is given as one byte more
+static size_t SVK_ValueLength (const msgk_table_t *t, const char *value)
+{
+	const char	*end = memchr (value, 0, (size_t)t->length + 1);
+
+	return end ? (size_t)(end - value) : (size_t)t->length + 1;
+}
+
 // sets one entry of table t to value; the library refuses a value longer than the table's length
 static kpnp_result SVK_SetValue (kpnp_server *svk, const msgk_table_t *t, int entry, const char *value)
 {
 	return kpnp_server_table_set (svk, kpnp_table_id_of (t->table), kpnp_table_ix_of ((uint32_t)entry),
-		kpnp_span_of (value, end ? (size_t)(end - value) : (size_t)t->length + 1));
+		kpnp_span_of (value, SVK_ValueLength (t, value)));
 }
 
 // the configuration string index as its table's entry; KPNP_EMPTY for a string of no table
@@ -151,6 +159,32 @@ static kpnp_result SVK_DeclareStrings (kpnp_server *svk, int *count)
 		(*count)++;
 	}
 	return SVK_DeclareWide (svk, count);
+}
+
+// the stream 0 bytes of the TABLESETs SVK_DeclareStrings sends
+static int64_t SVK_StringsBytes (void)
+{
+	const msgk_table_t	*t;
+	const char			*value;
+	int64_t				bytes = 0;
+	int					i, entry, r;
+
+	for (i = 0; i < MAX_CONFIGSTRINGS; i++)
+	{
+		t = sv.configstrings[i][0] ? MSG_KpnpTableOf (i, &entry) : NULL;
+		value = !t ? NULL : t->rt ? SV_TableName (t->rt, entry) : sv.configstrings[i];
+		if (value)
+			bytes += MSG_KpnpTableSetBytes (t->table, (uint32_t)entry, (int64_t)SVK_ValueLength (t, value));
+	}
+	for (r = RT_MODELS; r < RT_NUM; r++)
+		for (i = RT_ClassicSize ((restable_t)r); i < SV_TableSize ((restable_t)r); i++)
+		{
+			value = SV_TableName ((restable_t)r, i);
+			t = SVK_ResourceTable ((restable_t)r);
+			if (value[0] && t)
+				bytes += MSG_KpnpTableSetBytes (t->table, (uint32_t)i, (int64_t)SVK_ValueLength (t, value));
+		}
+	return bytes;
 }
 
 // sets each defined layout's entry of KP_part_layouts to its text, and counts those set in count. An entry that cannot
@@ -253,6 +287,38 @@ static void SVK_TableSizes (int sizes[RT_NUM])
 	memset (sizes, 0, RT_NUM * sizeof(sizes[0]));
 	for (t = RT_MODELS; t < RT_NUM; t++)
 		sizes[t] = SV_TableSize ((restable_t)t);
+}
+
+// the LEVEL message, the classes and READY at their largest, framed: under 3,800 bytes with every optional field
+#define	SVK_LEVEL_RESERVE	4096
+
+_Static_assert (KPNP_VERSION_MAJOR == 0 && KPNP_VERSION_MINOR == 4, "KPNP_LIB_ENTRY_MOST and KPNP_LIB_LEVEL_MOST are "
+	"libkpnp 0.4's: set them for this libkpnp");
+
+int64_t SV_KpnpLevelBytes (int light, int length)
+{
+	const kpnp_table_desc	*tables;
+	size_t					num_tables, i;
+	int						sizes[RT_NUM], l, n, entries = 0, longest = 0, layouts = SV_PartLayoutEntries ();
+	int64_t					bytes = SVK_LEVEL_RESERVE + SVK_StringsBytes ();
+
+	for (l = 1; l <= KL_MAX_NUMBER; l++)
+	{
+		n = l == light ? length : SV_EntityLightLength (l);
+		if (!n)
+			continue;
+		bytes += MSG_KpnpTableSetBytes (MSGK_T_LIGHTS, (uint32_t)l, n);
+		entries = l + 1;
+		longest = n > longest ? n : longest;
+	}
+	for (l = 1; l < layouts; l++)
+		if (SV_PartLayout (l, &n))
+			bytes += MSG_KpnpTableSetBytes (MSGK_T_PART_LAYOUTS, (uint32_t)l, (int64_t)n * PL_GROUP_TEXT);
+	SVK_TableSizes (sizes);
+	tables = MSG_KpnpTableDescs (sizes, &(msgk_extra_sizes_t){layouts, entries, longest}, &num_tables);
+	for (i = 0; i < num_tables; i++)
+		bytes += MSG_KpnpTableDefBytes (&tables[i]);
+	return bytes;
 }
 
 // what the level's classes declare beyond protocol 32's fields, as MSGK_DECLARE_* flags: parts.wide for a model

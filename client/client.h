@@ -987,9 +987,9 @@ struct image_s *CL_RegisterLightImage (const char *name);
 //
 struct cllightframe_s;
 void CL_LightsClear (void);			// V_ClearScene: the scene has no lights
-// the map's lights the view's PVS can see (read from the map at the first scene after each CL_PrepMap): called once
 // CL_PrepMap: the map or the renderer is new. The scene's lights and the cookies' pictures were the old one's
 void CL_LightsMapPrepared (void);
+// the map's lights the view's PVS can see (read from the map at the first scene after each CL_PrepMap): called once
 // the scene's view is set
 void CL_AddMapLights (void);
 // the lights of light number light for entity number as drawn in frame (cl_lightcore.h)

@@ -617,6 +617,38 @@ const struct kpnp_table_desc *MSG_KpnpTableDescs (const int sizes[RT_NUM], const
 	return msgk_table_sized;
 }
 
+// the bytes v takes as a varint: seven bits a byte
+static int64_t MSGK_VarintBytes (uint64_t v)
+{
+	int64_t	n = 1;
+
+	while (v >= 0x80)
+	{
+		v >>= 7;
+		n++;
+	}
+	return n;
+}
+
+// a message of type with body bytes, framed
+static int64_t MSGK_Framed (uint32_t type, int64_t body)
+{
+	return MSGK_VarintBytes (type) + MSGK_VarintBytes ((uint64_t)body) + body;
+}
+
+int64_t MSG_KpnpTableDefBytes (const struct kpnp_table_desc *desc)
+{
+	const int64_t	name = (int64_t)strlen (desc->name);
+
+	return MSGK_Framed (KPNP_MSG_TABLEDEF, MSGK_VarintBytes (desc->id.v) + MSGK_VarintBytes ((uint64_t)name) + name
+		+ MSGK_VarintBytes (desc->entries) + MSGK_VarintBytes (desc->length));
+}
+
+int64_t MSG_KpnpTableSetBytes (int table, uint32_t index, int64_t length)
+{
+	return MSGK_Framed (KPNP_MSG_TABLESET, MSGK_VarintBytes ((uint64_t)table) + MSGK_VarintBytes (index) + length);
+}
+
 const msgk_table_t *MSG_KpnpTables (int *count)
 {
 	*count = MSGK_NUM_TABLES;

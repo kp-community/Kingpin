@@ -2375,7 +2375,8 @@ static const char *Lightprobe_Blocks (char *text, int count)
 
 // LightDefine's refusals of a bad text, on light number KP_ENTITY_LIGHT_MAX, which has no room on a level at the
 // bound, to show that the text is checked before the room; then of an entry past KP_ENTITY_LIGHT_ENTRY_MAX on light
-// number 1 (256 lights of 256 bytes each, where 255 fit). Both numbers end with no lights
+// number 1 (256 lights of 256 bytes each), and the longest entry the engine's protocol library sends today (127
+// lights). Both numbers end with no lights
 static void Lightprobe_Values (int room)
 {
 	static char	blocks[4 * 256 + 1];
@@ -2386,7 +2387,7 @@ static void Lightprobe_Values (int room)
 		Lightprobe_Line (lightprobe_texts[i].check,
 			entity_table->LightDefine (KP_ENTITY_LIGHT_MAX, lightprobe_texts[i].text), KP_ENTITY_BAD_VALUE);
 	Lightprobe_Line ("entry_past", entity_table->LightDefine (1, Lightprobe_Blocks (blocks, 256)), KP_ENTITY_NO_ROOM);
-	Lightprobe_Line ("entry_bound", entity_table->LightDefine (1, Lightprobe_Blocks (blocks, 255)),
+	Lightprobe_Line ("entry_bound", entity_table->LightDefine (1, Lightprobe_Blocks (blocks, 127)),
 		room > 1 ? KP_ENTITY_OK : KP_ENTITY_NO_ROOM);
 	Lightprobe_Line ("entry_empty", entity_table->LightDefine (1, ""), KP_ENTITY_OK);
 }

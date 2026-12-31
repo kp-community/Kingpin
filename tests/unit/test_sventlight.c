@@ -32,8 +32,11 @@ See the GNU General Public License for more details.
 //                           NO_ROOM: the budget asked with sizes NULL, the lights' entries and bytes  no_room
 //                           with this number's, plus the layouts' entries and bytes; an emptying
 //                           call never asks it
-//                           NO_ROOM for an entry past KL_ENTRY_MAX: 255 lights at the bound taken,    entry_bound
-//                           256 and 254 with a cookie refused, without asking the budget
+//                           NO_ROOM for an entry past KPNP_LIB_ENTRY_MOST: 127 lights at the bound    entry_bound
+//                           taken, 128, 127 with a cookie and 255 refused, without asking the budget
+//                           NO_ROOM when the level's declarations pass KPNP_LIB_LEVEL_MOST: asked     level_queue
+//                           after the budget with the light and its bytes; room for four full
+//                           entries, the fifth refused; in place of one, and after an emptying
 //                           OK: every key's value kept, intensity in the colour, the defaults        values
 //                           "", space and a comment empty a number; empty one not defined            empty
 //                           a refused call (BAD_VALUE, NO_ROOM) keeps the lights; a replaced         refused_keeps
@@ -69,6 +72,10 @@ extern int64_t	fake_fit_entries;
 extern int64_t	fake_fit_bytes;
 extern int		fake_layout_entries;	// fakes_entlight.c
 extern int64_t	fake_layout_bytes;
+extern int64_t	fake_level_bytes;
+extern int		fake_level_calls;
+extern int		fake_level_light;
+extern int		fake_level_length;
 extern int		fake_zone_blocks;
 
 game_export_t			*ge;
@@ -82,7 +89,7 @@ qboolean SV_GameLoaded (void)
 }
 
 // a game of num_edicts edicts, every one in use but TEST_UNUSED, at a new level's SpawnEntities (the window open, the
-// budget answering yes, the layouts' table empty)
+// budget answering yes, the layouts' table empty, the level's other declarations none)
 static void Start (int num_edicts)
 {
 	int		e;
@@ -104,6 +111,8 @@ static void Start (int num_edicts)
 	fake_fit_calls = 0;
 	fake_layout_entries = 0;
 	fake_layout_bytes = 0;
+	fake_level_bytes = 0;
+	fake_level_calls = 0;
 	sv.lev++;
 	SV_EntityLightBegin ();
 	TEST_CHECK_ (fake_zone_blocks == 0, "%d blocks held at a level's start", fake_zone_blocks);
@@ -345,24 +354,56 @@ static void test_no_room (void)
 	TEST_CHECK (SV_EntityLightEntries () == 0 && fake_zone_blocks == 0);
 }
 
-// a number's own entry is at most KL_ENTRY_MAX bytes, so one TABLESET of it fits the protocol's default message: 255
-// lights of the defaults are taken, 256, or 254 and one with a cookie, are NO_ROOM without the budget being asked
+// a number's own entry is at most KPNP_LIB_ENTRY_MOST bytes, what the protocol library sends in one message: 127
+// lights of the defaults are taken; 128, and 127 with a one-character cookie (two bytes more), are NO_ROOM without the
+// budget or the queue being asked
 static void test_entry_bound (void)
 {
 	Start (TEST_EDICTS);
-	TEST_CHECK (KL_ENTRY_MAX == 255 * KL_TEXT_MIN);
-	TEST_CHECK (DefineBlocks (1, KL_MAX_NUMBER, "") == KP_ENTITY_OK);
-	TEST_CHECK (fake_fit_calls == 1 && fake_fit_bytes == KL_ENTRY_MAX);
-	CheckCount (1, KL_MAX_NUMBER);
-	TEST_CHECK (SV_EntityLightLongest () == KL_ENTRY_MAX);
-	TEST_CHECK (DefineBlocks (2, KL_MAX_NUMBER + 1, "") == KP_ENTITY_NO_ROOM);
-	TEST_CHECK (DefineBlocks (2, KL_MAX_NUMBER - 1, "{ cookie a }") == KP_ENTITY_NO_ROOM);
-	TEST_CHECK (DefineBlocks (1, KL_MAX_NUMBER + 1, "") == KP_ENTITY_NO_ROOM);
-	TEST_CHECK (fake_fit_calls == 1);
-	CheckCount (1, KL_MAX_NUMBER);
+	TEST_CHECK (KPNP_LIB_ENTRY_MOST == 127 * KL_TEXT_MIN && KPNP_LIB_ENTRY_MOST < KL_ENTRY_MAX);
+	TEST_CHECK (DefineBlocks (1, 127, "") == KP_ENTITY_OK);
+	TEST_CHECK (fake_fit_calls == 1 && fake_fit_bytes == KPNP_LIB_ENTRY_MOST && fake_level_calls == 1);
+	CheckCount (1, 127);
+	TEST_CHECK (SV_EntityLightLongest () == KPNP_LIB_ENTRY_MOST);
+	TEST_CHECK (DefineBlocks (2, 128, "") == KP_ENTITY_NO_ROOM);
+	TEST_CHECK (DefineBlocks (2, 126, "{ cookie a }") == KP_ENTITY_NO_ROOM);
+	TEST_CHECK (DefineBlocks (1, 128, "") == KP_ENTITY_NO_ROOM);
+	TEST_CHECK (DefineBlocks (1, KL_MAX_NUMBER, "") == KP_ENTITY_NO_ROOM);		// KL_ENTRY_MAX's 255
+	TEST_CHECK (fake_fit_calls == 1 && fake_level_calls == 1);
+	CheckCount (1, 127);
 	CheckCount (2, 0);
-	TEST_CHECK (DefineBlocks (2, KL_MAX_NUMBER - 1, "{ }") == KP_ENTITY_OK);
-	TEST_CHECK (fake_fit_calls == 2 && fake_fit_entries == 3 && fake_fit_bytes == 2 * (int64_t)KL_ENTRY_MAX);
+	TEST_CHECK (DefineBlocks (2, 126, "{ }") == KP_ENTITY_OK);
+	TEST_CHECK (fake_fit_calls == 2 && fake_fit_entries == 3 && fake_fit_bytes == 2 * (int64_t)KPNP_LIB_ENTRY_MOST);
+}
+
+// NO_ROOM when the level's declarations with this entry would pass what the protocol library queues for a client
+// (KPNP_LIB_LEVEL_MOST): asked after the budget, with the light and its entry's bytes. With the level's other
+// declarations leaving room for four full entries, the fifth and then any light at all are refused; one put in place
+// of a full one, or after one is emptied, is taken
+static void test_level_queue (void)
+{
+	int		l;
+
+	Start (TEST_EDICTS);
+	fake_level_bytes = KPNP_LIB_LEVEL_MOST - 4 * (int64_t)KPNP_LIB_ENTRY_MOST;
+	for (l = 1; l <= 4; l++)
+		TEST_CHECK_ (DefineBlocks (l, 127, "") == KP_ENTITY_OK, "light %d", l);
+	TEST_CHECK (DefineBlocks (5, 127, "") == KP_ENTITY_NO_ROOM);
+	TEST_CHECK (fake_level_calls == 5 && fake_level_light == 5 && fake_level_length == KPNP_LIB_ENTRY_MOST);
+	TEST_CHECK (SV_LightDefine (5, TEST_BLOCK) == KP_ENTITY_NO_ROOM);
+	CheckCount (5, 0);
+	TEST_CHECK (SV_LightDefine (4, TEST_BLOCK) == KP_ENTITY_OK);		// in place of a full entry
+	TEST_CHECK (fake_level_light == 4 && fake_level_length == KL_TEXT_MIN);
+	TEST_CHECK (DefineBlocks (5, 126, "") == KP_ENTITY_OK);
+	TEST_CHECK (SV_LightDefine (6, TEST_BLOCK) == KP_ENTITY_NO_ROOM);
+	TEST_CHECK (SV_LightDefine (3, "") == KP_ENTITY_OK && fake_level_calls == 9);		// emptying is never refused
+	TEST_CHECK (SV_LightDefine (6, TEST_BLOCK) == KP_ENTITY_OK);
+	fake_tables_fit = false;
+	TEST_CHECK (SV_LightDefine (7, TEST_BLOCK) == KP_ENTITY_NO_ROOM && fake_level_calls == 10);	// the budget first
+	CheckCount (4, 1);
+	CheckCount (5, 126);
+	CheckCount (6, 1);
+	CheckCount (7, 0);
 }
 
 // test_values' first light: every key given, intensity folded into the colour
@@ -611,6 +652,7 @@ TEST_LIST =
 	{ "refusal_line", test_refusal_line },
 	{ "no_room", test_no_room },
 	{ "entry_bound", test_entry_bound },
+	{ "level_queue", test_level_queue },
 	{ "values", test_values },
 	{ "empty", test_empty },
 	{ "refused_keeps", test_refused_keeps },

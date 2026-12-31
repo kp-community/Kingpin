@@ -579,6 +579,10 @@ qboolean SV_KpnpServesWide (void);
 // say (ERR_DROP when it cannot: the level does not start; this is server code, never inside an extension call); a
 // listen server with sv_kpnp 0 prints that only the host can join
 void SV_KpnpWideLevel (void);
+// the bytes the level's declarations would take in a client's stream 0 queue if light number light's KP_lights entry
+// were length bytes (0: none) and every other table stayed as it is now: each table's definition and entries, and the
+// level message and the classes at their largest. The level's baselines and file list are not counted. 0 without KPNP
+int64_t SV_KpnpLevelBytes (int light, int length);
 
 //
 // sv_ccmds.c
@@ -711,10 +715,6 @@ void SV_EntityDirectionDrop (int number);	// entity number (1 to MAX_EDICTS - 1)
 // entity number's direction, [PITCH] and [YAW] from -180 to 180; false, with angles 0, for none or a number outside
 // 0 to MAX_EDICTS - 1
 qboolean SV_EntityDirection (int number, float angles[2]);
-// sv_partlayout.c: the level's part layouts and each entity's layout number (the layout calls of game/kp_entity.h)
-// a level starts with no layout and no entity's number; LayoutDefine is allowed until SV_PartLayoutSpawned or
-// SV_PartLayoutShutdown
-void SV_PartLayoutBegin (void);
 // sv_entnumbers.c: the numbers entities carry for one of the extension's numbered stores (part layouts, lights): each
 // entity's number, the level they are kept for, and whether that level's SpawnEntities is running
 typedef struct
@@ -730,6 +730,10 @@ qboolean SV_EntNumbersThisLevel (const sventnumbers_t *n);
 int32_t SV_EntNumberSet (sventnumbers_t *n, int32_t entity, int32_t number, int max, int32_t bad_number);
 // entity number's number: 0 for none, a number outside 0 to MAX_EDICTS - 1, or another level
 int SV_EntNumber (const sventnumbers_t *n, int number);
+// sv_partlayout.c: the level's part layouts and each entity's layout number (the layout calls of game/kp_entity.h)
+// a level starts with no layout and no entity's number; LayoutDefine is allowed until SV_PartLayoutSpawned or
+// SV_PartLayoutShutdown
+void SV_PartLayoutBegin (void);
 void SV_PartLayoutSpawned (void);		// SpawnEntities has returned: LayoutDefine answers BAD_TIME
 void SV_PartLayoutShutdown (void);		// the game is shut down: layouts and numbers cleared, LayoutDefine closed
 void SV_PartLayoutNumbersClear (void);	// the level's saved entities are read: no entity has a number; layouts stay
@@ -754,6 +758,7 @@ void SV_EntityLightDrop (int number);	// entity number (1 to MAX_EDICTS - 1) has
 const kplight_t *SV_EntityLights (int light, int *count);
 int SV_EntityLightEntries (void);		// KP_lights' entries: the highest light number defined plus one; 0 for none
 int SV_EntityLightLongest (void);		// the length of KP_lights' longest entry, in bytes; 0 for none
+int SV_EntityLightLength (int light);	// light number light's KP_lights entry, in bytes; 0 for none
 int64_t SV_EntityLightTableBytes (void);	// the bytes of KP_lights' values as they stand
 // entity number's light number: 0 for none or a number outside 0 to MAX_EDICTS - 1
 int SV_EntityLight (int number);

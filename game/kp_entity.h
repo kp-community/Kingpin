@@ -423,7 +423,9 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //                registered after the call can still take the level past the bytes bound with the lights; a light
 //                number whose entry is then not sent draws no lights on KPNP clients. Also NO_ROOM: the number's own
 //                entry (below) would be longer than KP_ENTITY_LIGHT_ENTRY_MAX bytes, so that one table entry always
-//                fits in one KPNP message of KP-RFC 0003 Section 4.5's default size
+//                fits in one KPNP message of KP-RFC 0003 Section 4.5's default size. LightDefine may also answer
+//                NO_ROOM for a shorter entry while the engine's protocol library cannot carry one that long, or when
+//                the level's declarations with this entry would pass what that library can queue for a client
 //   OK           the number holds the lights, its values as given; a text with no block empties it, and is never
 //                refused for room
 // Once a light is defined, a later SizesDeclare (KP_DRAFT_TABLES_1) in the same SpawnEntities counts the lights'

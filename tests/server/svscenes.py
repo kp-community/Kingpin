@@ -5024,7 +5024,7 @@ LIGHT_PROBE = (
 LIGHT_PROBE_FULL = ("entry_bound 5", "room 5", "set_ok 5")
 LIGHT_PROBE_LATE = ("late 7", "late_first 7", "entity_late 0")
 LIGHT_TABLE = "table id=13 name=KP_lights entries="  # the scripted KPNP client's line of the table's declaration
-LIGHT_ENTRY_MAX = 65280  # KP_ENTITY_LIGHT_ENTRY_MAX: a light number's entry, in bytes, at most
+LIGHT_ENTRY_MOST = 32512  # KPNP_LIB_ENTRY_MOST: the longest entry of a light number this server's libkpnp sends
 LIGHT_WORDS = 32  # a light's words in KP_lights as this server writes them, its word count first
 
 
@@ -5133,7 +5133,7 @@ LIGHT_1 = (
     ),
 )
 LIGHT_3 = (Light(kind="spot", cone=40, aim="converge", converge=(50, 400), angles=(10, -20, 0)),)
-LIGHT_2_COUNT = 255  # light 2: as many lights of the defaults as fill an entry to LIGHT_ENTRY_MAX
+LIGHT_FULL = (Light(),) * 127  # as many lights of the defaults as fill an entry to LIGHT_ENTRY_MOST
 
 
 def define_light(add: Callable[..., None], frame: int, light: int, lights: tuple[Light, ...]) -> None:
@@ -5175,7 +5175,8 @@ def entity_light_play(s: Scenario) -> None:
     layout_world(next_line, 0)
     define_light(next_line, 0, 1, LIGHT_1)
     define_light(next_line, 0, 3, LIGHT_3)
-    define_light(next_line, 0, 2, (Light(),) * LIGHT_2_COUNT)
+    define_light(next_line, 0, 2, LIGHT_FULL)
+    define_light(next_line, 0, 2, (Light(),) * 128)  # NO_ROOM: one light more
     next_line(0, "lightset", LA, 1)
     next_line(0, "lightset", LB, 3)
     next_line(10, "lightset", LA, 3)
@@ -5209,10 +5210,11 @@ def entity_light() -> Scenario:
     no table. The second level's game looks the table up as the map spawns and defines no light: the entity class ends
     with the extension's fields, KP_light last, no KP_lights table is declared, every check of the probe answers as the
     extension's rules say (BAD_TIME from a later frame), and the client is sent a number the game gives an entity
-    though no light is defined. On the third the game defines light numbers 1 (two lights), 3 (one) and 2 (255 lights
-    of the defaults, an entry of 65,280 bytes, the most one can be) as the map spawns: the client is sent the table
-    with 4 entries and the three entries, bit for bit, and each number the game gives, changes and takes away, the
-    number past the table's entries, and none for an entity the game frees and spawns again. The fourth level
+    though no light is defined. On the third the game defines light numbers 1 (two lights), 3 (one) and 2 (127 lights
+    of the defaults, an entry of 32,512 bytes, the most this server's protocol library sends) as the map spawns, then
+    light 2 again with 128 lights, which LightDefine answers NO_ROOM: the client is sent the table with 4 entries and
+    the three entries, bit for bit (light 2's of 127 lights), and each number the game gives, changes and takes away,
+    the number past the table's entries, and none for an entity the game frees and spawns again. The fourth level
     defines no light: no table, no entity keeps its number, and a number the game gives is sent. On the fifth the game
     declares wide tables at the bound: LightDefine answers NO_ROOM (the probe's room checks too), and no table is
     declared."""
@@ -5267,11 +5269,39 @@ def entity_light() -> Scenario:
     )
     s.expect_kpnp(1, lights_line(1, LIGHT_1))
     s.expect_kpnp(1, lights_line(3, LIGHT_3))
-    s.expect_kpnp(1, f"lights 2 len={LIGHT_ENTRY_MAX} {Light().text() * 3}")
+    s.expect_kpnp(1, f"lights 2 len={LIGHT_ENTRY_MOST} {Light().text() * 3}")
     s.expect_kpnp_count(1, LIGHT_TABLE, 1)
     s.expect_kpnp_count(1, "lights ", 3)
     s.expect_kpnp_count(1, "light e=", 13)
     s.expect_no_kpnp(1, "closed reason=2")
+    return s
+
+
+@scenario
+def entity_light_queue() -> Scenario:
+    """A KPNP client joins a level whose game defines light numbers 1 to 8 as the map spawns, each 127 lights of the
+    defaults (32,512 bytes, the longest entry this server's protocol library sends). The first seven are taken; the
+    eighth would take the level's declarations past what the library can queue for a client, and LightDefine answers
+    NO_ROOM. The client is sent the table with 8 entries and the seven entries bit for bit, is not dropped, and leaves
+    with its own close."""
+    s = new(entity_light_queue, 6000)
+    s.set("sv_kpnp", "1")
+    s.client(500, 5000, options=("kpnp",)).move(4500)
+    s.sv(0, "enttable")
+    layout_world(s.sv, 0)
+    for light in range(1, 9):
+        define_light(s.sv, 0, light, LIGHT_FULL)
+    s.sv(10, "lightset", LA, 7)
+    s.expect_con("lightdef 0")
+    s.expect_con("lightdef 5")  # NO_ROOM
+    s.expect_kpnp(1, LIGHT_TABLE + "8")
+    for light in range(1, 8):
+        s.expect_kpnp(1, f"lights {light} len={LIGHT_ENTRY_MOST} {Light().text() * 3}")
+    s.expect_kpnp_count(1, "lights ", 7)
+    s.expect_kpnp(1, light_line(LA, 7))
+    s.expect_no_kpnp(1, "closed reason=2")
+    s.expect_left(1)
+    s.expect_clean(1)
     return s
 
 
