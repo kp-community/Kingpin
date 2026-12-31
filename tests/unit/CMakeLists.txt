@@ -78,8 +78,9 @@ kp_unit_test(console)
 kp_unit_test(kpassets ../../qcommon/kpassets.c)
 kp_unit_test(svext ../../server/sv_ext.c)
 kp_unit_test(svgamefile ../../server/sv_gamefile.c)
-# a game library's sounds: the server's side of the extension (sv_sound.c), against a fake registry
-kp_unit_test(svsound ../../server/sv_sound.c)
+# a game library's sounds: the server's side of the extension (sv_sound.c) and its sending (sv_send.c), against a fake
+# registry, level and KPNP send
+kp_unit_test(svsound ../../server/sv_sound.c ../../server/sv_send.c ../../qcommon/msg.c)
 # the sections of the GameSpy query reply (test_svgamespy.c includes sv_gamespy.c, so no source is listed; on Windows its
 # sockets need ws2_32)
 kp_unit_test(svgamespy)

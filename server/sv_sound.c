@@ -14,16 +14,98 @@ See the GNU General Public License for more details.
 */
 // sv_sound.c: a game library's sounds, the extension KP_DRAFT_SOUND_1 (game/kp_sound.h).
 //
-// The table is offered at start-up. Start answers UNAVAILABLE: the server does not serve the call yet. Whether the
-// loaded library has looked the extension up decides whether a level declares kp.sound's KP_sound fields. Called on
-// the main thread only.
+// The table is offered at start-up. Start checks a record and sends its sound as gi.sound does, with the additions
+// for KPNP clients. Whether the loaded library has looked the extension up decides whether a level declares kp.sound's
+// KP_sound fields. Called on the main thread only.
 
 #include "server.h"
 #include "../game/kp_sound.h"
 
+// gi.sound's ranges (SV_StartSound), which Start keeps
+#define SV_SOUND_ATTENUATION_MAX	4
+#define SV_SOUND_TIMEOFS_MIN		-3.5
+#define SV_SOUND_TIMEOFS_MAX		0.255
+#define SV_SOUND_DRY_MAX			255		// dry is out of 255
+
+// true for a value from lo to hi; false for one outside it and for a value that is not a number
+static qboolean SV_SoundInRange (double v, double lo, double hi)
+{
+	return v >= lo && v <= hi;
+}
+
+// a number of an entity of the library's that is in use; the world always is
+static qboolean SV_SoundEntityGood (int32_t entity)
+{
+	if (!SV_GameLoaded () || entity < 0 || entity >= ge->num_edicts || entity >= MAX_EDICTS)
+		return false;
+	return entity == 0 || EDICT_NUM (entity)->inuse;
+}
+
+// an index of the level's sound table whose name is set
+static qboolean SV_SoundIndexGood (int32_t sound)
+{
+	return sound >= 1 && sound < SV_TableSize (RT_SOUNDS) && SV_TableName (RT_SOUNDS, sound)[0];
+}
+
+// the origin of a positioned sound: each coordinate a number within KP_SOUND_ORIGIN_MAX
+static qboolean SV_SoundOriginGood (const float *origin)
+{
+	int		i;
+
+	for (i = 0; i < 3; i++)
+		if (!SV_SoundInRange (origin[i], -KP_SOUND_ORIGIN_MAX, KP_SOUND_ORIGIN_MAX))
+			return false;
+	return true;
+}
+
+// every member but the entity within the range the header gives it, in the header's order
+static qboolean SV_SoundValuesGood (const kp_sound_t *s)
+{
+	return SV_SoundIndexGood (s->sound)
+		&& SV_SoundInRange (s->channel, 0, KP_SOUND_CHANNEL_MAX)
+		&& SV_SoundInRange (s->volume, 0, 1)
+		&& SV_SoundInRange (s->attenuation, 0, SV_SOUND_ATTENUATION_MAX)
+		&& SV_SoundInRange (s->timeofs, SV_SOUND_TIMEOFS_MIN, SV_SOUND_TIMEOFS_MAX)
+		&& (s->positioned == 0 || s->positioned == 1)
+		&& (!s->positioned || SV_SoundOriginGood (s->origin))
+		&& !(s->flags & ~KP_SOUND_FLAGS_ALL)
+		&& SV_SoundInRange (s->start_ms, 0, KP_SOUND_START_MAX_MS)
+		&& (!s->lowpass_hz || SV_SoundInRange (s->lowpass_hz, KP_SOUND_LOWPASS_MIN, KP_SOUND_LOWPASS_MAX))
+		&& SV_SoundInRange (s->dry, 0, SV_SOUND_DRY_MAX);
+}
+
+// Start: the record copied as far as both sizes reach, checked in the header's order, then sent as gi.sound sends a
+// sound, with the additions
 static int32_t KP_EXT_CALL SV_SoundStart (const kp_sound_t *sound)
 {
-	return KP_SOUND_UNAVAILABLE;
+	kp_sound_t		s;
+	msgk_sound_t	out;
+
+	if (!sound || sound->size < KP_SOUND_SIZE_MIN)
+		return KP_SOUND_BAD_VALUE;
+	memset (&s, 0, sizeof(s));
+	memcpy (&s, sound, sound->size < sizeof(s) ? sound->size : sizeof(s));
+	if (!SV_SoundEntityGood (s.entity))
+		return KP_SOUND_BAD_ENTITY;
+	if (!SV_SoundValuesGood (&s))
+		return KP_SOUND_BAD_VALUE;
+
+	memset (&out, 0, sizeof(out));
+	out.index = (uint32_t)s.sound;
+	out.volume = s.volume;
+	out.attenuation = s.attenuation;
+	out.offset = s.timeofs;
+	if (s.positioned)
+	{
+		out.flags = MSGK_SOUND_POSITIONED;
+		VectorCopy (s.origin, out.origin);
+	}
+	out.start_ms = (uint32_t)s.start_ms;
+	out.lowpass_hz = (uint32_t)s.lowpass_hz;
+	out.dry = (uint32_t)s.dry;
+	out.play_flags = s.flags;
+	SV_SendSound (EDICT_NUM (s.entity), s.channel, &out);
+	return KP_SOUND_OK;
 }
 
 static const kp_sound_draft1_t	sound_table = { sizeof(kp_sound_draft1_t), SV_SoundStart };

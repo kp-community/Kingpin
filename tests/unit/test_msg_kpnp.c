@@ -1179,6 +1179,38 @@ static void test_sound_round_trip (void)
 	wire_sound = NULL;
 }
 
+// the widest origin KP_DRAFT_SOUND_1's Start accepts (KP_SOUND_ORIGIN_MAX, game/kp_sound.h), which a wide level's
+// units reach: 2^28, as many eighths as a 32-bit integer holds plus one
+#define WIRE_SOUND_ORIGIN_MAX	268435456.0f
+
+// a sound at that origin, of either sign, comes over a connection exact
+static void test_sound_origin_bound (void)
+{
+	static msgk_player_t	player;
+	static player_state_t	ps;
+	static wire_t			wire;
+	msgk_sound_t			sound;
+	pmwide_t				pmw = {{0}};
+
+	memset (&ps, 0, sizeof(ps));
+	ps.fov = 90;
+	MSG_KpnpPlayerRow (&player, &ps, &pmw, false);
+	memset (&sound, 0, sizeof(sound));
+	sound.index = 1;
+	sound.entity = WIRE_PLAYER;
+	sound.flags = MSGK_SOUND_POSITIONED;
+	sound.volume = 1;
+	sound.attenuation = 1;
+	VectorSet (sound.origin, WIRE_SOUND_ORIGIN_MAX, -WIRE_SOUND_ORIGIN_MAX, -1.125f);
+	wire_sound = &sound;
+	wire_run (0, 0, &player, &wire);
+	TEST_CHECK (wire.sound_sent && wire.heard && !wire.closed);
+	TEST_CHECK_ (wire.sound.origin[0] == sound.origin[0] && wire.sound.origin[1] == sound.origin[1]
+		&& wire.sound.origin[2] == sound.origin[2], "origin %.3f %.3f %.3f", wire.sound.origin[0],
+		wire.sound.origin[1], wire.sound.origin[2]);
+	wire_sound = NULL;
+}
+
 /*
 ==============================================================================
 
@@ -2394,6 +2426,7 @@ TEST_LIST =
 	{ "layout_wire", test_layout_wire },
 	{ "sound_fields", test_sound_fields },
 	{ "sound_round_trip", test_sound_round_trip },
+	{ "sound_origin_bound", test_sound_origin_bound },
 	{ "tables_named", test_tables_named },
 	{ "tables_cover", test_tables_cover },
 	{ "table_descs", test_table_descs },

@@ -2059,12 +2059,12 @@ ACTION MESSAGES
 ==================
 CL_ServerSound
 
-Starts a sound the server sent
+Starts a sound the server sent. Its KP_sound values have been checked (KPNP) or are zero (protocol 32)
 ==================
 */
 void CL_ServerSound (const msgk_sound_t *s)
 {
-	vec3_t	pos;
+	snd_start_t	start;
 
 	if (s->entity >= MAX_EDICTS)
 		Com_Error (ERR_DROP,"CL_ServerSound: ent = %i", (int)s->entity);
@@ -2075,9 +2075,23 @@ void CL_ServerSound (const msgk_sound_t *s)
 	if (!cl.sound_precache[s->index])
 		return;
 
-	VectorCopy (s->origin, pos);
-	S_StartSound ((s->flags & MSGK_SOUND_POSITIONED) ? pos : NULL, s->entity, s->channel, cl.sound_precache[s->index],
-		s->volume, s->attenuation, s->offset);
+	memset (&start, 0, sizeof(start));
+	if (s->flags & MSGK_SOUND_POSITIONED)
+	{
+		VectorCopy (s->origin, start.origin);
+		start.positioned = true;
+	}
+	start.entnum = (int)s->entity;
+	start.entchannel = (int)s->channel;
+	start.sfx = cl.sound_precache[s->index];
+	start.volume = s->volume;
+	start.attenuation = s->attenuation;
+	start.timeofs = s->offset;
+	start.start_ms = (int)s->start_ms;
+	start.lowpass_hz = (int)s->lowpass_hz;
+	start.dry = (int)s->dry;
+	start.flags = (int)s->play_flags;
+	S_StartSoundParams (&start);
 }
 
 /*
