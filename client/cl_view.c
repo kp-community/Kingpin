@@ -121,7 +121,8 @@ static void V_RecordSource (int kind, int number, int part, int owner)
 	src->owner = owner;
 }
 
-// the key an entry of kind and number has: a server entity's number + 1, the client's own for the view weapon, else 0
+// the key (rlights.h) of a scene entry of kind and number: a server entity's number + 1, the client's own
+// entity's for the view weapon, else 0
 static int V_EntityKey (int kind, int number)
 {
 	if (kind == KP_SCENE_SERVER)
@@ -555,9 +556,10 @@ Call before entering a new level, or after changing dlls
 */
 #define LOAD_MS(since)	((int)((KPLog_Time () - (since)) * 1000.0 + 0.5))	// CL_PrepRefresh's phase times
 
-// the map's file before the world is registered: a demo's collision map is loaded here (its server loads none); after a change
-// of the asset sources the file is checked against the server's checksum, or the connection ends. The map is given a
-// prep_serial no earlier preparation had (CL_ClearState empties cl at each map), so what was read from it is read again
+// the map's file before the world is registered: a demo's collision map is loaded here (its server loads none); after
+// a change of the asset sources the file is checked against the server's checksum, or the connection ends. Each call
+// gives cl.prep_serial a value it never had, so that what the client read from the map (its lights) is read again;
+// the count is kept here because CL_ClearState clears cl
 static void CL_PrepMap (void)
 {
 	static int	preparations;

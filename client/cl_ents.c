@@ -2309,8 +2309,8 @@ static void CL_AddEntityFlames (entity_t *ent, entity_state_t *s1)
 	}
 }
 
-// where light part part (0 to 7 a model part, 8 the entity's own model, 9 the attached models) of the entity
-// CL_PartDrawBegin began, drawn as ent, is placed: the origin and angles CL_PartPose lays that part out with
+// the origin and angles CL_PartPose gives a light's part (0 to 7 a model part, 8 the entity's own model, 9 the
+// attached models) of ent, the entity CL_PartDrawBegin began
 static void CL_PartFrame (const entity_t *ent, int part, vec3_t origin, vec3_t angles)
 {
 	static const int	scene_part[KL_MAX_PART + 1] =
@@ -2322,8 +2322,9 @@ static void CL_PartFrame (const entity_t *ent, int part, vec3_t origin, vec3_t a
 	VectorCopy (posed.angles, angles);
 }
 
-// the frame the lights of entity s1, drawn as ent (CL_PartDrawBegin has begun it), hang from. view: the view's origin
-// and angles when it is from the entity's eye, else NULL. dir holds the direction frame->direction points at
+// the frame the lights of entity s1 hang from, drawn as ent (CL_PartDrawBegin has begun it). view: the view's
+// origin and angles when it is from the entity's eye, else NULL. dir is the caller's room for the direction, which
+// frame->direction then points at
 static void CL_EntityLightFrame (const entity_state_t *s1, const entity_t *ent, const float *view, float dir[2],
 	cllightframe_t *frame)
 {
@@ -2341,7 +2342,7 @@ static void CL_EntityLightFrame (const entity_state_t *s1, const entity_t *ent, 
 }
 
 // the lights entity s1 carries (cl_entlights), drawn as ent; view as CL_EntityLightFrame's
-static void CL_EntityLightsAdd (const entity_state_t *s1, const entity_t *ent, const float *view)
+static void CL_AddLightsAsDrawn (const entity_state_t *s1, const entity_t *ent, const float *view)
 {
 	cllightframe_t	frame;
 	float			dir[2];
@@ -2358,7 +2359,7 @@ static void CL_EntityDrawBegin (entity_state_t *s1, entity_t *ent)
 	if (s1->number != cl.playernum+1)
 		CL_AddEntityFlames (ent, s1);
 	if (cl_entlights[s1->number])
-		CL_EntityLightsAdd (s1, ent, NULL);
+		CL_AddLightsAsDrawn (s1, ent, NULL);
 }
 
 // the client's own entity in first person, whose lights wait for this scene's view (s1 NULL: none)
@@ -2389,7 +2390,7 @@ static void CL_AddViewLights (void)
 		VectorCopy (cl.refdef.vieworg, view);
 		VectorCopy (cl.refdef.viewangles, angles);
 		CL_PartDrawBegin (cl_ownlights.s1, &cl_ownlights.ent);
-		CL_EntityLightsAdd (cl_ownlights.s1, &cl_ownlights.ent, view);
+		CL_AddLightsAsDrawn (cl_ownlights.s1, &cl_ownlights.ent, view);
 		cl_ownlights.s1 = NULL;
 	}
 	CL_AddMapLights ();
@@ -3433,12 +3434,12 @@ void CL_AddEntities (void)
 
 	module_predicted = CL_ModulePredicts ();
 	V_SceneAssembling ();
+	CL_AddLightStyles ();
 	CL_AddPacketEntities (&cl.frame);
 	CL_AddTEnts ();
 	CL_AddParticles ();
 	CL_AddParticles2 ();	/* second particle list */
 	CL_AddDLights ();
-	CL_AddLightStyles ();
 	CL_CalcViewValues ();
 	CL_AddViewLights ();
 }

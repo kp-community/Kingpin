@@ -31,6 +31,7 @@ See the GNU General Public License for more details.
 
 // the share of its direction's pitch this client turns a player's own parts by
 #define CL_DIR_PITCH_SHARE	(1.0f / 3.0f)
+#define	CL_SCALE_LIFT		24.0f	// the renderer lifts a model by this many units for each unit of its scale value
 
 // the direction at frac between the frame before (prev) and the last (current), each angle the shortest way round
 // (LerpAngle); current's alone when prev has none. False, out untouched, when current has none

@@ -37,16 +37,19 @@ typedef struct cllightframe_s
 	vec3_t		part_origin[KL_MAX_PART + 1], part_angles[KL_MAX_PART + 1];
 	const float	*view;				// the view, when it is from this entity: origin [3] then angles [3]; else NULL
 	int			left_handed;		// the player's hand is 1
-	float		converge_distance;	// KL_AIM_CONVERGE: how far along the aim line the point lies (the shell's trace)
 } cllightframe_t;
 
-// light into out (world space) for an entity drawn as frame says, its colour times style (rgb, 0 to 2 each), and into
-// anchor the origin of the frame it hangs from: 1, or 0 when the light is dark (every component of the colour 0) or a
-// number of the result is not finite
-int		CL_LightResolve (const kplight_t *light, const cllightframe_t *frame, const float *style, rlight_t *out,
-			vec3_t anchor);
+// light into out (world space) for an entity drawn as frame says (converge_distance: how far along the aim line a
+// KL_AIM_CONVERGE light's point lies), its colour times style (rgb, 0 to 2 each), and into anchor the origin of the
+// frame it hangs from: 1, or 0 when the light is dark (every component of the colour 0) or a number of the result is
+// not finite
+int		CL_LightResolve (const kplight_t *light, const cllightframe_t *frame, float converge_distance, const float *style,
+			rlight_t *out, vec3_t anchor);
 // a map's light: the same for KL_ATTACH_WORLD
 int		CL_LightResolveWorld (const kplight_t *light, const float *style, rlight_t *out);
+// the line a KL_AIM_CONVERGE light aims along, for a frame that has a direction: from the view along the view's
+// forward when the frame has a view, else from the entity's origin along its direction
+void	CL_LightAimLine (const cllightframe_t *frame, vec3_t start, vec3_t forward);
 // the kp_light entities of a map's entity text into out (room for max; NULL: counts only), each entity's target turned
 // into angles and its angle or mangle read: their count. A block that is refused is left out and named to refused
 // (its place among the text's blocks, and the key, NULL for the block itself), which may be NULL

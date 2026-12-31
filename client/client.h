@@ -969,6 +969,7 @@ extern int		r_numlightpaints;		// count of that list, cleared by V_ClearScene
 // the key of each entry of the scene's entity list, in its order (rlights.h: a server entity's number + 1, the client's
 // own for the view weapon, else 0)
 extern int		r_entity_keys[MAX_ENTITIES];
+extern lightstyle_t	r_lightstyles[MAX_LIGHTSTYLES];	// this scene's light styles, as the renderer is given them
 extern int		r_numweatherparticles;	// count of V_AddParticle2's array (refdef num_weather_particles), cleared by V_ClearScene
 void V_AddLight (vec3_t org, float intensity, float r, float g, float b);
 void V_AddLightPaint (vec3_t org, float radius, float p3, float p4, float p5, float p6);	// a lightpaint source for the renderer at org: the radius and four more values
@@ -984,8 +985,8 @@ struct image_s *CL_RegisterLightImage (const char *name);
 //
 struct cllightframe_s;
 void CL_LightsClear (void);			// V_ClearScene: the scene has no lights
-// CL_AddEntities, after the packet entities: the map's lights (read from the map at the first scene after each
-// CL_PrepMap)
+// the map's lights the view's PVS can see (read from the map at the first scene after each CL_PrepMap): called once
+// the scene's view is set
 void CL_AddMapLights (void);
 // the lights of light number light for entity number as drawn in frame (cl_lightcore.h)
 void CL_AddEntityLights (int number, int light, const struct cllightframe_s *frame);

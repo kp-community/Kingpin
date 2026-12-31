@@ -136,7 +136,7 @@ kp_unit_test(svpartlayout ../../server/sv_partlayout.c ../../server/sv_ext.c ../
 kp_unit_test(kplight ../../qcommon/kplight.c)
 kp_unit_test(sventlight ../../server/sv_entlight.c ../../server/sv_ext.c ../../qcommon/kplight.c fakes_entlight.c)
 # a light placed as the scene draws it, and a map's kp_light entities read (client/cl_lightcore.c)
-kp_unit_test(cllightcore ../../client/cl_lightcore.c ../../qcommon/kplight.c)
+kp_unit_test(cllightcore ../../client/cl_lightcore.c ../../qcommon/kplight.c ../../qcommon/cmobox.c ../../qcommon/cmhull.c)
 foreach(_t movecode movecode_tape movelevel svmove movecode_vehicle)
 	target_link_libraries(test_${_t} PRIVATE kp_wamr)
 endforeach()

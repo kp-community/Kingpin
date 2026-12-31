@@ -15,13 +15,14 @@ See the GNU General Public License for more details.
 // cl_lightcore.c: a light placed in the world as the scene draws it, and a map's kp_light entities read into lights
 // (cl_lightcore.h). Axes are forward, left and up, as a model's are (game/kp_entity.h).
 #include <math.h>
-#include <stdio.h>
 #include <string.h>
 #include "cl_lightcore.h"
+#include "cl_dircore.h"
+#include "../qcommon/cmobox.h"
 
-#define	CL_LIGHT_LIFT		24.0f		// the renderer lifts a model by this many units for each unit of its scale value
-#define	CL_LIGHT_SHORT		1e-4f		// a turn to a direction shorter than this is no turn
-#define	CL_TARGET_BATCH		32			// the targets one pass over a map's blocks looks for
+#define	CL_LIGHT_SHORT		1e-4f			// a vector shorter than this has no direction
+#define	CL_LIGHT_OPPOSITE	(-1 + 1e-4f)	// two unit vectors whose dot product is below this point opposite ways
+#define	CL_TARGET_BATCH		32				// the targets one pass over a map's blocks looks for
 
 /*
 ==============================================================================
@@ -31,17 +32,7 @@ PLACING A LIGHT
 ==============================================================================
 */
 
-// the axes a model with these angles is drawn along: the roll is the other way to a view's
-static void CL_LightModelAxes (const vec3_t angles, vec3_t axes[3])
-{
-	vec3_t	turn, right;
-
-	VectorSet (turn, angles[PITCH], angles[YAW], -angles[ROLL]);
-	AngleVectors (turn, axes[0], right, axes[2]);
-	VectorNegate (right, axes[1]);
-}
-
-// the axes of a view with these angles
+// the forward, left and up axes of a view with these angles
 static void CL_LightViewAxes (const float *angles, vec3_t axes[3])
 {
 	vec3_t	turn, right;
@@ -51,7 +42,7 @@ static void CL_LightViewAxes (const float *angles, vec3_t axes[3])
 	VectorNegate (right, axes[1]);
 }
 
-// base plus k times v given along axes, into out
+// out = base + k (v[0] forward + v[1] left + v[2] up), for the three axes given
 static void CL_LightAlong (const vec3_t base, vec3_t axes[3], const vec3_t v, float k, vec3_t out)
 {
 	int		i;
@@ -60,16 +51,9 @@ static void CL_LightAlong (const vec3_t base, vec3_t axes[3], const vec3_t v, fl
 		out[i] = base[i] + k * (v[0] * axes[0][i] + v[1] * axes[1][i] + v[2] * axes[2][i]);
 }
 
-static void CL_LightCross (const vec3_t a, const vec3_t b, vec3_t out)
-{
-	out[0] = a[1] * b[2] - a[2] * b[1];
-	out[1] = a[2] * b[0] - a[0] * b[2];
-	out[2] = a[0] * b[1] - a[1] * b[0];
-}
-
-// the frame a light hangs from: the view's on the client whose view it is when the light has a view_offset, else the
-// frame attach names, its offset grown with the entity's scale as its model is (the renderer's lift included). The
-// light's origin and its frame's axes and origin (anchor): false for an attach no light on an entity has
+// where a light hangs: its origin, and the axes and origin (anchor) of the frame it hangs from. That frame is the view's
+// for a light with a view_offset on the client whose view it is, else the one attach names; the offset grows with the
+// entity's scale as a model does. False for attach world
 static qboolean CL_LightFrame (const kplight_t *light, const cllightframe_t *frame, vec3_t origin, vec3_t axes[3],
 	vec3_t anchor)
 {
@@ -95,37 +79,36 @@ static qboolean CL_LightFrame (const kplight_t *light, const cllightframe_t *fra
 	}
 	else if (light->attach != KL_ATTACH_ENTITY && light->attach != KL_ATTACH_DIRECTION)
 		return false;
-	CL_LightModelAxes (angles, axes);
-	VectorSet (offset, light->offset[0], light->offset[1], light->offset[2] + CL_LIGHT_LIFT * frame->scale);
+	CMO_EntityAxes (angles, axes);
+	VectorSet (offset, light->offset[0], light->offset[1], light->offset[2] + CL_SCALE_LIFT * frame->scale);
 	CL_LightAlong (anchor, axes, offset, 1 + frame->scale, origin);
 	return true;
 }
 
-// turns axes by the least turn that lays forward along to (a unit vector): up is turned the same way
-static void CL_LightTurnTo (vec3_t axes[3], const vec3_t to)
+// turns axes the shortest way that points forward along to (unit length); left and up turn with it
+static void CL_LightTurnTo (vec3_t axes[3], vec3_t to)
 {
 	vec3_t	turn, across, up;
 	float	c = DotProduct (axes[0], to);
 	int		i;
 
-	if (c <= -1 + CL_LIGHT_SHORT)
-		VectorCopy (axes[2], up);		// the other way: half a turn about up
+	if (c <= CL_LIGHT_OPPOSITE)
+		VectorCopy (axes[2], up);		// to points the opposite way: half a turn about up
 	else
 	{
-		CL_LightCross (axes[0], to, turn);
-		CL_LightCross (turn, axes[2], across);
+		CrossProduct (axes[0], to, turn);
+		CrossProduct (turn, axes[2], across);
 		for (i = 0; i < 3; i++)
 			up[i] = axes[2][i] * c + across[i] + turn[i] * DotProduct (turn, axes[2]) / (1 + c);
 	}
-	VectorMA (up, -DotProduct (to, up), (float *)to, up);
+	VectorMA (up, -DotProduct (to, up), to, up);
 	VectorNormalize (up);
 	VectorCopy (to, axes[0]);
 	VectorCopy (up, axes[2]);
-	CL_LightCross (axes[2], axes[0], axes[1]);
+	CrossProduct (axes[2], axes[0], axes[1]);
 }
 
-// the line a converging light aims along: the view's, else from the entity's origin along its direction
-static void CL_LightAimLine (const cllightframe_t *frame, vec3_t start, vec3_t forward)
+void CL_LightAimLine (const cllightframe_t *frame, vec3_t start, vec3_t forward)
 {
 	vec3_t	angles;
 
@@ -142,13 +125,13 @@ static void CL_LightAimLine (const cllightframe_t *frame, vec3_t start, vec3_t f
 	AngleVectors (angles, forward, NULL, NULL);
 }
 
-// turns the light at origin to its aim; without a direction, and in the view's frame for aim direction, it keeps its
-// frame's forward axis
-static void CL_LightAim (const kplight_t *light, const cllightframe_t *frame, qboolean in_view, const vec3_t origin,
+// turns the axes of the light at origin to its aim. They stay as the frame's for aim attach, for an entity with no
+// direction, and for aim direction in the view's frame. distance: as CL_LightResolve's converge_distance
+static void CL_LightAim (const kplight_t *light, const cllightframe_t *frame, float distance, const vec3_t origin,
 	vec3_t axes[3])
 {
-	vec3_t	start, forward, to;
-	float	distance;
+	vec3_t		start, forward, to;
+	qboolean	in_view = (light->flags & KL_VIEW) && frame->view;
 
 	if (light->aim == KL_AIM_ATTACH || !frame->direction || (light->aim == KL_AIM_DIRECTION && in_view))
 		return;
@@ -160,8 +143,7 @@ static void CL_LightAim (const kplight_t *light, const cllightframe_t *frame, qb
 		return;
 	}
 	CL_LightAimLine (frame, start, forward);
-	distance = frame->converge_distance;
-	if (!(distance >= light->converge[0]))		// a distance that is not a number too
+	if (!(distance >= light->converge[0]))		// also true of a distance that is not a number
 		distance = light->converge[0];
 	if (distance > light->converge[1])
 		distance = light->converge[1];
@@ -177,9 +159,9 @@ static void CL_LightTurn (vec3_t axes[3], const vec3_t angles)
 	vec3_t	local[3], turned[3], none = {0, 0, 0};
 	int		i;
 
-	if (VectorCompare ((float *)angles, none))
+	if (angles[0] == 0 && angles[1] == 0 && angles[2] == 0)
 		return;
-	CL_LightModelAxes (angles, local);
+	CMO_EntityAxes (angles, local);
 	for (i = 0; i < 3; i++)
 		CL_LightAlong (none, axes, local[i], 1, turned[i]);
 	memcpy (axes, turned, sizeof(turned));
@@ -195,8 +177,8 @@ static qboolean CL_LightFinite (const float *v, int n)
 	return true;
 }
 
-// the light at origin along axes into out, its colour times style and held within the renderer's range, its flare's
-// offset grown by k: 1, or 0 for a dark light or a number that is not finite
+// fills out with the light at origin along axes: its colour times style, held to the renderer's most, and its flare k
+// times flare_offset away. 1, or 0 for a dark light or a number that is not finite
 static int CL_LightOut (const kplight_t *light, const vec3_t origin, vec3_t axes[3], float k, const float *style,
 	rlight_t *out)
 {
@@ -228,15 +210,15 @@ static int CL_LightOut (const kplight_t *light, const vec3_t origin, vec3_t axes
 		&& CL_LightFinite (out->flare_origin, 3);
 }
 
-int CL_LightResolve (const kplight_t *light, const cllightframe_t *frame, const float *style, rlight_t *out,
-	vec3_t anchor)
+int CL_LightResolve (const kplight_t *light, const cllightframe_t *frame, float converge_distance, const float *style,
+	rlight_t *out, vec3_t anchor)
 {
 	vec3_t		origin, axes[3], from;
 	qboolean	in_view = (light->flags & KL_VIEW) && frame->view;
 
 	if (!CL_LightFrame (light, frame, origin, axes, from))
 		return 0;
-	CL_LightAim (light, frame, in_view, origin, axes);
+	CL_LightAim (light, frame, converge_distance, origin, axes);
 	CL_LightTurn (axes, light->angles);
 	if (anchor)
 		VectorCopy (from, anchor);
@@ -249,7 +231,7 @@ int CL_LightResolveWorld (const kplight_t *light, const float *style, rlight_t *
 
 	if (light->attach != KL_ATTACH_WORLD)
 		return 0;
-	CL_LightModelAxes (light->angles, axes);
+	CMO_EntityAxes (light->angles, axes);
 	return CL_LightOut (light, light->offset, axes, 1, style, out);
 }
 
@@ -261,7 +243,8 @@ A MAP'S LIGHTS
 ==============================================================================
 */
 
-// a pass over a map's blocks: the lights read (into out when it is not NULL, while there is room) and the block reached
+// one pass over a map's blocks: the lights taken so far (copied to out while it has room; NULL: only counted) and the
+// number of the block being read
 typedef struct
 {
 	kplight_t	*out;
@@ -270,31 +253,32 @@ typedef struct
 	void		(*refused) (int block, const char *key);
 } clmapread_t;
 
-// the targets of a batch of the map's lights: the lights from first whose block names a target, by their place in out,
-// each target's name and, once a block of that targetname is found, its origin
+// one batch of targets: up to CL_TARGET_BATCH lights that name a target (each by its place in out), each one's target
+// name, and the target's origin once a block with that targetname is found
 typedef struct
 {
-	int			first, next;	// the lights this batch looks at begin at first; the next batch's at next (0: none)
+	int			first, next;	// this batch starts at light first; the next starts at light next (0: there is no next)
 	int			lights;			// the kp_light blocks taken so far in this pass
-	int			count;
+	int			count;			// the targets in this batch
 	int			light[CL_TARGET_BATCH];
 	char		name[CL_TARGET_BATCH][MAX_TOKEN_CHARS];
 	qboolean	found[CL_TARGET_BATCH];
 	vec3_t		origin[CL_TARGET_BATCH];
 } cltargets_t;
 
-// the value of key in a block, or NULL; the first wins
+// the value of key in a block, or NULL; the last wins, as in the game library's reader of a map's entities
 static const char *CL_BlockValue (const char *const (*pairs)[2], int count, const char *key)
 {
 	int		i;
 
-	for (i = 0; i < count; i++)
+	for (i = count - 1; i >= 0; i--)
 		if (!strcmp (pairs[i][0], key))
 			return pairs[i][1];
 	return NULL;
 }
 
-// whether a block is a kp_light the rule takes, into light; on a refusal *bad is the key (NULL: the block itself)
+// reads a kp_light's block into light and checks it by the lights' rule: false with *bad the key that failed (NULL: the
+// block itself)
 static qboolean CL_MapLightTaken (const char *const (*pairs)[2], int count, kplight_t *light, const char **bad)
 {
 	*bad = NULL;
@@ -308,9 +292,9 @@ static qboolean CL_IsMapLight (const char *const (*pairs)[2], int count)
 	return classname && !strcmp (classname, "kp_light");
 }
 
-// KL_ParseBlocks' call for each block: a kp_light the rule takes is counted and kept; one it refuses, and a block of
-// too many pairs, are named to refused
-static int CL_MapLightBlock (const char *const (*pairs)[2], int count, void *user)
+// called by KL_ParseBlocks for each block: counts and keeps a valid kp_light, and reports a refused one, or any block
+// of too many pairs, to refused
+static void CL_MapLightBlock (const char *const (*pairs)[2], int count, void *user)
 {
 	clmapread_t	*read = user;
 	int			block = read->block++;
@@ -318,22 +302,21 @@ static int CL_MapLightBlock (const char *const (*pairs)[2], int count, void *use
 	const char	*bad = NULL;
 
 	if (count >= 0 && !CL_IsMapLight (pairs, count))
-		return 0;
+		return;
 	if (count < 0 || !CL_MapLightTaken (pairs, count, &light, &bad))
 	{
 		if (read->refused)
 			read->refused (block, bad);
-		return 0;
+		return;
 	}
 	if (read->out && read->count < read->max)
 		read->out[read->count] = light;
 	read->count++;
-	return 0;
 }
 
-// KL_ParseBlocks' call that gathers a batch of targets: each light the rule takes from the batch's first on whose
-// block names a target, while the batch has room; where the next batch begins when it has not
-static int CL_TargetGather (const char *const (*pairs)[2], int count, void *user)
+// called by KL_ParseBlocks for each block: adds to the batch each valid kp_light, from light first on, that names a
+// target. When the batch is full it notes the light the next batch starts at
+static void CL_TargetGather (const char *const (*pairs)[2], int count, void *user)
 {
 	cltargets_t	*batch = user;
 	const char	*target, *bad;
@@ -341,49 +324,48 @@ static int CL_TargetGather (const char *const (*pairs)[2], int count, void *user
 	int			index;
 
 	if (count < 0 || !CL_IsMapLight (pairs, count) || !CL_MapLightTaken (pairs, count, &light, &bad))
-		return 0;
+		return;
 	index = batch->lights++;
 	target = CL_BlockValue (pairs, count, "target");
 	if (index < batch->first || !target || batch->next)
-		return 0;
+		return;
 	if (batch->count == CL_TARGET_BATCH)
 	{
 		batch->next = index;
-		return 0;
+		return;
 	}
 	batch->light[batch->count] = index;
-	snprintf (batch->name[batch->count], sizeof(batch->name[0]), "%s", target);	// a token: it fits
+	strcpy (batch->name[batch->count], target);		// KL_ParseBlocks passes no token as long as a name's room
 	batch->found[batch->count] = false;
 	batch->count++;
-	return 0;
 }
 
-// KL_ParseBlocks' call that finds the batch's targets: the first block of each targetname whose origin reads (none:
-// the map's origin)
-static int CL_TargetFind (const char *const (*pairs)[2], int count, void *user)
+// called by KL_ParseBlocks for each block: gives the block's origin to each target of the batch that has this
+// targetname and no origin yet. A block with no origin is at 0 0 0; one whose origin does not read is passed over
+static void CL_TargetFind (const char *const (*pairs)[2], int count, void *user)
 {
 	cltargets_t	*batch = user;
 	const char	*name = count < 0 ? NULL : CL_BlockValue (pairs, count, "targetname");
 	const char	*origin[1][2] = {{"origin", NULL}};
-	kplight_t	at;
+	kplight_t	parsed;
 	int			i;
 
 	if (!name)
-		return 0;
+		return;
 	origin[0][1] = CL_BlockValue (pairs, count, "origin");
-	if (!KL_FromPairs ((const char *const (*)[2])origin, origin[0][1] ? 1 : 0, true, &at, NULL))
-		return 0;
+	if (!KL_FromPairs ((const char *const (*)[2])origin, origin[0][1] ? 1 : 0, true, &parsed, NULL))
+		return;
 	for (i = 0; i < batch->count; i++)
 	{
 		if (batch->found[i] || strcmp (batch->name[i], name))
 			continue;
 		batch->found[i] = true;
-		VectorCopy (at.offset, batch->origin[i]);
+		VectorCopy (parsed.offset, batch->origin[i]);
 	}
-	return 0;
 }
 
-// each of the lights that names a target is turned to the target's origin, a batch of targets at a time
+// aims each light that names a target at its target's origin, CL_TARGET_BATCH lights at a time: two passes over the
+// blocks for each batch
 static void CL_MapLightTargets (const char *entities, kplight_t *lights, int count)
 {
 	cltargets_t	batch;

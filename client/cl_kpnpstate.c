@@ -44,8 +44,8 @@ static int			ks_num_tables;
 
 // the level's part layouts, by number, from KP_part_layouts' entries (count 0: none)
 static partlayout_t	ks_layouts[PL_TABLE_ENTRIES];
-// whether the level has already declared each of the entity extension's tables, by its number from
-// MSGK_T_PART_LAYOUTS: only the first of a name is considered
+// whether the level has declared each of the entity extension's tables yet (index: the table's number less
+// MSGK_T_PART_LAYOUTS): only the first table of a name is bound
 static qboolean		ks_extra_seen[MSGK_T_LIGHTS - MSGK_T_PART_LAYOUTS + 1];
 
 // the level's light numbers: each one's lights, from KP_lights' entries (count 0: none)
@@ -55,8 +55,8 @@ static struct
 	int			count;
 }					ks_lights[KL_TABLE_ENTRIES];
 
-// light number number has no lights
-static void KS_LightsDrop (int number)
+// frees the lights of light number number
+static void KS_LightsFree (int number)
 {
 	if (ks_lights[number].lights)
 		Z_Free (ks_lights[number].lights);
@@ -70,7 +70,7 @@ static void KS_LightsClear (void)
 	int		i;
 
 	for (i = 0; i < KL_TABLE_ENTRIES; i++)
-		KS_LightsDrop (i);
+		KS_LightsFree (i);
 }
 
 // a snapshot read whole: its entities and their rows (the library fills the rows it holds), and the player; the
@@ -327,20 +327,20 @@ static void KS_SetLayout (uint32_t index, kpnp_span value)
 	ks_layouts[index].count = PL_ParseLayout ((const char *)value.p, value.n, ks_layouts[index].groups);
 }
 
-// parses entry index of KP_lights into that light number's lights, in place of those it held; an entry KL_ParseText
-// refuses, or an empty one, leaves the number with none
+// parses entry index of KP_lights into that light number's lights, in place of those it held. An entry KL_ParseText
+// refuses, an empty one and number 0's leave the number with none
 static void KS_SetLights (uint32_t index, kpnp_span value)
 {
 	const char	*text = (const char *)value.p;
 	int			count = KL_ParseText (text, value.n, NULL, 0);
 
-	KS_LightsDrop ((int)index);
-	if (count <= 0 || (size_t)count > (size_t)INT_MAX / sizeof(kplight_t))
-		return;
+	KS_LightsFree ((int)index);
+	if (!index || count <= 0 || (size_t)count > (size_t)INT_MAX / sizeof(kplight_t))
+		return;		// no entity carries light number 0
 	ks_lights[index].lights = Z_Malloc (count * (int)sizeof(kplight_t));
 	ks_lights[index].count = KL_ParseText (text, value.n, ks_lights[index].lights, count);
 	if (!ks_lights[index].count)
-		KS_LightsDrop ((int)index);
+		KS_LightsFree ((int)index);
 }
 
 // an entry of one of the entity extension's tables, parsed as a layout's groups or a light number's lights. No entry
@@ -482,7 +482,7 @@ static void KS_EntityExtras (const msgk_entity_t *row, entextras_t *extras)
 	extras->light = row->light;
 }
 
-// entity i of the rows read, into the frame, with its direction, its shape and its part layout number
+// entity i of the rows read, into the frame, with what its row gives beside its state (KS_EntityExtras)
 static qboolean KS_FrameEntity (size_t i, msgk_counts_t *counts, clk_close_t *why)
 {
 	const unsigned	number = ks_entities[i].v;

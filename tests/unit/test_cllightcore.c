@@ -37,7 +37,8 @@ See the GNU General Public License for more details.
 //                         keys read, the editor's ignored, counted with out NULL then filled, max       map_lights
 //                         target: aimed at the first block of that targetname, winning over angles;     map_target
 //                         a target not found keeps the light's own aim
-//                         more targets than one pass looks for                                          map_targets_many
+//                         more targets than one pass looks for, among lights with none and refused     map_targets_many
+//                         blocks; with room for all and for 40
 //                         a refused block reported (its place and the key, NULL for a key twice) and    map_refused
 //                         left out; a block of 65 pairs reported and the blocks after it read
 #include <math.h>
@@ -94,12 +95,12 @@ static void test_attach_entity (void)
 	vec3_t			anchor;
 
 	VectorSet (light.offset, 10, 5, 2);		// 10 forward (+y), 5 left (-x), 2 up
-	TEST_CHECK (CL_LightResolve (&light, &frame, white, &out, anchor) == 1);
+	TEST_CHECK (CL_LightResolve (&light, &frame, 0, white, &out, anchor) == 1);
 	CHECK3 (out.origin, 95, 210, 302);
 	CHECK3 (out.forward, 0, 1, 0);
 	CHECK3 (out.up, 0, 0, 1);
 	CHECK3 (anchor, 100, 200, 300);
-	TEST_CHECK (CL_LightResolve (&light, &frame, white, &out, NULL) == 1);		// anchor may be NULL
+	TEST_CHECK (CL_LightResolve (&light, &frame, 0, white, &out, NULL) == 1);		// anchor may be NULL
 }
 
 static void test_attach_scale (void)
@@ -111,10 +112,10 @@ static void test_attach_scale (void)
 
 	VectorSet (light.offset, 10, 0, 4);
 	frame.scale = 1;		// grown by 2 about the origin, after the renderer's lift of 24 a unit of scale
-	TEST_CHECK (CL_LightResolve (&light, &frame, white, &out, anchor) == 1);
+	TEST_CHECK (CL_LightResolve (&light, &frame, 0, white, &out, anchor) == 1);
 	CHECK3 (out.origin, 20, 0, 56);
 	frame.scale = -0.5f;	// half the size, lowered by 12 before it
-	TEST_CHECK (CL_LightResolve (&light, &frame, white, &out, anchor) == 1);
+	TEST_CHECK (CL_LightResolve (&light, &frame, 0, white, &out, anchor) == 1);
 	CHECK3 (out.origin, 5, 0, -4);
 	CHECK3 (anchor, 0, 0, 0);
 }
@@ -129,11 +130,11 @@ static void test_attach_direction (void)
 	light.attach = KL_ATTACH_DIRECTION;
 	VectorSet (light.offset, 10, 0, 0);
 	frame.direction = direction;
-	TEST_CHECK (CL_LightResolve (&light, &frame, white, &out, NULL) == 1);
+	TEST_CHECK (CL_LightResolve (&light, &frame, 0, white, &out, NULL) == 1);
 	CHECK3 (out.origin, 0, 20, 30);
 	CHECK3 (out.forward, -1, 0, 0);
 	frame.direction = NULL;		// as the entity
-	TEST_CHECK (CL_LightResolve (&light, &frame, white, &out, NULL) == 1);
+	TEST_CHECK (CL_LightResolve (&light, &frame, 0, white, &out, NULL) == 1);
 	CHECK3 (out.origin, 20, 20, 30);
 	CHECK3 (out.forward, 1, 0, 0);
 }
@@ -156,7 +157,7 @@ static void test_attach_part (void)
 	for (part = 0; part <= KL_MAX_PART; part++)
 	{
 		light.part = part;
-		TEST_CHECK_ (CL_LightResolve (&light, &frame, white, &out, anchor) == 1, "part %u", part);
+		TEST_CHECK_ (CL_LightResolve (&light, &frame, 0, white, &out, anchor) == 1, "part %u", part);
 		CHECK3 (out.origin, (float)part, 3, 3);
 		CHECK3 (out.forward, 0, 1, 0);
 		CHECK3 (anchor, (float)part, 2, 3);
@@ -173,19 +174,19 @@ static void test_aim_direction (void)
 	light.kind = KL_KIND_SPOT;
 	light.aim = KL_AIM_DIRECTION;
 	frame.direction = down;
-	TEST_CHECK (CL_LightResolve (&light, &frame, white, &out, NULL) == 1);
+	TEST_CHECK (CL_LightResolve (&light, &frame, 0, white, &out, NULL) == 1);
 	CHECK3 (out.forward, 0, 0, -1);
 	CHECK3 (out.up, 1, 0, 0);
 	frame.direction = behind;		// half a turn: up stays
-	TEST_CHECK (CL_LightResolve (&light, &frame, white, &out, NULL) == 1);
+	TEST_CHECK (CL_LightResolve (&light, &frame, 0, white, &out, NULL) == 1);
 	CHECK3 (out.forward, -1, 0, 0);
 	CHECK3 (out.up, 0, 0, 1);
 	frame.direction = left;
-	TEST_CHECK (CL_LightResolve (&light, &frame, white, &out, NULL) == 1);
+	TEST_CHECK (CL_LightResolve (&light, &frame, 0, white, &out, NULL) == 1);
 	CHECK3 (out.forward, 0, 1, 0);
 	CHECK3 (out.up, 0, 0, 1);
 	frame.direction = NULL;			// aim attach
-	TEST_CHECK (CL_LightResolve (&light, &frame, white, &out, NULL) == 1);
+	TEST_CHECK (CL_LightResolve (&light, &frame, 0, white, &out, NULL) == 1);
 	CHECK3 (out.forward, 1, 0, 0);
 }
 
@@ -198,21 +199,21 @@ static void test_angles (void)
 
 	light.kind = KL_KIND_SPOT;
 	VectorSet (light.angles, 0, 90, 0);		// a quarter turn left of the entity's +y
-	TEST_CHECK (CL_LightResolve (&light, &frame, white, &out, NULL) == 1);
+	TEST_CHECK (CL_LightResolve (&light, &frame, 0, white, &out, NULL) == 1);
 	CHECK3 (out.forward, -1, 0, 0);
 	CHECK3 (out.up, 0, 0, 1);
 	VectorSet (light.angles, 45, 0, 0);		// pitched down
-	TEST_CHECK (CL_LightResolve (&light, &frame, white, &out, NULL) == 1);
+	TEST_CHECK (CL_LightResolve (&light, &frame, 0, white, &out, NULL) == 1);
 	CHECK3 (out.forward, 0, h, -h);
 	CHECK3 (out.up, 0, h, h);
 	frame = Frame (0, 0, 0, 0, 0, 0);
 	VectorSet (light.angles, 0, 0, 90);		// a model's roll: up turned to the left
-	TEST_CHECK (CL_LightResolve (&light, &frame, white, &out, NULL) == 1);
+	TEST_CHECK (CL_LightResolve (&light, &frame, 0, white, &out, NULL) == 1);
 	CHECK3 (out.forward, 1, 0, 0);
 	CHECK3 (out.up, 0, 1, 0);
 	frame = Frame (0, 0, 0, 0, 0, 90);		// the entity rolled the same way, the light rolled back
 	VectorSet (light.angles, 0, 0, -90);
-	TEST_CHECK (CL_LightResolve (&light, &frame, white, &out, NULL) == 1);
+	TEST_CHECK (CL_LightResolve (&light, &frame, 0, white, &out, NULL) == 1);
 	CHECK3 (out.up, 0, 0, 1);
 }
 
@@ -230,20 +231,20 @@ static void test_view (void)
 	VectorSet (light.view_offset, 10, -7, -6);
 	frame.view = view;
 	frame.scale = 1;		// the view's frame does not grow
-	TEST_CHECK (CL_LightResolve (&light, &frame, white, &out, anchor) == 1);
+	TEST_CHECK (CL_LightResolve (&light, &frame, 0, white, &out, anchor) == 1);
 	CHECK3 (out.origin, 7, 10, 44);
 	CHECK3 (out.forward, 0, 1, 0);
 	CHECK3 (anchor, 0, 0, 50);
 	frame.left_handed = 1;
-	TEST_CHECK (CL_LightResolve (&light, &frame, white, &out, anchor) == 1);
+	TEST_CHECK (CL_LightResolve (&light, &frame, 0, white, &out, anchor) == 1);
 	CHECK3 (out.origin, -7, 10, 44);
 	VectorSet (light.angles, 0, -90, 0);	// the view's aim turned
-	TEST_CHECK (CL_LightResolve (&light, &frame, white, &out, NULL) == 1);
+	TEST_CHECK (CL_LightResolve (&light, &frame, 0, white, &out, NULL) == 1);
 	CHECK3 (out.forward, 1, 0, 0);
 	frame.view = NULL;		// any other client: offset on the entity
 	frame.scale = 0;
 	VectorClear (light.angles);
-	TEST_CHECK (CL_LightResolve (&light, &frame, white, &out, anchor) == 1);
+	TEST_CHECK (CL_LightResolve (&light, &frame, 0, white, &out, anchor) == 1);
 	CHECK3 (out.origin, 501, 500, 500);
 	CHECK3 (anchor, 500, 500, 500);
 }
@@ -255,30 +256,31 @@ static void test_converge (void)
 	const float		ahead[2] = {0, 0}, view[6] = {0, 0, 50, 0, 90, 0};
 	const float		len = sqrtf (100 * 100 + 10 * 10), far_len = sqrtf (380 * 380 + 10 * 10);
 	rlight_t		out;
+	float			distance;
 
 	light.kind = KL_KIND_SPOT;
 	light.aim = KL_AIM_CONVERGE;
 	VectorSet (light.offset, 0, 10, 0);		// 10 left of the line the entity looks along
 	frame.direction = ahead;
-	frame.converge_distance = 100;
-	TEST_CHECK (CL_LightResolve (&light, &frame, white, &out, NULL) == 1);
+	distance = 100;
+	TEST_CHECK (CL_LightResolve (&light, &frame, distance, white, &out, NULL) == 1);
 	CHECK3 (out.forward, 100 / len, -10 / len, 0);
 	CHECK3 (out.up, 0, 0, 1);
-	frame.converge_distance = 1000;			// held to the furthest
-	TEST_CHECK (CL_LightResolve (&light, &frame, white, &out, NULL) == 1);
+	distance = 1000;			// held to the furthest
+	TEST_CHECK (CL_LightResolve (&light, &frame, distance, white, &out, NULL) == 1);
 	CHECK3 (out.forward, 380 / far_len, -10 / far_len, 0);
-	frame.converge_distance = NAN;			// held to the nearest
-	TEST_CHECK (CL_LightResolve (&light, &frame, white, &out, NULL) == 1);
+	distance = NAN;			// held to the nearest
+	TEST_CHECK (CL_LightResolve (&light, &frame, distance, white, &out, NULL) == 1);
 	CHECK3 (out.forward, 40 / sqrtf (1700), -10 / sqrtf (1700), 0);
-	frame.converge_distance = 100;
+	distance = 100;
 	frame.view = view;						// the view's line: 100 along +y from its origin
 	light.flags = KL_VIEW;
 	VectorSet (light.view_offset, 0, 10, 0);	// 10 left of the view, at (-10, 0, 50)
-	TEST_CHECK (CL_LightResolve (&light, &frame, white, &out, NULL) == 1);
+	TEST_CHECK (CL_LightResolve (&light, &frame, distance, white, &out, NULL) == 1);
 	CHECK3 (out.origin, -10, 0, 50);
 	CHECK3 (out.forward, 10 / len, 100 / len, 0);
 	frame.direction = NULL;					// aim attach: the view's forward
-	TEST_CHECK (CL_LightResolve (&light, &frame, white, &out, NULL) == 1);
+	TEST_CHECK (CL_LightResolve (&light, &frame, distance, white, &out, NULL) == 1);
 	CHECK3 (out.forward, 0, 1, 0);
 }
 
@@ -295,21 +297,21 @@ static void test_flare (void)
 	VectorSet (light.flare_offset, 5, 1, 0);
 	VectorSet (light.offset, 10, 0, 0);
 	frame.scale = 1;
-	TEST_CHECK (CL_LightResolve (&light, &frame, white, &out, NULL) == 1);
+	TEST_CHECK (CL_LightResolve (&light, &frame, 0, white, &out, NULL) == 1);
 	CHECK3 (out.origin, 20, 0, 48);
 	CHECK3 (out.flare_origin, 30, 2, 48);
 	TEST_CHECK (out.flare == 2 && out.flare_size == 16);
 	light.aim = KL_AIM_DIRECTION;			// after the aim: 10 down and 2 left
 	frame.direction = down;
-	TEST_CHECK (CL_LightResolve (&light, &frame, white, &out, NULL) == 1);
+	TEST_CHECK (CL_LightResolve (&light, &frame, 0, white, &out, NULL) == 1);
 	CHECK3 (out.flare_origin, 20, 2, 38);
 	frame.view = view;						// in the view's frame: not grown
 	light.flags = KL_VIEW;
 	light.aim = KL_AIM_ATTACH;
-	TEST_CHECK (CL_LightResolve (&light, &frame, white, &out, NULL) == 1);
+	TEST_CHECK (CL_LightResolve (&light, &frame, 0, white, &out, NULL) == 1);
 	CHECK3 (out.flare_origin, 5, 1, 50);
 	light.flare = 0;						// no flare: at the light
-	TEST_CHECK (CL_LightResolve (&light, &frame, white, &out, NULL) == 1);
+	TEST_CHECK (CL_LightResolve (&light, &frame, 0, white, &out, NULL) == 1);
 	CHECK3 (out.flare_origin, 0, 0, 50);
 }
 
@@ -317,7 +319,7 @@ static void test_values (void)
 {
 	kplight_t		light = Light ();
 	cllightframe_t	frame = Frame (0, 0, 0, 0, 0, 0);
-	const float		style[3] = {2, 1, 0.5f};
+	const float		style[3] = {2, 2, 0.5f};
 	rlight_t		out;
 
 	light.kind = KL_KIND_SPOT;
@@ -328,13 +330,13 @@ static void test_values (void)
 	light.cone_inner = 20;
 	light.nearclip = 8;
 	light.beam = 0.25f;
-	TEST_CHECK (CL_LightResolve (&light, &frame, style, &out, NULL) == 1);
+	TEST_CHECK (CL_LightResolve (&light, &frame, 0, style, &out, NULL) == 1);
 	TEST_CHECK (out.kind == RLIGHT_SPOT && out.flags == RLIGHT_SHADOWS && !out.cookie && !out.holder);
 	CHECK3 (out.color, 2, 16, 0.25f);
 	TEST_CHECK (out.range == 900 && out.cone == 50 && out.cone_inner == 20 && out.nearclip == 8 && out.beam == 0.25f);
 	light.kind = KL_KIND_POINT;
 	light.flags = KL_VIEW;
-	TEST_CHECK (CL_LightResolve (&light, &frame, white, &out, NULL) == 1);
+	TEST_CHECK (CL_LightResolve (&light, &frame, 0, white, &out, NULL) == 1);
 	TEST_CHECK (out.kind == RLIGHT_POINT && out.flags == 0);
 }
 
@@ -345,24 +347,24 @@ static void test_refused (void)
 	const float		dark[3] = {0, 0, 0}, nan_direction[2] = {NAN, 0};
 	rlight_t		out;
 
-	TEST_CHECK (CL_LightResolve (&light, &frame, dark, &out, NULL) == 0);
+	TEST_CHECK (CL_LightResolve (&light, &frame, 0, dark, &out, NULL) == 0);
 	VectorClear (light.color);
-	TEST_CHECK (CL_LightResolve (&light, &frame, white, &out, NULL) == 0);
+	TEST_CHECK (CL_LightResolve (&light, &frame, 0, white, &out, NULL) == 0);
 	light = Light ();
 	frame.origin[1] = NAN;
-	TEST_CHECK (CL_LightResolve (&light, &frame, white, &out, NULL) == 0);
+	TEST_CHECK (CL_LightResolve (&light, &frame, 0, white, &out, NULL) == 0);
 	frame = Frame (0, 0, 0, INFINITY, 0, 0);
-	TEST_CHECK (CL_LightResolve (&light, &frame, white, &out, NULL) == 0);
+	TEST_CHECK (CL_LightResolve (&light, &frame, 0, white, &out, NULL) == 0);
 	frame = Frame (0, 0, 0, 0, 0, 0);
 	frame.scale = NAN;
-	TEST_CHECK (CL_LightResolve (&light, &frame, white, &out, NULL) == 0);
+	TEST_CHECK (CL_LightResolve (&light, &frame, 0, white, &out, NULL) == 0);
 	frame.scale = 0;
 	frame.direction = nan_direction;
 	light.aim = KL_AIM_DIRECTION;
-	TEST_CHECK (CL_LightResolve (&light, &frame, white, &out, NULL) == 0);
+	TEST_CHECK (CL_LightResolve (&light, &frame, 0, white, &out, NULL) == 0);
 	light = Light ();
 	light.attach = KL_ATTACH_WORLD;
-	TEST_CHECK (CL_LightResolve (&light, &frame, white, &out, NULL) == 0);
+	TEST_CHECK (CL_LightResolve (&light, &frame, 0, white, &out, NULL) == 0);
 }
 
 static void test_world (void)
@@ -437,7 +439,7 @@ static void test_map_lights (void)
 	TEST_CHECK (lights[1].kind == KL_KIND_SPOT && lights[1].style == 3 && !strcmp (lights[1].cookie, "pics/lens.png"));
 	CHECK3 (lights[1].angles, 90, 0, 0);		// a spot's default: straight down
 	CHECK3 (lights[2].angles, 0, 90, 0);
-	CHECK3 (lights[3].angles, 30, 45, 0);
+	CHECK3 (lights[3].angles, -45, 30, 0);		// mangle: yaw 30, pitch 45 up
 	memset (lights, 0, sizeof(lights));
 	TEST_CHECK (CL_MapLightsParse (map_text, lights, 2, NULL) == 2);	// room for two
 	TEST_CHECK (lights[1].kind == KL_KIND_SPOT && lights[1].style == 3);
@@ -473,26 +475,44 @@ static void test_map_target (void)
 	CHECK3 (forward, -1, 0, 0);			// no such target: its own angle
 }
 
+// more targets than one pass looks for, among lights that name none and blocks that are refused: each targeted light
+// is aimed by its place among the lights taken, with room for all of them and for 40
 static void test_map_targets_many (void)
 {
-	char		text[16384];
-	kplight_t	lights[80];
+	static char	text[32768];
+	kplight_t	lights[107];
+	int			place[80];
 	vec3_t		forward;
 	size_t		at = 0;
-	int			i;
+	int			i, taken = 0;
 
 	for (i = 0; i < 80; i++)
+	{
+		if (i % 3 == 0)
+		{
+			at += (size_t)snprintf (text + at, sizeof(text) - at, "{ \"classname\" \"kp_light\" \"origin\" \"0 0 0\" }\n"
+				"{ \"classname\" \"kp_light\" \"origin\" \"0 0 0\" \"range\" \"0\" \"target\" \"t0\" }\n");
+			taken++;
+		}
+		place[i] = taken++;
 		at += (size_t)snprintf (text + at, sizeof(text) - at, "{ \"classname\" \"kp_light\" \"kind\" \"spot\" "
 			"\"origin\" \"0 0 0\" \"target\" \"t%d\" }\n", i);
+	}
 	for (i = 79; i >= 0; i--)		// each target at its own yaw: i degrees
 		at += (size_t)snprintf (text + at, sizeof(text) - at, "{ \"targetname\" \"t%d\" \"origin\" \"%.6f %.6f 0\" }\n",
 			i, 100 * cos (i * M_PI / 180), 100 * sin (i * M_PI / 180));
-	TEST_ASSERT (at < sizeof(text) - 1);
-	TEST_CHECK (CL_MapLightsParse (text, lights, 80, NULL) == 80);
+	TEST_ASSERT (at < sizeof(text) - 1 && taken == 107);
+	TEST_CHECK (CL_MapLightsParse (text, lights, 107, NULL) == 107);
 	for (i = 0; i < 80; i++)
 	{
-		MapForward (&lights[i], forward);
+		MapForward (&lights[place[i]], forward);
 		TEST_CHECK_ (Near3 (forward, cosf (i * (float)M_PI / 180), sinf (i * (float)M_PI / 180), 0), "light %d", i);
+	}
+	TEST_CHECK (CL_MapLightsParse (text, lights, 40, NULL) == 40);
+	for (i = 0; i < 80 && place[i] < 40; i++)
+	{
+		MapForward (&lights[place[i]], forward);
+		TEST_CHECK_ (Near3 (forward, cosf (i * (float)M_PI / 180), sinf (i * (float)M_PI / 180), 0), "of 40, %d", i);
 	}
 }
 
@@ -512,6 +532,9 @@ static void test_map_refused (void)
 	memset (&reports, 0, sizeof(reports));
 	TEST_CHECK (CL_MapLightsParse (text, NULL, 0, NULL) == 1);
 	TEST_CHECK (reports.count == 0);
+	TEST_CHECK (CL_MapLightsParse (text, NULL, 0, Refused) == 1);		// counting reports as filling does
+	TEST_CHECK_ (reports.count == 4, "%d reports", reports.count);
+	memset (&reports, 0, sizeof(reports));
 	TEST_CHECK (CL_MapLightsParse (text, lights, 2, Refused) == 1);
 	CHECK3 (lights[0].offset, 1, 2, 3);
 	TEST_CHECK_ (reports.count == 4, "%d reports", reports.count);
