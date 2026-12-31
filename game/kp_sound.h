@@ -83,11 +83,14 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //                start_ms outside 0 to KP_SOUND_START_MAX_MS; lowpass_hz not 0 and outside KP_SOUND_LOWPASS_MIN to
 //                KP_SOUND_LOWPASS_MAX; dry outside 0 to KP_SOUND_DRY_MAX
 //   NO_ROOM      the server cannot take another sound this frame: nothing is sent; try again in a later frame
-//   OK           the sound is started, to the clients gi.sound would send it to
+//   OK           the sound is started, as gi.sound starts one
 // entity, channel, volume, attenuation and timeofs mean what they mean to gi.sound: channel 0 to 7 with CHAN_NO_PHS_ADD
 // (8) and CHAN_RELIABLE (16) added as wanted; timeofs a delay of up to 0.255 seconds, or below 0 Kingpin's voice pitch
 // (a pitch of -timeofs, in steps of 1/64), which the server gives every sound on channel 2 of an entity with a voice
 // pitch, as it does for gi.sound. A record of zeros but for those members plays as gi.sound.
+// The server decides, as for gi.sound, which clients are sent the sound and the origin each is sent: it may leave out
+// a client that would not hear it, and send a client that cannot see the source a rounded or moved origin. A library
+// can rely on neither every client in range hearing a sound nor a client being sent its exact origin.
 // The record begins with its size and may grow at its end (KP-RFC 0002, Section 4.2): members are added there only,
 // each "none" at zero. The library sets size to sizeof (kp_sound_t) as it was built. The server reads the members
 // that lie wholly within both size and the record it was built with, takes the rest of its own record as zero, and
