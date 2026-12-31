@@ -14,7 +14,7 @@ See the GNU General Public License for more details.
 */
 // unit tests of the check of a file on disk and of the cache of file hashes (qcommon/fs_hash.c). Each case works in a
 // folder of its own below the test's working folder (fshash.tmp/<case>), whose game/ stands for the game folder. The
-// search (FS_FOpenFile) is a fake that opens game/<name>.
+// search (FS_FOpenFileFrom) is a fake that opens game/<name>.
 //
 // Partitions (what, partition, representative input, case):
 //
@@ -24,6 +24,7 @@ See the GNU General Public License for more details.
 //   cache         a file hashed again                    unchanged; other bytes, same identity     hash_cache_hit
 //                 its length or time changed             hashed again                              hash_cache_invalid
 //                 no file                                false                                     hash_missing
+//                 a module's asset of that name          false, though a file is on disk           hash_missing
 #include <limits.h>
 #include <sys/types.h>
 #include <sys/stat.h>
@@ -42,7 +43,7 @@ See the GNU General Public License for more details.
 // ---- the file system around the unit, as it sees it ----
 
 static char		test_root[MAX_OSPATH];
-static int		opens;		// the search's opens (FS_FOpenFile)
+static int		searches;	// calls of the search (FS_FOpenFileFrom)
 
 FILE *FS_fopen (const char *path, const char *mode)
 {
@@ -59,30 +60,28 @@ int FS_filelength (FILE *f)
 	return end < 0 || end > INT_MAX ? -1 : (int)end;
 }
 
-static const char	*module_asset;		// a name the full search finds as a module's asset
+static const char	*module_asset;		// a name the search finds as a module's asset
 
-int FS_LoadFileFrom (char *path, void **buffer, fsfrom_t *from)
-{
-	FILE	*f;
-	int		len = FS_FOpenFile (path, &f, 0);
-
-	opens--;		// (only FS_FileHash's own open is counted)
-	if (f)
-		fclose (f);
-	from->kind = module_asset && !strcmp (path, module_asset) ? FS_HIT_MODULE : len < 0 ? FS_HIT_NONE : FS_HIT_FOLDER;
-	from->rank = len < 0 ? -1 : 1;
-	return from->kind == FS_HIT_MODULE ? 10 : len;
-}
-
-int FS_FOpenFile (char *filename, FILE **file, int warn)
+int FS_FOpenFileFrom (char *filename, FILE **file, fsfrom_t *from)
 {
 	char	path[MAX_OSPATH * 2];
+	int		len;
 
-	opens++;
+	searches++;
+	*file = NULL;
+	if (module_asset && !strcmp (filename, module_asset))
+	{
+		from->kind = FS_HIT_MODULE;
+		from->rank = 1;
+		return 10;		// the asset's length
+	}
 	snprintf (path, sizeof(path), "%s/game/%s", test_root, filename);
 	kp_strlwr (path + strlen (test_root));		// the search finds a name in any letter case; the test's files are lower-case
 	*file = fopen (path, "rb");
-	return *file ? FS_filelength (*file) : -1;
+	len = *file ? FS_filelength (*file) : -1;
+	from->kind = len < 0 ? FS_HIT_NONE : FS_HIT_FOLDER;
+	from->rank = len < 0 ? -1 : 1;
+	return len;
 }
 
 // ---- the case's folder, its files and contents ----
@@ -153,7 +152,7 @@ static void Begin (const char *name)
 	snprintf (test_root, sizeof(test_root), "fshash.tmp/%s", name);
 	snprintf (path, sizeof(path), "%s/game/", test_root);
 	CreatePath (path);
-	opens = 0;
+	searches = 0;
 }
 
 // ---- a file on disk ----
@@ -170,7 +169,7 @@ static void test_disk_file_good (void)
 	hash = HashOf (content_a);
 	TEST_CHECK (FS_DiskFileIs (path, len, &hash));
 	TEST_CHECK (FS_DiskFileIs (path, len, &hash));		// read again: the file is unchanged
-	TEST_CHECK (opens == 0);							// not through the search
+	TEST_CHECK (searches == 0);							// not through the search
 }
 
 static void test_disk_file_bad (void)
@@ -228,7 +227,7 @@ static void test_hash_cache_hit (void)
 	SetTime (path, TEST_TIME);
 	TEST_CHECK (FS_FileHash ("Models/X.mdx", &length, &hash));
 	TEST_CHECK (length == len && !memcmp (&hash, &want, sizeof(hash)));
-	TEST_CHECK (opens == 2);
+	TEST_CHECK (searches == 2);
 }
 
 static void test_hash_cache_invalid (void)
@@ -273,7 +272,7 @@ static void test_hash_missing (void)
 	TEST_CHECK (!FS_FileHash ("models/none.mdx", &length, &hash));
 	TEST_CHECK (length == 7);
 
-	// a module's asset found first by the full search: not hashed, though the streamed open would find a file
+	// a module's asset that the search finds first: not hashed, though a file of that name is on disk
 	snprintf (path, sizeof(path), "%s/game/models/mod.mdx", test_root);
 	WriteWhole (path, content_a, (int)strlen (content_a));
 	module_asset = "models/mod.mdx";
