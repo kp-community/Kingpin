@@ -42,15 +42,19 @@ See the GNU General Public License for more details.
 // the extension a client takes up when its engine answers a movement module's kp_trace_sphere (qcommon/kpmovecode.h); a
 // server whose module imports that call admits no other remote client
 #define	NETKPNP_EXT_MOVE_SPHERE	"KP_DRAFT_MOVE_SPHERE_1"
+// the extension a client takes up when it presents a movement module's own player (qcommon/kpmovecode.h's
+// presentation); a server whose module declares one admits no other remote client
+#define	NETKPNP_EXT_MOVE_PRESENT	"KP_DRAFT_MOVE_PRESENT_1"
 
 // the offers Netkpnp_Extensions takes, as flags
 #define	NETKPNP_OFFER_MOVECODE		1		// NETKPNP_EXT_MOVECODE
 #define	NETKPNP_OFFER_MOVE_MODES	2		// NETKPNP_EXT_MOVE_MODES, with NETKPNP_OFFER_MOVECODE
 #define	NETKPNP_OFFER_MOVE_ORIENTED	4		// NETKPNP_EXT_MOVE_ORIENTED, with NETKPNP_OFFER_MOVECODE
 #define	NETKPNP_OFFER_MOVE_SPHERE	8		// NETKPNP_EXT_MOVE_SPHERE, with NETKPNP_OFFER_MOVECODE
+#define	NETKPNP_OFFER_MOVE_PRESENT	16		// NETKPNP_EXT_MOVE_PRESENT, with NETKPNP_OFFER_MOVECODE
 // every offer of the movement modules this engine answers
 #define	NETKPNP_OFFER_MOVE_ALL	(NETKPNP_OFFER_MOVECODE | NETKPNP_OFFER_MOVE_MODES | NETKPNP_OFFER_MOVE_ORIENTED \
-	| NETKPNP_OFFER_MOVE_SPHERE)
+	| NETKPNP_OFFER_MOVE_SPHERE | NETKPNP_OFFER_MOVE_PRESENT)
 
 // the values of a HELLO both sides state as the defaults (4.5)
 #define	NETKPNP_MTU			1200
