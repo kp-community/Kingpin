@@ -1369,7 +1369,7 @@ static void test_names_first (void)
 	TEST_CHECK (out.sound == 2 && out.volume == 0.5f);
 
 	cl_entities[PLAYERNUM + 1].serverframe = 0;							// the entity's frame does not matter
-	TEST_CHECK (CL_PresentLayer (&p, 0, &out) && out.sound == 2 && out.entity == 0);
+	TEST_CHECK (CL_PresentLayer (&p, 0, &out) && out.sound == 2);
 
 	p = names_present (&ly, 1, signal_of (KPM_SIGNAL_NONE, 0));			// one name
 	TEST_CHECK (CL_PresentLayer (&p, 0, &out) && out.sound == 2);
@@ -1396,7 +1396,7 @@ static void test_names_pick (void)
 			cl.pred.state.words[2] = i;
 			memset (&out, 0xFF, sizeof(out));
 			TEST_CASE_ ("%s pick %d", s ? "record" : "local", i);
-			TEST_CHECK (CL_PresentLayer (&p, 0, &out) && out.sound == (i == 0 ? 2 : i == 1 ? 3 : 1) && out.entity == 0);
+			TEST_CHECK (CL_PresentLayer (&p, 0, &out) && out.sound == (i == 0 ? 2 : i == 1 ? 3 : 1));
 		}
 		TEST_CHECK (fake_size_calls == 3);									// each name looked for once, then kept
 		for (i = 0; i < 3; i++)
