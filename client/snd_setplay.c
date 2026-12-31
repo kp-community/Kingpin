@@ -19,7 +19,7 @@ See the GNU General Public License for more details.
  *   the layer files, and hangs the set on the sfx_t. A rejected file prints its errors and one summary line; the original then plays.
  * - S_SetTrigger (from S_StartSound, for a sound with a set): one trigger becomes one start per active layer, all on the same begin sample
  *   (plus each layer's delay), queued in the set's own pending list.
- * - The set voice pool: MAX_SETVOICES channels of their own, painted by their own function after the 32 stock channels. Stock channels and
+ * - The set voice pool: MAX_SETVOICES channels of their own, painted by their own function after the stock channels. Stock channels and
  *   set voices never steal from each other. The one coupling (as 1999): a start on (entity, channel) with channel not 0 releases whatever
  *   holds that slot, in either pool.
  * A sound without a set never reaches this file except through two calls that find nothing to do (an empty pool).

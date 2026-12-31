@@ -131,7 +131,7 @@ void	SNDDMA_Submit(void);
 
 //====================================================================
 
-#define	MAX_CHANNELS			32
+#define	MAX_CHANNELS			64
 extern	channel_t   channels[MAX_CHANNELS];
 
 extern	int		paintedtime;
