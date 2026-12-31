@@ -49,7 +49,7 @@ See the GNU General Public License for more details.
 #define	NETKPNP_OFFER_MOVE_ORIENTED	4		// NETKPNP_EXT_MOVE_ORIENTED, with NETKPNP_OFFER_MOVECODE
 #define	NETKPNP_OFFER_MOVE_SPHERE	8		// NETKPNP_EXT_MOVE_SPHERE, with NETKPNP_OFFER_MOVECODE
 #define	NETKPNP_OFFER_HUD_CLIENT	16		// KP_HUD_DRAFT1 with the room of this engine's client (HUD_CLIENT_*)
-#define	NETKPNP_OFFER_HUD_SERVER	32		// KP_HUD_DRAFT1 alone, as a server lists it
+#define	NETKPNP_OFFER_HUD_SERVER	32		// KP_HUD_DRAFT1 with no bytes after it, as a server lists it
 // every offer of the movement modules this engine answers
 #define	NETKPNP_OFFER_MOVE_ALL	(NETKPNP_OFFER_MOVECODE | NETKPNP_OFFER_MOVE_MODES | NETKPNP_OFFER_MOVE_ORIENTED \
 	| NETKPNP_OFFER_MOVE_SPHERE)

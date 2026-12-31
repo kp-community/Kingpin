@@ -92,8 +92,8 @@ static void Con_DrawGlyph (int x, int y, int c, const float *color, float scale,
 }
 
 // up to len characters of s in the scoreboard font, one every advance pixels, at the opacity alpha
-void Con_DrawText (int x, int y, const char *s, int len, int advance, float scale, const float *color, qboolean capitals,
-	float alpha)
+void Con_DrawText (int x, int y, const char *s, int len, int advance, float scale, const float *color,
+	qboolean capitals, float alpha)
 {
 	int		i, c;
 

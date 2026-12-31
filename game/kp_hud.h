@@ -20,19 +20,22 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // server.
 //
 // The classic status bar, layout, inventory and centre print stay as they are. Beside them each player has a set of
-// elements of their own: lines of text, a table, a layout program, and (see "Kinds") a picture, a bar or a number. The
-// client draws the set in a layer above the status bar, the layout and the inventory, and keeps it until the game
-// changes it, so a panel such as a race's standings stays up while the scoreboard or the help screen shows. The game
-// shows an element to some players by giving it only to them.
+// elements of their own, each of one kind: lines of text, a table, a layout program, a picture, a bar or a number
+// (see "Kinds"). The client draws the set in a layer above the status bar, the layout and the inventory, and keeps
+// it until the game changes it, so a panel such as a race's standings stays up while the scoreboard or the help
+// screen shows. The game shows an element to some players by giving it only to them. A client need not draw every
+// kind: this engine's client draws TEXT, TABLE and LAYOUT and reads the value source NUMBER, and the calls answer
+// NOT_SHOWN for the rest, so ask Shown before building a panel.
 //
 // The file is written to be copied into a game library's sources unchanged, with kp_ext.h beside it. Its comments are
-// the extension's rules. It depends on KP-RFC 0002's entry point (kp_ext.h) alone. Maturity: draft.
+// the extension's rules. Maturity: draft.
 //
-// Obtaining it: table = GetExtension (KP_HUD_DRAFT1), asked in SetGameExtensions or Init. Elements reach clients from
-// the first level that starts after the library first asked since it was loaded (asking in a level's SpawnEntities is
-// in time for that level). A library that first asks later gets NOT_SHOWN until the next level. NULL (a Kingpin 1.21
-// server, another server without the extension, a game host that does not carry it): show the panel another way, with
-// the layout as before. The table pointer is valid until the server begins to call the library's Shutdown.
+// Obtaining it: table = GetExtension (KP_HUD_DRAFT1), asked in SetGameExtensions or Init. The server sends elements
+// on a level only when the library has asked before the server declares that level's classes: at any time since the
+// library was loaded, the level's own SpawnEntities included. A library that first asks later gets NOT_SHOWN until
+// the next level. NULL (a Kingpin 1.21 server, another server without the extension, a game host that does not carry
+// it): show the panel another way, with the layout as before. The table pointer is valid until the server begins to
+// call the library's Shutdown.
 //
 // How the table grows (KP-RFC 0002, Section 4.2). The table begins with size, the number of bytes of it the server
 // fills. New calls are added at the end, under the same name; a call is never removed, moved or given other arguments,
@@ -46,11 +49,10 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //  - a server newer than the library gives a longer table: the library does not see the calls it was not built with;
 //  - a call the server does not serve (never did, or no longer) is still in the table and answers UNAVAILABLE: do as
 //    without the call.
-// A call added later must not change what a client that lists this name already reads. What it needs from a client is
-// announced in the client's offer (a new kind or source bit, or a varint after the fifth); what it sends goes under
-// class or field names of its own; for a client that does not announce it, the call answers NOT_SHOWN. Only a change
-// that is not an addition takes a new name (KP_DRAFT_HUD_2). Until a release carries this name, the table and the wire
-// form may still change in any way.
+// A call added later changes nothing for a client that does not know it: for such a client the call answers
+// NOT_SHOWN ("The wire" says how a client announces what it knows). Only a change that is not an addition takes a
+// new name (KP_DRAFT_HUD_2). Until a release carries this name, the table and the wire form may still change in any
+// way.
 //
 // Every call is made on the main thread, from within a call the server made into the library (between Init and
 // Shutdown), never from SetGameExtensions. None long-jumps, calls the error routine or ends the process: every failure
@@ -60,9 +62,9 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //
 // Terms. Client number: the player's number from 0 (the player's entity number minus 1). Virtual units: the client
 // draws the layer at the status bar's scale, which the player chooses, in a virtual screen of the real screen's size
-// divided by that scale. It is at least 640 units wide and 480 high, and larger on a larger screen, so a panel placed for
-// 640 x 480 from an anchor fits every screen and is drawn at the size of the status bar beside it. An element's id: a
-// number from 0 to 2147483647 the library chooses; ids are per player.
+// divided by that scale. It is at least 640 units wide and 480 high, and larger on a larger screen, so a panel
+// placed for 640 x 480 from an anchor fits every screen and is drawn at the size of the status bar beside it. An
+// element's id: a number from 0 to 2147483647 the library chooses; ids are per player.
 //
 // An element (kp_hud_element_t) is placed by an anchor, one of nine points of the virtual screen (its corners, the
 // middles of its edges, its centre), and an offset (x, y) from it. The element's box (width x height) is placed by its
@@ -113,6 +115,8 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //            negative for earlier. A library that counts level.framenum passes its target frame minus
 //            level.framenum. The server keeps the frame named, so passing the same target every frame changes
 //            nothing and sends nothing.
+//
+// ---- The calls ----
 //
 // The calls, each with its statuses in the order they are tested (a call the server does not serve answers
 // UNAVAILABLE and tests nothing: see "How the table grows").
@@ -171,6 +175,8 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // Which slots take what: TEXT and TABLE take text and a NUMBER in slots 0 to KP_HUD_SLOTS - 1; LAYOUT text alone in
 // the same slots; PICTURE nothing; BAR a number of any source in slots 0 to 2; NUMBER a number of any source in slot 0.
 //
+// ---- Room, lifetime and what clients see ----
+//
 // Room. Each client states in its HELLO how many elements, slots and text bytes it holds at once. An element uses
 // slots 0 to the highest slot set since it was created or changed kind; a slot's text uses its bytes. Until the
 // server has sent the client a change, each element, slot and text counts at the larger of what the client still
@@ -184,26 +190,30 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // (STAT_HIDE_HUD), at the status bar's size (Community Kingpin: the cvar hudsize). The server and the library are not
 // told of either. Show nothing in this layer that a player must see.
 //
-// What clients see: a client's elements go to that client alone, over KPNP (KP-RFC 0003), reliably. Once a server frame
-// the server sends the newest state of each element and slot that changed since it last sent them, as events of the
-// classes below: removals first, then elements, then slots, within a share of the connection's rate (what does not fit
-// goes in the next frames). An element set and removed again before it is sent is never sent; any other change may be
-// sent even if it ends where it began. On a KPNP demo they are recorded as they arrive (a recording begun during a
-// level holds what the library sets after it began). Protocol 32 clients never see them. Trust: on a client the
-// elements come from a server; it checks each record against these rules before it keeps it, and runs a LAYOUT slot as
-// it runs the server's layout.
+// What clients see: a client's elements go to that client alone, over KPNP (KP-RFC 0003), reliably. Once a server
+// frame the server sends the newest state of each element and slot that changed since it last sent them, as events
+// of the classes below: removals first, then elements, then slots, within a share of the connection's rate (what
+// does not fit goes in the next frames). An element set and removed again before it is sent is never sent; any other
+// change may be sent even if it ends where it began. On a KPNP demo they are recorded as they arrive (a recording
+// begun during a level holds what the library sets after it began). Protocol 32 clients never see them.
+//
+// Trust. On a client the elements come from a server or a demo. The client checks each record against these rules
+// before it keeps it, and runs a LAYOUT slot as it runs the server's layout.
+//
+// ---- The wire ----
 //
 // The wire, for another implementer, client or server (KP-RFC 0003). KP_DRAFT_HUD_1 is also the name of a KPNP
-// extension (4.7); it reserves no numbers. The calls and statuses above belong to the game interface, between
-// a server and its module; the HELLO offer and the classes belong to the connection. The rules of an element and a
-// slot bind both ends: the server refuses a call that breaks them, and a client refuses a record that does. A server
-// closes no connection because a client lacks the extension.
+// extension (4.7); it reserves no numbers. The calls and statuses above belong to the game interface, between a
+// server and its game library; the HELLO offer and the classes belong to the connection. The rules of an element and
+// a slot bind both ends: the server refuses a call that breaks them, and a client refuses a record that does. A
+// server closes no connection because a client lacks the extension.
 // - A client that draws elements lists the name in its HELLO, the bytes after the name being five varints (6.1): the
 //   kinds it draws (bit k for kind k), the value sources it reads (bit s for source s), and the elements, slots and
-//   text bytes it holds at once. Bytes after the fifth varint are ignored. A server reads an offer whose varints end
-//   early or pass 32 bits, that names no kind of this header, or that does not read source NUMBER, as one that draws
-//   nothing. A server lists the name with no bytes when it is active; a client ignores bytes after the name in the
-//   server's.
+//   text bytes it holds at once. Bytes after the fifth varint are ignored. A call added later announces what it
+//   needs from a client there (a new kind or source bit, or a varint after the fifth) and sends under class or field
+//   names of its own. A server reads an offer whose varints end early or pass 32 bits, that names no kind of this
+//   header, or that does not read source NUMBER, as one that draws nothing. A server lists the name with no bytes
+//   when it is active; a client ignores bytes after the name in the server's.
 // - On a level where the library looked the name up, the server declares two event classes (kind 3), whatever their
 //   numbers: "KP_hud_element", fields KP_hud.id, KP_hud.kind, KP_hud.anchor, KP_hud.x, KP_hud.y, KP_hud.width,
 //   KP_hud.height, KP_hud.depth, KP_hud.colour, KP_hud.align, KP_hud.text_scale, KP_hud.flags, KP_hud.picture (encoding
@@ -221,9 +231,13 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //   hold", 5.6). It ignores flag bits it does not know. It empties the set at each LEVEL.
 // The class and field names identify this wire form: a change to them or to their meaning takes new names.
 //
+// ---- Other rules ----
+//
 // A game host can carry the extension: Set's element is the size it states (KP_HUD_ELEMENT_SIZE_MIN bytes or more) and
 // Text's text at most KP_HUD_TEXT_MAX + 1, which the host copies and forwards with the call; the other calls take
 // integers. The game host of 2.0 does not carry it yet: a hosted library gets NULL.
+//
+// Depends on: KP-RFC 0002's entry point (kp_ext.h); KPNP for the elements to reach a client.
 //
 // Conformance: the engine's unit tests unit.hudset (the rules of a record and the room), unit.svhud (the table's size
 // and each call's presence; an element shorter than the first, of the server's size and longer than it; every status of
@@ -263,7 +277,7 @@ extern "C" {
 #define KP_HUD_OK			0
 #define KP_HUD_NOT_SHOWN	1	// the client does not draw it
 #define KP_HUD_BAD_CLIENT	2	// not a client number with a connection the server has accepted
-#define KP_HUD_BAD_VALUE	3	// an argument outside its rule
+#define KP_HUD_BAD_VALUE	3	// a NULL pointer, or a value outside its rule
 #define KP_HUD_NO_ELEMENT	4	// no element of that id for the client
 #define KP_HUD_NO_ROOM		5	// the client's room would be used up
 #define KP_HUD_UNAVAILABLE	6	// the server does not serve the call
@@ -291,29 +305,29 @@ extern "C" {
 #define KP_HUD_ALIGN_CENTRE	1
 #define KP_HUD_ALIGN_RIGHT	2
 
-#define KP_HUD_FLAG_HIDDEN			0x01u
-#define KP_HUD_FLAG_HIDE_LAYOUT		0x02u
-#define KP_HUD_FLAG_HIDE_INVENTORY	0x04u
-#define KP_HUD_FLAG_BAR_VERTICAL	0x08u
-#define KP_HUD_FLAG_BAR_REVERSE		0x10u
-#define KP_HUD_FLAG_CLOCK			0x20u
-#define KP_HUD_FLAG_BIG_DIGITS		0x40u
+#define KP_HUD_FLAG_HIDDEN			0x01u	// kept with its content, not drawn
+#define KP_HUD_FLAG_HIDE_LAYOUT		0x02u	// not drawn while the layout shows (the scoreboard, the help screen)
+#define KP_HUD_FLAG_HIDE_INVENTORY	0x04u	// not drawn while the inventory shows
+#define KP_HUD_FLAG_BAR_VERTICAL	0x08u	// a BAR fills from the bottom up
+#define KP_HUD_FLAG_BAR_REVERSE		0x10u	// a BAR fills from its other end
+#define KP_HUD_FLAG_CLOCK			0x20u	// a NUMBER shows milliseconds as m:ss.t
+#define KP_HUD_FLAG_BIG_DIGITS		0x40u	// a NUMBER in the status bar's large digits
 #define KP_HUD_FLAGS_ALL			0x7fu	// every flag defined here
 
 #define KP_HUD_SOURCE_NUMBER	0
 #define KP_HUD_SOURCE_STAT		1
 #define KP_HUD_SOURCE_CLOCK		2
 
-// an element, as Set takes it; colour is 0xRRGGBBAA, its alpha the opacity of everything the element draws
+// an element, as Set takes it; colour's alpha is the opacity of everything the element draws
 typedef struct kp_hud_element_s
 {
 	int32_t		size;			// sizeof (kp_hud_element_t) as the library was built
 	int32_t		kind;			// KP_HUD_KIND_*
 	int32_t		anchor;			// KP_HUD_ANCHOR_*
 	int32_t		x, y;			// the box's anchor point from the screen's, virtual units
-	int32_t		width, height;
-	int32_t		depth;
-	uint32_t	colour;
+	int32_t		width, height;	// the box, virtual units (a PICTURE with 0 takes the image's size)
+	int32_t		depth;			// 0 to KP_HUD_DEPTH_MAX; lower is drawn first
+	uint32_t	colour;			// 0xRRGGBBAA
 	int32_t		align;			// KP_HUD_ALIGN_*: text within the box
 	int32_t		text_scale;		// sixteenths of the scoreboard font's size
 	uint32_t	flags;			// KP_HUD_FLAG_*

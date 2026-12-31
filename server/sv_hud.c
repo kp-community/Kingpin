@@ -12,7 +12,7 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-// sv_hud.c: the HUD elements a game module puts on a player's screen, the extension KP_DRAFT_HUD_1 (game/kp_hud.h).
+// sv_hud.c: the HUD elements a game library puts on a player's screen, the extension KP_DRAFT_HUD_1 (game/kp_hud.h).
 //
 // sv_kpnphud.c keeps each KPNP client's set of elements (SV_ClientHudSet) and sends the client what changed. Each
 // call here tests its arguments in the header's order, then changes the set (qcommon/hudset.c). No call ends in the
@@ -88,20 +88,20 @@ static int32_t KP_EXT_CALL SVH_Text (int32_t client, int32_t id, int32_t slot, c
 	return HUD_SetSlot (set, id, slot, s->source, s->number, text, (size_t)(end - text));
 }
 
-// the number the set keeps for a value: a clock's frame offset becomes the level's tick. False for an unknown source, a
+// the number the set stores for a value: a clock's frame offset becomes the level's tick. False for an unknown source, a
 // stat out of range, or a tick outside 0 to INT32_MAX
-static qboolean SVH_Number (int32_t source, int32_t number, int32_t *kept)
+static qboolean SVH_StoredNumber (int32_t source, int32_t number, int32_t *stored)
 {
 	const int64_t	tick = (int64_t)sv.framenum + number;
 
-	*kept = number;
+	*stored = number;
 	if (source == KP_HUD_SOURCE_STAT)
 		return number >= 0 && number < KP_HUD_STATS;
 	if (source != KP_HUD_SOURCE_CLOCK)
 		return source == KP_HUD_SOURCE_NUMBER;
 	if (tick < 0 || tick > INT32_MAX)
 		return false;
-	*kept = (int32_t)tick;
+	*stored = (int32_t)tick;
 	return true;
 }
 
@@ -109,14 +109,14 @@ static qboolean SVH_Number (int32_t source, int32_t number, int32_t *kept)
 static int32_t KP_EXT_CALL SVH_Value (int32_t client, int32_t id, int32_t slot, int32_t source, int32_t number)
 {
 	int				status;
-	int32_t			kept;
+	int32_t			stored;
 	hudset_t		*set = SV_ClientHudSet (client, &status);
 	const hudelem_t	*el;
 	const hudslot_t	*s;
 
 	if (status == KP_HUD_BAD_CLIENT)
 		return status;
-	if (id < 0 || slot < 0 || slot >= KP_HUD_SLOTS || !SVH_Number (source, number, &kept))
+	if (id < 0 || slot < 0 || slot >= KP_HUD_SLOTS || !SVH_StoredNumber (source, number, &stored))
 		return KP_HUD_BAD_VALUE;
 	if (!set || !(set->room.sources & (1u << source)))
 		return KP_HUD_NOT_SHOWN;
@@ -124,9 +124,9 @@ static int32_t KP_EXT_CALL SVH_Value (int32_t client, int32_t id, int32_t slot, 
 	if (!el)
 		return KP_HUD_NO_ELEMENT;
 	s = SVH_Slot (el, slot);
-	if (HUD_SlotRule (el->e.kind, slot, s->len > 0, true, source, kept) != KP_HUD_OK)
+	if (HUD_SlotRule (el->e.kind, slot, s->len > 0, true, source, stored) != KP_HUD_OK)
 		return KP_HUD_BAD_VALUE;
-	return HUD_SetSlot (set, id, slot, source, kept, s->text, s->len);
+	return HUD_SetSlot (set, id, slot, source, stored, s->text, s->len);
 }
 
 static int32_t KP_EXT_CALL SVH_Remove (int32_t client, int32_t id)

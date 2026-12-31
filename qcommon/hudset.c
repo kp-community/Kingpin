@@ -463,8 +463,9 @@ static qboolean HS_GrowSlots (hudelem_t *el, int count)
 	return true;
 }
 
-// refuses a slot, length or text pointer that would read or write out of bounds, and a source the client does not read
-static int HS_SlotArguments (const hudset_t *set, int slot, int source, const char *text, size_t len)
+// KP_HUD_BAD_VALUE for a slot, length or text pointer that would read or write out of bounds, KP_HUD_NOT_SHOWN for a
+// source the client does not read, else KP_HUD_OK
+static int HS_CheckSlotArguments (const hudset_t *set, int slot, int source, const char *text, size_t len)
 {
 	if (slot < 0 || slot >= KP_HUD_SLOTS || len > KP_HUD_TEXT_MAX || (len && !text))
 		return KP_HUD_BAD_VALUE;
@@ -507,7 +508,7 @@ int HUD_SetSlot (hudset_t *set, int32_t id, int slot, int source, int32_t number
 	hudslot_t	want = { .number = number, .source = source };
 	hudelem_t	*el;
 	qboolean	found;
-	int			index, status = HS_SlotArguments (set, slot, source, text, len);
+	int			index, status = HS_CheckSlotArguments (set, slot, source, text, len);
 
 	if (status != KP_HUD_OK)
 		return status;
@@ -545,6 +546,7 @@ CHANGES NOT YET SENT (the server's copy)
 ==============================================================================
 */
 
+// fills *c; returns true, so that HUD_NextChange can return it as its own result
 static qboolean HS_Change (hudchange_t *c, hudsend_t what, int32_t id, int slot)
 {
 	c->what = what;

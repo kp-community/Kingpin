@@ -1002,7 +1002,7 @@ static void CLK_Event (const kpnp_client_event *ev)
 	{
 	case KPNP_CEV_CONNECTED:
 		clk.movecode = Netkpnp_HasExtension (&ev->u.connected, NETKPNP_EXT_MOVECODE);
-		CL_KpnpHudActive (Netkpnp_HasExtension (&ev->u.connected, KP_HUD_DRAFT1));
+		CL_KpnpSetHudActive (Netkpnp_HasExtension (&ev->u.connected, KP_HUD_DRAFT1));
 		CLK_Retry ();
 		break;
 	case KPNP_CEV_CLOSED:

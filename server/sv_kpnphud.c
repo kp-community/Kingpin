@@ -16,12 +16,13 @@ See the GNU General Public License for more details.
 //
 // A set is for one connection and one level. The first call that finds a set made for another connection or level
 // empties it, so a new client or level starts with no elements. Changes go out once a frame, within half the client's
-// rate (sv_maxrate caps it), so the reliable stream is never filled ahead of the game's own messages. Nothing here marks a client
-// overflowed or drops it.
+// rate (sv_maxrate caps it), so the reliable stream is never filled ahead of the game's own messages. Nothing here
+// marks a client overflowed or drops it.
 
 #include "sv_kpnp.h"
 
-// the most the budget holds at once: half the least window a client may state (KP-RFC 0003 4.5)
+// each client's budget is the bytes its next HUD changes may take. The most it holds at once: half the least window a
+// client may state (KP-RFC 0003 4.5)
 #define	SVKH_BURST			2048
 #define	SVKH_RECORD_BYTES	64		// what a record takes of the budget besides its text
 

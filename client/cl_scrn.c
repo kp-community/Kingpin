@@ -1554,7 +1554,7 @@ static qboolean SCR_LayoutGate (qboolean countdown)
 	return true;
 }
 
-// whether the status bar shows this frame (scr_hud, STAT_HIDE_HUD)
+// whether the status bar shows this frame: scr_hud is on and layout programs draw
 static qboolean SCR_HudShown (void)
 {
 	return scr_hud->value && SCR_LayoutGate (false);

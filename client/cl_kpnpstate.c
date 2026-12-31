@@ -827,7 +827,7 @@ void CL_KpnpClassSeen (const char *name, kpnp_class_id id)
 		ks_class_ids[n] = id.v;
 }
 
-void CL_KpnpHudActive (qboolean active)
+void CL_KpnpSetHudActive (qboolean active)
 {
 	ks_hud_active = active;
 }

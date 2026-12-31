@@ -52,8 +52,8 @@ qboolean CL_KpnpEvent (const kpnp_client_event *ev, msgk_counts_t *counts, clk_c
 qboolean CL_KpnpStuffText (const char *text);
 // a class the level declared that the library bound to one of this engine's rows
 void CL_KpnpClassSeen (const char *name, kpnp_class_id id);
-// whether KP_DRAFT_HUD_1 is active on the connection, as its CONNECTED event says
-void CL_KpnpHudActive (qboolean active);
+// records whether KP_DRAFT_HUD_1 is active on the connection, from its CONNECTED event
+void CL_KpnpSetHudActive (qboolean active);
 
 /*
 cl_kpnpdemo.c: the files of KPNP demos. A recording's bytes are taken from the connection's client and written; a demo's

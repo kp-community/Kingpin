@@ -254,7 +254,8 @@ static kpnp_span Netkpnp_HudOffer (void)
 const kpnp_ext_offer *Netkpnp_Extensions (int offers, size_t *count)
 {
 	// each row is offered when every flag it needs is set, in the rows' order. No extension needs a block of numbers,
-	// and only the client's HUD offer has bytes after its name. The HUD's two rows share a name: a caller sets one
+	// and only the client's HUD offer has bytes after its name. The two HUD rows offer the same name, with and without
+	// those bytes: a caller sets NETKPNP_OFFER_HUD_CLIENT or NETKPNP_OFFER_HUD_SERVER, never both
 	static const struct
 	{
 		int				needs;
@@ -287,8 +288,8 @@ const kpnp_ext_offer *Netkpnp_Extensions (int offers, size_t *count)
 	return list;
 }
 
-// the peer's HELLO entry for extension name, which is then active on the connection; NULL when it has none
-static const kpnp_ext_info *Netkpnp_Active (const kpnp_ev_hello *hello, const char *name)
+// the peer's HELLO entry for the extension name, or NULL; an extension the HELLO names is active on the connection
+static const kpnp_ext_info *Netkpnp_FindExtension (const kpnp_ev_hello *hello, const char *name)
 {
 	size_t	i;
 
@@ -304,12 +305,12 @@ static const kpnp_ext_info *Netkpnp_Active (const kpnp_ev_hello *hello, const ch
 
 qboolean Netkpnp_HasExtension (const kpnp_ev_hello *hello, const char *name)
 {
-	return Netkpnp_Active (hello, name) != NULL;
+	return Netkpnp_FindExtension (hello, name) != NULL;
 }
 
 qboolean Netkpnp_HudRoom (const kpnp_ev_hello *hello, hudroom_t *room)
 {
-	const kpnp_ext_info	*e = Netkpnp_Active (hello, KP_HUD_DRAFT1);
+	const kpnp_ext_info	*e = Netkpnp_FindExtension (hello, KP_HUD_DRAFT1);
 	hudroom_t			offer;
 	uint32_t			*field[] = {&offer.kinds, &offer.sources, &offer.elements, &offer.slots, &offer.text};
 	kpnp_span			in;
