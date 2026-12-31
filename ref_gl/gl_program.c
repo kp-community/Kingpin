@@ -19,6 +19,7 @@ See the GNU General Public License for more details.
  */
 #include "gl_local.h"
 #include "gl_core.h"
+#include "ref_shaders.h"
 #include "gl_prof.h"
 
 const char *glp_attrib_names[GLA_COUNT] = {
@@ -35,68 +36,9 @@ static int       preg_count, preg_max;
 static unsigned  cur_program = (unsigned) -1;	// -1: unknown
 static glprog_t *cur_glprog;					// the glprog_t behind cur_program; NULL when that was bound by id or is unknown
 
-/* fog from the fixed-function state, so a program honours the same glFog calls as the legacy path. GL_EXP, evaluated per fragment from
- * the eye-space distance (what the fixed-function pipeline does; interpolating the factor per vertex would differ across long polygons).
- * u_fogon (0 / 1) stands for glEnable (GL_FOG): the client sets it from glIsEnabled. */
-const char glp_snip_fog_vs[] =
-	"varying float v_fogz;\n"
-	"void fog_vertex (vec4 eye)\n"
-	"{\n"
-	"\tv_fogz = abs (eye.z);\n"
-	"}\n";
-const char glp_snip_fog_fs[] =
-	"varying float v_fogz;\n"
-	"uniform float u_fogon;\n"
-	"vec4 fog_apply (vec4 c)\n"
-	"{\n"
-	"\tfloat f = clamp (exp (-gl_Fog.density * v_fogz), 0.0, 1.0);\n"
-	"\treturn vec4 (mix (c.rgb, mix (gl_Fog.color.rgb, c.rgb, f), u_fogon), c.a);\n"
-	"}\n";
-
+// the layout locations in shaders/prelude_common.glsl and prelude_core.glsl
 _Static_assert (GLA_POSITION == 0 && GLA_TEXCOORD0 == 4 && GLA_TEXCOORD1 == 5 && GLA_COLOR == 6,
 	"the prelude's attribute locations are the layer's attribute numbers");
-
-/*
- * Text put in front of every GLSL 3.30 program. The common part is the same in both profiles: the frame block, kp_Model,
- * the vertex inputs and the fragment's fog. The vertex transforms differ: a compatibility context uses the driver's own
- * matrices, so a converted draw lands on the same pixels as the fixed-function draws beside it.
- */
-static const char glp_prelude_common[] =
-	"layout(std140) uniform KpFrame {\n"
-	"\tmat4 kp_Projection;\n\tmat4 kp_View;\n\tmat4 kp_ViewProjection;\n"
-	"\tvec4 kp_FogColor;\n\tfloat kp_FogDensity;\n\tfloat kp_FogOn;\n\tfloat kp_Time;\n\tfloat kp_Pad0;\n"
-	"\tvec4 kp_Viewport;\n};\n"
-	"uniform mat4 kp_Model;\n"
-	"#ifdef KP_VERTEX\n"
-	"invariant gl_Position;\n"
-	"layout(location = 4) in vec2 kp_TexCoord0;\n"
-	"layout(location = 5) in vec2 kp_TexCoord1;\n"
-	"layout(location = 6) in vec4 kp_Color;\n"
-	"#endif\n"
-	"#ifdef KP_FRAGMENT\n"
-	"layout(location = 0) out vec4 kp_FragColor;\n"
-	"vec4 kp_Fog (vec4 c, float fogdepth)\n"
-	"{\n"
-	"\tfloat f = clamp (exp (-kp_FogDensity * fogdepth), 0.0, 1.0);\n"
-	"\treturn vec4 (mix (c.rgb, mix (kp_FogColor.rgb, c.rgb, f), kp_FogOn), c.a);\n"
-	"}\n"
-	"#endif\n";
-
-static const char glp_prelude_compat[] =
-	"#ifdef KP_VERTEX\n"
-	"#define kp_Position (gl_Vertex.xyz)\n"
-	"vec4 kp_Transform () { return ftransform (); }\n"
-	"vec4 kp_TransformPoint (vec3 p) { return gl_ModelViewProjectionMatrix * vec4 (p, 1.0); }\n"
-	"float kp_FogDepth (vec3 p) { return abs ((gl_ModelViewMatrix * vec4 (p, 1.0)).z); }\n"
-	"#endif\n";
-
-static const char glp_prelude_core[] =
-	"#ifdef KP_VERTEX\n"
-	"layout(location = 0) in vec3 kp_Position;\n"
-	"vec4 kp_Transform () { return kp_ViewProjection * (kp_Model * vec4 (kp_Position, 1.0)); }\n"
-	"vec4 kp_TransformPoint (vec3 p) { return kp_ViewProjection * (kp_Model * vec4 (p, 1.0)); }\n"
-	"float kp_FogDepth (vec3 p) { return abs ((kp_View * (kp_Model * vec4 (p, 1.0))).z); }\n"
-	"#endif\n";
 
 static void Prog_Register (unsigned id)
 {
@@ -405,8 +347,8 @@ static unsigned Prog_Compile330 (const char *name, GLenum type, const char *defi
 
 	parts[0] = core ? "#version 330 core\n" : "#version 330 compatibility\n";
 	parts[1] = type == GLC_VERTEX_SHADER ? "#define KP_VERTEX 1\n" : "#define KP_FRAGMENT 1\n";
-	parts[2] = glp_prelude_common;
-	parts[3] = core ? glp_prelude_core : glp_prelude_compat;
+	parts[2] = glsl_prelude_common;
+	parts[3] = core ? glsl_prelude_core : glsl_prelude_compat;
 	parts[4] = defines ? defines : "";
 	parts[5] = src;
 	return Prog_CompileParts (name, type, parts, 6);

@@ -7,6 +7,10 @@ set(REF_GEN_DIR "${CMAKE_CURRENT_BINARY_DIR}/gen")
 # the commit the build comes from and whether tracked files differ from it, for gl_crash.c and the version resource
 kp_buildid_target(ref_buildid ref "${REF_GEN_DIR}/ref_build.h")
 
+# the GLSL sources as C strings (cmake/shaders.cmake), for the files that build programs
+file(GLOB REF_SHADER_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/shaders/*.glsl")
+kp_shaders_target(ref_shaders "${REF_GEN_DIR}/ref_shaders.h" ${REF_SHADER_SOURCES})
+
 # the window and OpenGL binding, the platform layer, the version resource and the exports (GetRefAPI, GetRefAPIEx,
 # GetRefVersion: ref_gl.def on Windows, ref_gl.ver elsewhere). On Windows both window paths: glw_imp.c (Win32 and wgl)
 # and glw_sdl.c (SDL3, for a host that offers it); elsewhere SDL3 only, with the OpenGL library loaded through SDL3
@@ -46,7 +50,7 @@ set(REF_GL_SOURCES
 	)
 
 add_library(ref_gl SHARED ${REF_GL_SOURCES})
-add_dependencies(ref_gl ref_buildid)
+add_dependencies(ref_gl ref_buildid ref_shaders)
 # the test-only GL state checks (../CMakeLists.txt, KP_GL_CHECKS)
 if(KP_GL_CHECKS)
 	target_compile_definitions(ref_gl PRIVATE KP_GL_CHECKS)

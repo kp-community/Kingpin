@@ -2278,6 +2278,30 @@ it. The tests are registered only in a build with libkpnp.
 | `host.kpnp_movecode` (`host/kpnpmove.py`) | the engine program as a dedicated server with the stub game library on the generated content, its module the reference module with `pm_accelerate` 5 (so that a client that predicts with `Pmove` misses), and as clients with the null renderer, on `127.0.0.1` (the server on a port the system picks, as in `host.kpnp_download`): a KPNP client offers the extension, fetches the module into `kpmove/<hex>.wasm` in the game folder it writes to, selects it (its `move.module` event) and flies back and forth (the stub game's players are spectators) with no prediction miss, then is moved 16 units at once by the stub game's `nudge` command and shows a miss (so its misses are counted); a second connection holds the file and fetches nothing; with `cl_movecode 0` the client offers nothing, stores nothing and is closed by the server at its HELLO (reason 3) with the sentence that says what to use; the module's bytes in the client's installed game folder are not held (it fetches them into the folder it writes to); a file of other bytes, and one a byte longer than a module may be, under the store path are neither fetched over nor run, and the client closes (reason 5) naming the module; a protocol 32 client is refused with the same sentence. None of the refused clients enters. Linux only, as `host.kpnp_download`'s generated run; skipped (77) where the engine has no KPNP |
 | `host.kpnp_movecode_demo` (`host/kpnpmove.py --demo`) | the same server; a KPNP client with the module records its walk (`demos/kpnpmove.kpnp`), and another client, in folders that do not hold the module, plays the recording to its end: a demo's play never refuses for its movement, closes nothing and fetches nothing. **Skipped (77) with libkpnp 0.3.0 and earlier**: its demo player ends play of a recording whose server activated an extension the library does not implement (kp-network-protocol issue #1). The skip is taken only for that end (the demo player's "extension" cause and its line) after a recording that passed its checks; any other result fails. The skip goes when the engine's libkpnp carries the fix |
 
+## The shader check
+
+The renderer's GLSL sources are files in `ref_gl/shaders/`: `NAME.vert.glsl` and `NAME.frag.glsl` for a program's
+stages, and the parts the renderer puts in front of them (`prelude_*.glsl` for the GLSL 3.30 programs, `fog_*.glsl` for
+the GLSL 1.20 ones that use the fixed-function fog). The build makes them C strings in
+`build/<preset>/ref_gl/gen/ref_shaders.h` (`cmake/shaders.cmake`), without their `//` comments, so the renderer reads
+no file at run time.
+
+`shaders/glslcheck.py` compiles and links every program with
+[glslangValidator](https://github.com/KhronosGroup/glslang): each stage put together as `ref_gl/gl_program.c` does it,
+for each variant in its table (the `#define` lines the program's builder passes) and, for a GLSL 3.30 program, in both
+the compatibility and the core profile. The model program has too many combinations to build them all, so its table is a
+set in which every two options that can go together do at least once. Any message from glslang fails the check. So does
+a name that a shader tests with `#ifdef` or `defined ()` when no variant in its program's table defines it, or every
+variant does: a program that gains a `#define` gets it in the table here too. A file in `ref_gl/shaders/` that no
+program in the table uses also fails. The check needs no build:
+
+```
+python3 tests/shaders/glslcheck.py                                 # glslangValidator on the PATH
+python3 tests/shaders/glslcheck.py --glslang PATH/glslangValidator
+```
+
+On Debian and Ubuntu, glslangValidator is in the package `glslang-tools`. The `Python (tests)` job of CI runs the check.
+
 ## Python checks
 
 The test scripts are checked with [ruff](https://docs.astral.sh/ruff/) (lint and format) and
@@ -2355,7 +2379,7 @@ The two sanitizer jobs first limit the kernel's mmap randomisation to 28 bits, w
 fails in `Linux (linux-gcc): client scenes and server scenarios`, the job plays the client scenes again with
 `--explain` (it checks out the whole history for that) and attaches the field diffs of the failed ones as the artifact
 `client-scene-field-diffs`, and does the same for the server scenarios (`server-scenario-field-diffs`). The
-`Python (tests)` job runs the three Python checks on Linux.
+`Python (tests)` job runs the three Python checks and the shader check on Linux.
 
 Every Windows and Linux job but the two scenes jobs then configures a second build tree,
 `build/<preset>-downstream`, with the example downstream built in

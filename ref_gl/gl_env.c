@@ -19,38 +19,7 @@ See the GNU General Public License for more details.
  */
 #include "gl_local.h"
 #include "gl_core.h"
-
-static const char gle_vs[] =
-	"out vec2 v_st;\n"
-	"out vec4 v_color;\n"
-	"void main ()\n"
-	"{\n"
-	"\tgl_Position = kp_Transform ();\n"
-	"\tv_st = kp_TexCoord0;\n"
-	"\tv_color = clamp (kp_Color, 0.0, 1.0);\n"
-	"}\n";
-
-static const char gle_fs[] =
-	"in vec2 v_st;\n"
-	"in vec4 v_color;\n"
-	"uniform sampler2D s_tex0;\n"
-	"uniform float u_alpharef;\n"
-	"void main ()\n"
-	"{\n"
-	"\tvec4 c = v_color;\n"
-	"#ifdef GLE_TEXTURE\n"
-	"#ifdef GLE_REPLACE\n"
-	"\tc = texture (s_tex0, v_st);\n"
-	"#else\n"
-	"\tc *= texture (s_tex0, v_st);\n"
-	"#endif\n"
-	"#endif\n"
-	"#if defined (GLE_ATEST) && defined (GLE_DISCARD)\n"
-	"\tif (!(c.a > u_alpharef))\n"
-	"\t\tdiscard;\n"
-	"#endif\n"
-	"\tkp_FragColor = c;\n"
-	"}\n";
+#include "ref_shaders.h"
 
 static glprog_t	gle_prog[GLE_VARIANTS];
 static int		gle_alpha_ref_handle[GLE_VARIANTS];	// u_alpharef's handle; -1 in a program without discard
@@ -73,7 +42,7 @@ void GLE_Init (void)
 	{
 		Env_Defines (flags, defines, sizeof (defines));
 		Com_sprintf (name, sizeof (name), "base%d", flags);
-		if (!GLP_Build330 (&gle_prog[flags], name, gle_vs, gle_fs, defines))
+		if (!GLP_Build330 (&gle_prog[flags], name, glsl_base_vert, glsl_base_frag, defines))
 			ri.Sys_Error (ERR_FATAL, "The OpenGL driver could not build the renderer's program %s. "
 				"The driver's message is in the console log.", name);
 		gle_alpha_ref_handle[flags] = GLP_Uniform (&gle_prog[flags], "u_alpharef");

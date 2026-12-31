@@ -19,6 +19,7 @@ See the GNU General Public License for more details.
 #include "gl_local.h"
 #include "gl_glstate.h"
 #include "gl_core.h"
+#include "ref_shaders.h"
 #include "gl_prof.h"
 #include "gl_fx.h"
 #include "gl_rmodel.h"
@@ -463,49 +464,6 @@ typedef struct
  * fog by the shared snippet (GL_EXP from gl_Fog). The fog keys need no program: off disables the fixed-function fog for the draw, fade
  * sets its colour to black (the sprite fades out instead of turning fog-coloured; right for additive sprites).
  */
-#define FX_STR2(x)	#x
-#define FX_STR(x)	FX_STR2 (x)		// a macro's value as text, for the shader source
-
-static const char fx_vs[] =
-	"varying vec2 v_st;\n"
-	"varying vec4 v_col;\n"
-	"void main ()\n"
-	"{\n"
-	"\tvec4 eye = gl_ModelViewMatrix * gl_Vertex;\n"
-	"\tgl_Position = gl_ModelViewProjectionMatrix * gl_Vertex;\n"
-	"\tv_st = gl_MultiTexCoord0.st;\n"
-	"\tv_col = gl_Color;\n"
-	"\tfog_vertex (eye);\n"
-	"}\n";
-static const char fx_fs[] =
-	"varying vec2 v_st;\n"
-	"varying vec4 v_col;\n"
-	"uniform sampler2D u_tex;\n"
-	"uniform vec4 u_tint;\n"
-	"#ifdef SOFT\n"
-	"uniform sampler2D u_depth;\n"
-	"uniform vec4 u_vp;\n"				// the copied viewport: x, y, 1 / w, 1 / h
-	"uniform float u_soft;\n"
-	"uniform float u_far;\n"			// the view's far plane (r_farplane)
-	"float eyez (float d)\n"			// window depth (range 0..1) -> eye distance, near R_ZNEAR, far u_far (MYgluPerspective in R_SetupGL)
-	"{\n"
-	"\tconst float n = " FX_STR (R_ZNEAR) ";\n"
-	"\treturn n * u_far / (u_far - d * (u_far - n));\n"
-	"}\n"
-	"#endif\n"
-	"void main ()\n"
-	"{\n"
-	"\tvec4 c = v_col;\n"
-	"#ifdef TEX\n"
-	"\tc *= texture2D (u_tex, v_st);\n"
-	"#endif\n"
-	"\tc *= u_tint;\n"
-	"#ifdef SOFT\n"
-	"\tfloat scene = texture2D (u_depth, (gl_FragCoord.xy - u_vp.xy) * u_vp.zw).r;\n"
-	"\tc.a *= clamp ((eyez (scene) - eyez (gl_FragCoord.z)) / u_soft, 0.0, 1.0);\n"
-	"#endif\n"
-	"\tgl_FragColor = fog_apply (c);\n"
-	"}\n";
 static glprog_t	fx_prog[4];			// [notex 0 / tex 1] + 2 * soft
 static int		fx_prog_built[4], fx_prog_ok[4];
 static int		fx_prog_tint[4], fx_prog_fogon[4], fx_prog_tex[4], fx_prog_depth[4], fx_prog_vp[4], fx_prog_soft[4], fx_prog_far[4];
@@ -657,8 +615,8 @@ static glprog_t *FX_Program (int v)
 		static const char	*defs[4] = { "", "#define TEX\n", "#define SOFT\n", "#define TEX\n#define SOFT\n" };
 
 		fx_prog_built[v] = 1;
-		Com_sprintf (vs, sizeof (vs), "%s%s", glp_snip_fog_vs, fx_vs);
-		Com_sprintf (fs, sizeof (fs), "%s%s", glp_snip_fog_fs, fx_fs);
+		Com_sprintf (vs, sizeof (vs), "%s%s", glsl_fog_vertex, glsl_fx_vert);
+		Com_sprintf (fs, sizeof (fs), "%s%s", glsl_fog_fragment, glsl_fx_frag);
 		fx_prog_ok[v] = GLP_Build (&fx_prog[v], names[v], vs, fs, defs[v], NULL, 0);
 		if (fx_prog_ok[v])
 		{

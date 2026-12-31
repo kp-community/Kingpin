@@ -25,6 +25,7 @@ See the GNU General Public License for more details.
  */
 #include "gl_local.h"
 #include "gl_core.h"
+#include "ref_shaders.h"
 
 static int st_fail;
 
@@ -44,35 +45,6 @@ static int GetI (GLenum pname)
 }
 
 #define NSAVE 8
-
-static const char *st_vs =
-	"attribute vec3 a_position;\n"
-	"void main () { gl_Position = gl_ModelViewProjectionMatrix * vec4 (a_position, 1.0); }\n";
-static const char *st_fs =
-	"uniform vec4 u_color;\n"
-	"void main () { gl_FragColor = u_color; }\n";
-
-// Pixel 0: each block member and kp_Model compared with the same value sent as a plain uniform. Pixel 1: one kp_Fog result.
-static const char st_block_vs[] =
-	"void main ()\n"
-	"{\n"
-	"\tgl_Position = vec4 (kp_Position.xy, 0.0, 1.0);\n"
-	"}\n";
-static const char st_block_fs[] =
-	"uniform mat4 t_projection, t_view, t_view_projection, t_model;\n"
-	"uniform vec4 t_fog_color, t_misc, t_viewport;\n"
-	"void main ()\n"
-	"{\n"
-	"\tif (gl_FragCoord.x < 1.0)\n"
-	"\t{\n"
-	"\t\tbool matrices = kp_Projection == t_projection && kp_View == t_view && kp_ViewProjection == t_view_projection;\n"
-	"\t\tbool values = kp_FogColor == t_fog_color && vec4 (kp_FogDensity, kp_FogOn, kp_Time, kp_Pad0) == t_misc\n"
-	"\t\t\t&& kp_Viewport == t_viewport;\n"
-	"\t\tkp_FragColor = vec4 (matrices ? 1.0 : 0.0, values ? 1.0 : 0.0, kp_Model == t_model ? 1.0 : 0.0, 1.0);\n"
-	"\t}\n"
-	"\telse\n"
-	"\t\tkp_FragColor = kp_Fog (vec4 (1.0, 0.5, 0.25, 1.0), 2.0);\n"
-	"}\n";
 
 typedef struct {
 	int		viewport[4], scissor_test, depth_test, blend, cull, alpha_test, program;
@@ -169,7 +141,7 @@ static void SelfTest_FrameBlock (void)
 	State_Save (&saved);
 	while (qglGetError () != GL_NO_ERROR)
 		;
-	built = GLP_Build330 (&prog, "selftest330", st_block_vs, st_block_fs, "");
+	built = GLP_Build330 (&prog, "selftest330", glsl_selftest_block_vert, glsl_selftest_block_frag, "");
 	Step ("GLP_Build330 (GLSL 3.30, block and kp_Fog)", built);
 	if (!built)
 		return;
@@ -311,7 +283,7 @@ static void SelfTest_Legacy (void)
 	before_sets = glp_stats_uniform_sets;
 
 	/* program */
-	ok = GLP_Build (&prog, "selftest", st_vs, st_fs, "#define SELFTEST 1\n", glp_attrib_names, 1);
+	ok = GLP_Build (&prog, "selftest", glsl_selftest_vert, glsl_selftest_frag, "#define SELFTEST 1\n", glp_attrib_names, 1);
 	Step ("GLP_Build (GLSL 1.20)", ok);
 	if (ok)
 	{

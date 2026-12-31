@@ -313,8 +313,9 @@ typedef struct {
 qboolean GLP_Build (glprog_t *p, const char *name, const char *vs, const char *fs,
                     const char *defines, const char **attribs, int num_attribs);
 /*
- * Builds a GLSL 3.30 program: the prelude of the context's profile (gl_program.c), the defines, the source. Binds the
- * frame block and s_tex0 .. s_tex7 to units 0 .. 7. On failure logs the driver's message with name and returns false.
+ * Builds a GLSL 3.30 program: the prelude of the context's profile (shaders/prelude_*.glsl), the defines, the source.
+ * Binds the frame block and s_tex0 .. s_tex7 to units 0 .. 7. On failure logs the driver's message with name and
+ * returns false.
  */
 qboolean GLP_Build330 (glprog_t *p, const char *name, const char *vs, const char *fs, const char *defines);
 void  GLP_CommitModel (void);							// called by GLV_Draw: uploads the model matrix to the bound GLSL 3.30
@@ -338,10 +339,6 @@ qboolean GLP_CurrentIs330 (void);						// the bound program is a GLSL 3.30 one (
 void  GLP_InvalidateCache (void);						// after state was changed behind the layer's back
 
 extern int glp_stats_uniform_sets, glp_stats_uniform_skipped;	// uniform calls issued / skipped by the cache
-
-/* snippets shared by the GLSL 1.20 shader sources (they use compatibility built-ins) */
-extern const char glp_snip_fog_vs[];	// declares "varying float v_fogz;" and "void fog_vertex (vec4 eye)" (eye-space distance for the fragment stage)
-extern const char glp_snip_fog_fs[];	// declares "varying float v_fogz;", "uniform float u_fogon" (0 / 1) and "vec4 fog_apply (vec4 c)": GL_EXP per fragment from gl_Fog.density, mixing gl_Fog.color (the legacy fog mode is not read)
 
 /* ---- base programs (gl_env.c): one source, a variant per combination of flags ------------------------------ */
 

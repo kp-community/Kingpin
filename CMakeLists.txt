@@ -28,6 +28,7 @@ option(KP_GL_CHECKS "Build the renderer with its test-only GL state checks" OFF)
 
 include(cmake/compiler.cmake)
 include(cmake/buildid.cmake)
+include(cmake/shaders.cmake)
 include(cmake/downstream.cmake)
 include(cmake/kpnp.cmake)
 kp_downstream_read()

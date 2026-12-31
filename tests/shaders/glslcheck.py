@@ -1,0 +1,282 @@
+#!/usr/bin/env python3
+# Copyright (C) 2026 The Community Kingpin contributors
+#
+# This program is free software; you can redistribute it and/or
+# modify it under the terms of the GNU General Public License
+# as published by the Free Software Foundation; either version 2
+# of the License, or (at your option) any later version.
+#
+# This program is distributed in the hope that it will be useful,
+# but WITHOUT ANY WARRANTY; without even the implied warranty of
+# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+#
+# See the GNU General Public License for more details.
+"""glslcheck.py: compiles and links every renderer program (ref_gl/shaders) with glslangValidator, each variant the
+renderer builds and each profile it builds it in (tests/README.md, "The shader check"). Each stage is put together as
+ref_gl/gl_program.c does it. Fails on any message from glslang, and on a name a shader tests with #ifdef or defined ()
+that no listed variant of its program defines, or that every one does, and on a source file no program uses."""
+
+import argparse
+import itertools
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+SHADERS = ROOT / "ref_gl" / "shaders"
+PALETTE = 64  # RM_PaletteSize's default (ref_gl/gl_rmskel.c), the PAL of a SKIN variant
+MAX_DLIGHTS = 32  # ref_gl/ref.h
+CONDITION = re.compile(r"^[ \t]*#[ \t]*(?:el)?if(?:n?def)?\b([^\n]*)", re.MULTILINE)  # what an #if line tests
+DEFINE_NAME = re.compile(r"\b[A-Z][A-Z0-9_]*\b")
+STAGE_DEFINES = {"KP_VERTEX", "KP_FRAGMENT"}  # gl_program.c's Prog_Compile330
+CORE_DEFINE = "GLE_DISCARD"  # gl_env.c's Env_Defines adds it to the base program in a core context
+
+
+@dataclass(frozen=True)
+class Program:
+    """A program as its builder makes it: GLSL 1.20 (GLP_Build) or 3.30 (GLP_Build330), its two sources, whether the
+    builder puts the fog part in front of them, and the define lines of each variant."""
+
+    name: str
+    dialect: int
+    vert: str
+    frag: str
+    fog: bool
+    variants: tuple[str, ...]
+
+
+def defines(*names: str) -> str:
+    return "".join(f"#define {n}\n" for n in names)
+
+
+def base_variants() -> tuple[str, ...]:
+    """gl_env.c's Env_Defines for each GLE_ combination; stage_text adds the core profile's define."""
+    return tuple(
+        defines(*(n for bit, n in ((1, "GLE_TEXTURE 1"), (2, "GLE_REPLACE 1"), (4, "GLE_ATEST 1")) if flags & bit))
+        for flags in range(8)
+    )
+
+
+# the model program's options (gl_rmgpu.c, RMG_Key and RMG_Program): the light or the shadow, then the flags
+MODEL_LIGHTS = ("LIGHT_BASE", "LIGHT_CONST", "LIGHT_DIR", "LIGHT_SMOOTH", "SHADOW_MD2", "SHADOW_MDX", "SHADOW_MDX_DIR")
+MODEL_FLAGS = ("SHELL", "REFL", "REFL_VLOS", "SPEC", "ENV", "MR", "SKIN", "BLEND3", "PROPS", "DLIGHTS", "MATX")
+
+
+def model_valid(light: str, on: frozenset[str]) -> bool:
+    """The combinations RMG_Key can give."""
+    shadow = light.startswith("SHADOW")
+    rules = (
+        (on & {"SPEC", "ENV", "MR", "PROPS", "DLIGHTS", "MATX"} and shadow),
+        ("ENV" in on and "SPEC" not in on),
+        ("MR" in on and "SPEC" not in on),
+        ("BLEND3" in on and "SKIN" in on),
+        ("DLIGHTS" in on and ("PROPS" not in on or "SHELL" in on)),
+        ("MATX" in on and on & {"SHELL", "REFL"}),
+    )
+    return not any(rules)
+
+
+def model_variant(light: str, on: frozenset[str]) -> str:
+    names = [light] + [f for f in MODEL_FLAGS if f in on]
+    return defines(*(f"SKIN\n#define PAL {PALETTE}" if n == "SKIN" else n for n in names))
+
+
+def model_variants() -> tuple[str, ...]:
+    """A set of the program's combinations in which every two options that can go together do at least once: each light
+    with every flag it can take, then greedy picks from the valid combinations. All of them would be a sweep."""
+    combos = [
+        (light, frozenset(c))
+        for light in MODEL_LIGHTS
+        for n in range(len(MODEL_FLAGS) + 1)
+        for c in itertools.combinations(MODEL_FLAGS, n)
+        if model_valid(light, frozenset(c))
+    ]
+
+    def facts(combo: tuple[str, frozenset[str]]) -> list[tuple[str, bool]]:
+        light, on = combo
+        return [(light, True)] + [(f, f in on) for f in MODEL_FLAGS]
+
+    def pairs(combo: tuple[str, frozenset[str]]) -> set[tuple[tuple[str, bool], tuple[str, bool]]]:
+        return set(itertools.combinations(facts(combo), 2))
+
+    wanted = {pair for c in combos for pair in pairs(c)}
+    chosen = [max((c for c in combos if c[0] == light), key=lambda c: len(c[1])) for light in MODEL_LIGHTS]
+    for c in chosen:
+        wanted -= pairs(c)
+    while wanted:
+        best = max(combos, key=lambda c: len(pairs(c) & wanted))
+        chosen.append(best)
+        wanted -= pairs(best)
+    return tuple(model_variant(light, on) for light, on in chosen)
+
+
+def pbr_variants() -> tuple[str, ...]:
+    """gl_rmgpu.c's RMG_PbrProgram: every combination RMG_PbrKey can give (BLEND3 only without SKIN)."""
+    out: list[str] = []
+    for key in range(16):
+        if key & 1 and key & 2:
+            continue
+        names = [
+            n for bit, n in ((1, f"SKIN\n#define PAL {PALETTE}"), (2, "BLEND3"), (4, "NMAP"), (8, "OCC")) if key & bit
+        ]
+        out.append(defines(*names))
+    return tuple(out)
+
+
+PROGRAMS = (
+    Program("base", 330, "base.vert", "base.frag", fog=False, variants=base_variants()),
+    Program(
+        "fx",
+        120,
+        "fx.vert",
+        "fx.frag",
+        fog=True,
+        variants=("", defines("TEX"), defines("SOFT"), defines("TEX", "SOFT")),
+    ),
+    Program("post_bloom_prefilter", 120, "post.vert", "post_bloom_prefilter.frag", fog=False, variants=("",)),
+    Program("post_bloom_down", 120, "post.vert", "post_bloom_down.frag", fog=False, variants=("",)),
+    Program("post_bloom_up", 120, "post.vert", "post_bloom_up.frag", fog=False, variants=("",)),
+    Program(
+        "post_composite",
+        120,
+        "post.vert",
+        "post_composite.frag",
+        fog=False,
+        variants=("", defines("BLOOM"), defines("ADD")),
+    ),
+    Program(
+        "post_bloom_emissive", 120, "post_bloom_emissive.vert", "post_bloom_emissive.frag", fog=False, variants=("",)
+    ),
+    Program("model", 120, "model.vert", "model.frag", fog=True, variants=model_variants()),
+    Program("model_pbr", 120, "model_pbr.vert", "model_pbr.frag", fog=True, variants=pbr_variants()),
+    Program("overlay_water", 120, "overlay_water.vert", "overlay_water.frag", fog=True, variants=("",)),
+    Program("overlay_ripples", 120, "overlay_ripples.vert", "overlay_ripples.frag", fog=True, variants=("",)),
+    Program(
+        "overlay_relief",
+        120,
+        "overlay_relief.vert",
+        "overlay_relief.frag",
+        fog=True,
+        variants=("", defines("DETAIL"), defines("SPEC")),
+    ),
+    Program(
+        "world",
+        120,
+        "world.vert",
+        "world.frag",
+        fog=True,
+        variants=(defines(f"MAX_DLIGHTS {MAX_DLIGHTS}"), defines("PROPS", f"MAX_DLIGHTS {MAX_DLIGHTS}")),
+    ),
+    Program("selftest", 120, "selftest.vert", "selftest.frag", fog=False, variants=(defines("SELFTEST 1"),)),
+    Program("selftest330", 330, "selftest_block.vert", "selftest_block.frag", fog=False, variants=("",)),
+)
+
+
+def read(name: str) -> str:
+    return (SHADERS / f"{name}.glsl").read_text(encoding="utf-8")
+
+
+def stage_text(program: Program, stage: str, profile: str, variant: str) -> str:
+    """One stage's text as gl_program.c puts it together (Prog_Compile, Prog_Compile330)."""
+    source = read(program.vert if stage == "vert" else program.frag)
+    if program.fog:
+        source = read("fog_vertex" if stage == "vert" else "fog_fragment") + source
+    if program.dialect == 120:  # noqa: PLR2004
+        return "#version 120\n" + variant + source
+    if profile == "core" and program.name == "base":
+        variant += f"#define {CORE_DEFINE} 1\n"
+    stage_define = "#define KP_VERTEX 1\n" if stage == "vert" else "#define KP_FRAGMENT 1\n"
+    return (
+        f"#version 330 {'core' if profile == 'core' else 'compatibility'}\n"
+        + stage_define
+        + read("prelude_common")
+        + read(f"prelude_{profile}")
+        + variant
+        + source
+    )
+
+
+@dataclass(frozen=True)
+class Job:
+    program: Program
+    profile: str
+    index: int
+    variant: str
+
+
+def jobs() -> Iterator[Job]:
+    for program in PROGRAMS:
+        for profile in ("compat", "core") if program.dialect == 330 else ("-",):  # noqa: PLR2004
+            for index, variant in enumerate(program.variants):
+                yield Job(program, profile, index, variant)
+
+
+def run(glslang: str, folder: Path, job: Job) -> str:
+    """Compiles and links one variant; returns glslang's messages, empty when there are none."""
+    stem = folder / f"{job.program.name}.{job.profile}.{job.index}"
+    files: list[str] = []
+    for stage in ("vert", "frag"):
+        path = Path(f"{stem}.{stage}")
+        path.write_text(stage_text(job.program, stage, job.profile, job.variant), encoding="utf-8", newline="\n")
+        files.append(str(path))
+    result = subprocess.run([glslang, "-l", *files], capture_output=True, text=True, check=False)  # noqa: S603
+    messages = [line for line in result.stdout.splitlines() + result.stderr.splitlines() if line.strip()]
+    # glslang names each file it reads; that alone is not a message
+    names = set(files) | {Path(f).name for f in files}
+    messages = [line for line in messages if line.strip() not in names]
+    if result.returncode or messages:
+        what = f"{job.program.name} ({job.profile}) variant {job.index}: {job.variant.strip() or 'no defines'}"
+        return what.replace("\n", ", ") + "\n" + "\n".join(messages)
+    return ""
+
+
+def table_problems() -> list[str]:
+    """The names a program's sources test that none of its variants defines, or all of them do, and the source files no
+    program uses."""
+    used = {"fog_vertex", "fog_fragment", "prelude_common", "prelude_compat", "prelude_core"}
+    used |= {stage for program in PROGRAMS for stage in (program.vert, program.frag)}
+    problems = [f"{path.name}: no program uses it" for path in sorted(SHADERS.glob("*.glsl")) if path.stem not in used]
+    for program in PROGRAMS:
+        parts = [program.vert, program.frag] + (["fog_vertex", "fog_fragment"] if program.fog else [])
+        if program.dialect == 330:  # noqa: PLR2004
+            parts += ["prelude_common", "prelude_compat", "prelude_core"]
+        tested: set[str] = set()
+        for part in parts:
+            for condition in CONDITION.findall(read(part)):
+                tested |= set(DEFINE_NAME.findall(condition.split("//")[0]))
+        tested -= STAGE_DEFINES | {CORE_DEFINE}
+        for name in sorted(tested):
+            on = [re.search(rf"#define {name}\b", v) is not None for v in program.variants]
+            if not any(on):
+                problems.append(f"{program.name}: no variant defines {name}")
+            elif all(on) and len(on) > 1:
+                problems.append(f"{program.name}: every variant defines {name}")
+    return problems
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--glslang", default="glslangValidator", help="the glslangValidator to run")
+    args = parser.parse_args()
+
+    if not shutil.which(args.glslang):
+        print(f'{args.glslang} not found: install glslang (tests/README.md, "The shader check")', file=sys.stderr)
+        return 1
+    failures = table_problems()
+    all_jobs = list(jobs())
+    with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor() as pool:
+        failures += [m for m in pool.map(lambda j: run(args.glslang, Path(tmp), j), all_jobs) if m]
+    for failure in failures:
+        print(failure, file=sys.stderr)
+    print(f"{len(all_jobs)} program variants compiled and linked, {len(failures)} failure(s)")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
