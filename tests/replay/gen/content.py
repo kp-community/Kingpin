@@ -151,11 +151,17 @@ LIMIT_MAPS: dict[str, tuple[Callable[..., bytes], int, bool]] = {
     # a room with a water floor at x = 30,000, past the 16,384 units the warped faces' range has at least
     "gen_farwater": (bsp.far_water_room, 30000, True),
 }
+WARPSKY_OVERLAY_MAP = "gen_warpsky_ovl"  # the map of world_warp_sky's overlay (_warp_sky)
 # maps made for one or two scenes, written in the IBSP layout: the twin of each is its builder's QBSP form
 SCENE_MAPS: dict[str, Callable[..., bytes]] = {
     "gen_skydoor": bsp.sky_door_room,
     "gen_skydoor_t": partial(bsp.sky_door_room, translucent=True),
     glassroom.MAP: glassroom.glass_map,
+    "gen_warpsky": bsp.warpsky_hall,
+    "gen_warpsky_sky": bsp.warpsky_sky,
+    "gen_warpsky_far": bsp.warpsky_far,
+    "gen_warpsky_all": bsp.warpsky_all,
+    WARPSKY_OVERLAY_MAP: bsp.warpsky_overlay_room,
 }
 
 
@@ -185,6 +191,7 @@ def _world(root: Path) -> None:
         write(root, rel, data)
     for rel, data in glassroom.files().items():
         write(root, rel, data)
+    _warp_sky(root)
 
 
 def _fence_props(root: Path) -> None:
@@ -192,6 +199,33 @@ def _fence_props(root: Path) -> None:
     GL_GEQUAL 0.2 (the default is GL_GREATER at the texture's own cutoff)"""
     _textures(root, "genf", (0, 0, 0))
     write(root, "textures/genf/fence.tga.props", b"alpha = mask 0.2\n")
+
+
+def _warp_sky(root: Path) -> None:
+    """the textures of world_warp_sky's maps whose .props sets what a warped face takes from it (a flow speed, a
+    lighting colour, a blend, an alpha test), and the overlay of gen_warpsky_ovl: a water piece over the brush entity"""
+    water = formats.checker(64, 64, (30, 70, 150), (170, 210, 240), cell=16)
+    write(root, "textures/warpsky/flow.tga", formats.tga(64, 64, water))
+    write(root, "textures/warpsky/flow.tga.props", b"flow speed = 48\n")
+    grey = texture((250, 250, 250), (70, 70, 70), cell=16)
+    write(root, "textures/warpsky/tint.tga", grey)
+    write(root, "textures/warpsky/tint.tga.props", b"lighting rgb = 255, 110, 40\n")
+    write(root, "textures/warpsky/blend.tga", texture((230, 120, 160), (160, 70, 110), cell=16))
+    write(root, "textures/warpsky/blend.tga.props", b"alpha = blend 0.5\n")
+    write(root, "textures/warpsky/mask.tga", formats.fence(border=True, wire_colour=(240, 220, 80, 255)))
+    write(root, "textures/warpsky/mask.tga.props", b"alpha = mask 0.2\n")
+    g = formats.Glb()
+    base = g.texture("water", overlay.checker_png((60, 110, 150), (40, 80, 120), cell=16))
+    material = g.material_pbr(
+        "ovl_water",
+        base=base,
+        factor=(1.0, 1.0, 1.0, 0.3),
+        mode="BLEND",
+        extras={"kingpin": {"water": {"flow": 12, "warp": True}}},
+    )
+    z, lo, hi = bsp.WARPSKY_OVERLAY_WATER, 128, 384
+    overlay.quad(g, "water", [(lo, lo, z), (hi, lo, z), (hi, hi, z), (lo, hi, z)], (0, 0, 1), material, tile=128.0)
+    write(root, f"maps/{WARPSKY_OVERLAY_MAP}.overlay.glb", overlay.pack(bsp.warpsky_overlay_room(), g))
 
 
 REFLECTION_SKY = "genrefl"  # a sky with a window reflection image (env/genreflwinrefl.tga)
