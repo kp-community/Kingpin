@@ -356,16 +356,17 @@ void R_RenderBrushPoly (msurface_t *surf)
 {
 	const rm_wmat_t	*mat = surf->texinfo->wmat;
 	float			inv_intensity = gl_state.inverse_intensity;
+	rwface_t		face = { RW_FACE_UNLIT, { inv_intensity, inv_intensity, inv_intensity, 1.0F }, 0, 0 };
+	int				i;
 
 	c_brush_polys++;
 
 	GL_Bind (R_TextureAnimation (surf->texinfo, currententity)->texnum);
 	GL_TexEnv (GL_MODULATE);
 	if (mat->differs & RMW_D_RGB)
-		qglColor4f (inv_intensity * mat->rgb[0], inv_intensity * mat->rgb[1], inv_intensity * mat->rgb[2], 1.0F);
-	else
-		qglColor4f (inv_intensity, inv_intensity, inv_intensity, 1.0F);
-	EmitWaterPolys (surf);
+		for (i = 0; i < 3; i++)
+			face.colour[i] = inv_intensity * mat->rgb[i];
+	EmitWaterPolys (surf, &face);
 	GL_TexEnv (GL_REPLACE);
 }
 
@@ -814,10 +815,9 @@ static void R_DrawAlphaWarped (msurface_t *surf, const image_t *image, const rwf
 	GL_EnableMultitexture (false);
 	GL_Bind (image->texnum);
 	GL_TexEnv (GL_MODULATE);
-	qglColor4fv (face->colour);
 	if (face->alpha_func)
 		R_AlphaTestOn (face);
-	EmitWaterPolys (surf);
+	EmitWaterPolys (surf, face);
 	if (face->alpha_func)
 		R_AlphaTestOff ();
 	GLV_LegacyEnd ();

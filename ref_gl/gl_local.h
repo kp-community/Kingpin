@@ -682,9 +682,8 @@ qboolean R_CullBox (vec3_t mins, vec3_t maxs);
 void R_RotateForEntity (entity_t *e);
 void R_MarkLeaves (void);
 
-glpoly_t *WaterWarpPolyVerts (glpoly_t *p);
 extern float	r_turbsin[256];		// the water warp table (gl_warp.c)
-void EmitWaterPolys (msurface_t *fa);
+void EmitWaterPolys (msurface_t *fa, const rwface_t *face);
 void R_AddSkySurface (msurface_t *fa);
 void R_ClearSkyBox (void);
 void R_DrawSkyBox (void);

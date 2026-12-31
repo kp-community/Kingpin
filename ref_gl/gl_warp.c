@@ -398,18 +398,18 @@ EmitWaterPolys
 Does a water warp on the pre-fragmented glpoly_t chain
 =============
 */
-static void EmitWaterPolys_ (msurface_t *fa);
-void EmitWaterPolys (msurface_t *fa)
+static void EmitWaterPolys_ (msurface_t *fa, const rwface_t *face);
+void EmitWaterPolys (msurface_t *fa, const rwface_t *face)
 {
 	int		flow = (fa->texinfo->flags & SURF_FLOWING) != 0;
 
 	PROF_COUNT (flow ? PROFC_FLOW_POLYS : PROFC_WATER_POLYS, 1);
 	PROF_BEGIN (flow ? PROF_FLOWING : PROF_WATER);
-	EmitWaterPolys_ (fa);
+	EmitWaterPolys_ (fa, face);
 	PROF_END (flow ? PROF_FLOWING : PROF_WATER);
 }
 
-static void EmitWaterPolys_ (msurface_t *fa)
+static void EmitWaterPolys_ (msurface_t *fa, const rwface_t *face)
 {
 	glpoly_t	*p, *bp;
 	float		*v;
@@ -430,6 +430,7 @@ static void EmitWaterPolys_ (msurface_t *fa)
 		scroll = -64 * ( (r_newrefdef.time*0.5) - (int)(r_newrefdef.time*0.5) );
 	else
 		scroll = 0;
+	qglColor4fv (face->colour);
 	for (bp=fa->polys ; bp ; bp=bp->next)
 	{
 		p = bp;
