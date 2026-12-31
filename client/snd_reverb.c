@@ -279,6 +279,18 @@ static float S_ReverbAllpass (rv_line_t *a, float in)
 	return out;
 }
 
+// a mix level as a paint buffer value, kept within the int range; level 1 is the loudest sample the device plays
+static int S_ReverbPaintValue (float level)
+{
+	float	value = floorf (level * 8388608.0f + 0.5f);
+
+	if (value >= 2147483648.0f)
+		return INT_MAX;
+	if (value < -2147483648.0f)
+		return INT_MIN;
+	return (int)value;
+}
+
 /*
 ==================
 S_ReverbProcess
@@ -294,6 +306,7 @@ void S_ReverbProcess (portable_samplepair_t *pb, const portable_samplepair_t *dr
 	const float	smooth = rv_underwater ? RV_UNDERWATER : 1.0f;
 	float		in, wet[2], out[2];
 	int			i, e, k;
+	long long	sum;		// the reverb's input: both sides, less the part it leaves out
 
 	if (!s_reverb || s_reverb->value < 2 || cls.state != ca_active || rv_dirty)
 		return;
@@ -303,7 +316,10 @@ void S_ReverbProcess (portable_samplepair_t *pb, const portable_samplepair_t *dr
 
 	for (i = 0 ; i < count ; i++)
 	{
-		in = (pb[i].left + pb[i].right - (dry ? dry[i].left + dry[i].right : 0)) * (0.5f * scale);
+		sum = (long long)pb[i].left + pb[i].right;
+		if (dry)
+			sum -= (long long)dry[i].left + dry[i].right;
+		in = (float)sum * (0.5f * scale);
 
 		rv_wet += (rv_wet_target - rv_wet) * 0.002f;	// the level moves to a new measurement over some milliseconds
 		for (e = 0 ; e < 2 ; e++)
@@ -320,8 +336,8 @@ void S_ReverbProcess (portable_samplepair_t *pb, const portable_samplepair_t *dr
 		out[1] = pb[i].right * scale + wet[1] * rv_wet;
 
 		rv_under = S_ReverbSilent (rv_under * (1.0f - smooth) + out[0] * smooth);
-		pb[i].left = (int)floorf (rv_under * 8388608.0f + 0.5f);
+		pb[i].left = S_ReverbPaintValue (rv_under);
 		rv_under = S_ReverbSilent (rv_under * (1.0f - smooth) + out[1] * smooth);
-		pb[i].right = (int)floorf (rv_under * 8388608.0f + 0.5f);
+		pb[i].right = S_ReverbPaintValue (rv_under);
 	}
 }
