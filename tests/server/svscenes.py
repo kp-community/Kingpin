@@ -3194,9 +3194,9 @@ def kpnp_module_door() -> Scenario:
 # what the stub game prints for `moverun` (tests/game/game.c) while the server runs the example vehicle module, which
 # declares 16 and 17: 1 for the types the module runs, 0 for the engine's, !2 (BAD_VALUE) for -1 and 256
 VEHICLE_RUNS = "-1=!2 0=0 9=0 10=0 15=0 16=1 17=1 18=0 255=0 256=!2"
-# what it prints for ModuleDeclares after that: BAD_VALUE (!2) with a NULL count, then the example module's 3 values,
+# what it prints for ModuleDeclares after that: BAD_VALUE (!2) with a NULL count, then the example module's 4 values,
 # 16 float words and 2 integer words
-VEHICLE_DECLARES = "null=!2 values=3 floats=16 ints=2"
+VEHICLE_DECLARES = "null=!2 values=4 floats=16 ints=2"
 
 
 @scenario
