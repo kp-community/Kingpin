@@ -19,14 +19,14 @@ See the GNU General Public License for more details.
 // centre-prints every two seconds, so the client draws its HUD. With a scene (tests/README.md, "The client scenes")
 // nothing moves by itself: the scene's sv lines say what the game does at which server frame of each map. When the
 // server offers its movement extension (game/kp_move.h), a scene can declare a level wide, probe the wide calls and
-// ask which movement types the server's module runs; likewise for wide tables (game/kp_wide_tables.h).
+// ask which movement types the server's module runs; likewise for wide tables (game/kp_tables.h).
 #include "../../game/q_shared.h"
 #include "../../game/game.h"
 #include "../../game/kp_object_bounds.h"
 #include "../../game/kp_collision.h"
 #include "../../game/kp_file.h"
 #include "../../game/kp_move.h"
-#include "../../game/kp_wide_tables.h"
+#include "../../game/kp_tables.h"
 #include "../host/host.h"
 
 #define TAG_GAME	765		// freed when the game ends
@@ -806,7 +806,7 @@ static void Scene_Ps (int argc, char **argv)
 
 WIDE TABLES
 
-The extension KP_DRAFT_WIDE_TABLES_1 (game/kp_wide_tables.h), when the server offers it. A scene's frame-0 line `tables M S
+The extension KP_DRAFT_TABLES_1 (game/kp_tables.h), when the server offers it. A scene's frame-0 line `tables M S
 I` makes the game declare tables of M models, S sounds and I images for the map it belongs to, at the start of that map's
 SpawnEntities (before the game registers a name), after the declarations the extension refuses; `register` then names
 generated models, sounds and pictures, and a tablesprobe line runs the extension's probe checklist. A level without a
@@ -819,11 +819,11 @@ tables line declares nothing.
 #define TABLES_MANY_SOUNDS	500		// sound/gen/many/w000.wav on
 #define TABLES_MANY_IMAGES	900		// pics/gen/many/p000.tga on
 
-static const kp_wide_tables_draft1_t	*wtab;				// the server's table, or NULL
+static const kp_tables_draft1_t	*wtab;				// the server's table, or NULL
 static int					tables_size[3];		// the tables line's models, sounds and images
 static qboolean				tables_asked;		// the level's lines ask for wide tables
 static qboolean				tables_pending;		// a tables line of a later frame asked for them for the next level
-static qboolean				level_tables;		// DeclareTables answered OK for this level
+static qboolean				level_tables;		// SizesDeclare answered OK for this level
 
 // prints `tablesprobe CHECK STATUS ok`, or FAIL in place of ok when the check did not answer as the extension's rules say
 static void Tables_Result (const char *check, int status, qboolean ok)
@@ -847,16 +847,16 @@ static void Tables_ValueLine (const char *check, int status, int expect, const c
 // table one below what the map's brush models take, and a sum one past the bound
 static void Tables_Refused (void)
 {
-	kp_wide_tables_info_t	info;
-	int						need = KP_WIDE_TABLES_CLASSIC_MODELS;
+	kp_tables_info_t		info;
+	int						need = KP_TABLES_CLASSIC_MODELS;
 
-	Tables_Line ("declare_low", wtab->DeclareTables (tables_size[0], KP_WIDE_TABLES_CLASSIC_SOUNDS - 1, tables_size[2]),
-		KP_WIDE_TABLES_BAD_VALUE);
-	if (wtab->GetTables (&info) == KP_WIDE_TABLES_OK && info.brush_models + 3 > need)
+	Tables_Line ("declare_low", wtab->SizesDeclare (tables_size[0], KP_TABLES_CLASSIC_SOUNDS - 1, tables_size[2]),
+		KP_TABLES_BAD_VALUE);
+	if (wtab->SizesGet (&info) == KP_TABLES_OK && info.brush_models + 3 > need)
 		need = info.brush_models + 3;
-	Tables_Line ("declare_brush", wtab->DeclareTables (need - 1, tables_size[1], tables_size[2]), KP_WIDE_TABLES_BAD_VALUE);
-	Tables_Line ("declare_big", wtab->DeclareTables (20000, 12000, KP_WIDE_TABLES_MAX_ENTRIES - 1952 - 2 * 20000 - 12000 + 1),
-		KP_WIDE_TABLES_BAD_VALUE);
+	Tables_Line ("declare_brush", wtab->SizesDeclare (need - 1, tables_size[1], tables_size[2]), KP_TABLES_BAD_VALUE);
+	Tables_Line ("declare_big", wtab->SizesDeclare (20000, 12000, KP_TABLES_MAX_ENTRIES - 1952 - 2 * 20000 - 12000 + 1),
+		KP_TABLES_BAD_VALUE);
 }
 
 // the level's declaration: the refused ones, the line's own (`tables declare STATUS M S I`), and a second with fewer models
@@ -872,12 +872,12 @@ static void Tables_Declare (void)
 		return;
 	}
 	Tables_Refused ();
-	status = wtab->DeclareTables (tables_size[0], tables_size[1], tables_size[2]);
-	level_tables = status == KP_WIDE_TABLES_OK;
+	status = wtab->SizesDeclare (tables_size[0], tables_size[1], tables_size[2]);
+	level_tables = status == KP_TABLES_OK;
 	(gi.dprintf) ("tables declare %d %d %d %d\n", status, tables_size[0], tables_size[1], tables_size[2]);
 	if (level_tables)	// (after a refusal a second call is refused the same way)
-		Tables_Line ("declare_shrink", wtab->DeclareTables (tables_size[0] - 1, tables_size[1], tables_size[2]),
-			KP_WIDE_TABLES_BAD_VALUE);
+		Tables_Line ("declare_shrink", wtab->SizesDeclare (tables_size[0] - 1, tables_size[1], tables_size[2]),
+			KP_TABLES_BAD_VALUE);
 }
 
 // tables M S I. A frame-0 line was used when its map spawned (Tables_Ask) and does nothing here; a line of a later frame
@@ -920,61 +920,61 @@ static qboolean Tables_Ask (void)
 // the checks of a level with wide tables
 static void Tables_ProbeWide (void)
 {
-	kp_wide_tables_info_t	info;
-	char					out[KP_WIDE_TABLES_VALUE_BYTES], own[KP_WIDE_TABLES_VALUE_BYTES], small[3];
-	char					value[KP_WIDE_TABLES_VALUE_BYTES + 1];
+	kp_tables_info_t		info;
+	char					out[KP_TABLES_VALUE_BYTES], own[KP_TABLES_VALUE_BYTES], small[3];
+	char					value[KP_TABLES_VALUE_BYTES + 1];
 	int						status;
 
-	Tables_Line ("get_null", wtab->GetTables (NULL), KP_WIDE_TABLES_BAD_VALUE);
-	status = wtab->GetTables (&info);
+	Tables_Line ("get_null", wtab->SizesGet (NULL), KP_TABLES_BAD_VALUE);
+	status = wtab->SizesGet (&info);
 	(gi.dprintf) ("tablesprobe get_ok %d %s sizes=%d,%d,%d brush=%d\n", status,
-		status == KP_WIDE_TABLES_OK && info.models == tables_size[0] && info.sounds == tables_size[1]
+		status == KP_TABLES_OK && info.models == tables_size[0] && info.sounds == tables_size[1]
 		&& info.images == tables_size[2] ? "ok" : "FAIL", info.models, info.sounds, info.images, info.brush_models);
-	Tables_Line ("set_table0", wtab->ConfigString (0, 1, "x"), KP_WIDE_TABLES_BAD_VALUE);
-	Tables_Line ("set_table5", wtab->ConfigString (5, 1, "x"), KP_WIDE_TABLES_BAD_VALUE);
-	Tables_Line ("set_index0", wtab->ConfigString (KP_WIDE_TABLES_MODELS, 0, "x"), KP_WIDE_TABLES_BAD_VALUE);
-	Tables_Line ("set_index_end", wtab->ConfigString (KP_WIDE_TABLES_MODELS, info.models, "x"), KP_WIDE_TABLES_BAD_VALUE);
-	Tables_Line ("set_reserved", wtab->ConfigString (KP_WIDE_TABLES_MODELS, KP_WIDE_TABLES_PLAYER_MODEL, "x"),
-		KP_WIDE_TABLES_BAD_VALUE);
-	Tables_Line ("set_reserved_skins", wtab->ConfigString (KP_WIDE_TABLES_MODELSKINS, KP_WIDE_TABLES_PLAYER_MODEL, "x"),
-		KP_WIDE_TABLES_BAD_VALUE);
+	Tables_Line ("set_table0", wtab->EntrySet (0, 1, "x"), KP_TABLES_BAD_VALUE);
+	Tables_Line ("set_table5", wtab->EntrySet (5, 1, "x"), KP_TABLES_BAD_VALUE);
+	Tables_Line ("set_index0", wtab->EntrySet (KP_TABLES_MODELS, 0, "x"), KP_TABLES_BAD_VALUE);
+	Tables_Line ("set_index_end", wtab->EntrySet (KP_TABLES_MODELS, info.models, "x"), KP_TABLES_BAD_VALUE);
+	Tables_Line ("set_reserved", wtab->EntrySet (KP_TABLES_MODELS, KP_TABLES_PLAYER_MODEL, "x"),
+		KP_TABLES_BAD_VALUE);
+	Tables_Line ("set_reserved_skins", wtab->EntrySet (KP_TABLES_MODELSKINS, KP_TABLES_PLAYER_MODEL, "x"),
+		KP_TABLES_BAD_VALUE);
 	strcpy (out, "x");
-	status = wtab->GetConfigString (KP_WIDE_TABLES_MODELS, KP_WIDE_TABLES_PLAYER_MODEL, out, sizeof(out));
-	Tables_ValueLine ("get_reserved", status, KP_WIDE_TABLES_OK, out, "");
-	Tables_Line ("set_null", wtab->ConfigString (KP_WIDE_TABLES_MODELS, 1, NULL), KP_WIDE_TABLES_BAD_VALUE);
-	memset (value, 'a', KP_WIDE_TABLES_VALUE_BYTES);
-	value[KP_WIDE_TABLES_VALUE_BYTES] = 0;
-	Tables_Line ("set_long", wtab->ConfigString (KP_WIDE_TABLES_MODELS, 1, value), KP_WIDE_TABLES_BAD_VALUE);
-	Tables_Line ("set_wide", wtab->ConfigString (KP_WIDE_TABLES_MODELSKINS, info.models - 1, "abc"), KP_WIDE_TABLES_OK);
-	status = wtab->GetConfigString (KP_WIDE_TABLES_MODELSKINS, info.models - 1, out, sizeof(out));
-	Tables_ValueLine ("get_wide", status, KP_WIDE_TABLES_OK, out, "abc");
+	status = wtab->EntryGet (KP_TABLES_MODELS, KP_TABLES_PLAYER_MODEL, out, sizeof(out));
+	Tables_ValueLine ("get_reserved", status, KP_TABLES_OK, out, "");
+	Tables_Line ("set_null", wtab->EntrySet (KP_TABLES_MODELS, 1, NULL), KP_TABLES_BAD_VALUE);
+	memset (value, 'a', KP_TABLES_VALUE_BYTES);
+	value[KP_TABLES_VALUE_BYTES] = 0;
+	Tables_Line ("set_long", wtab->EntrySet (KP_TABLES_MODELS, 1, value), KP_TABLES_BAD_VALUE);
+	Tables_Line ("set_wide", wtab->EntrySet (KP_TABLES_MODELSKINS, info.models - 1, "abc"), KP_TABLES_OK);
+	status = wtab->EntryGet (KP_TABLES_MODELSKINS, info.models - 1, out, sizeof(out));
+	Tables_ValueLine ("get_wide", status, KP_TABLES_OK, out, "abc");
 	memset (small, 'x', sizeof(small));
-	status = wtab->GetConfigString (KP_WIDE_TABLES_MODELSKINS, info.models - 1, small, sizeof(small));
-	Tables_Result ("get_small", status, status == KP_WIDE_TABLES_BAD_VALUE && !memcmp (small, "xxx", sizeof(small)));
-	Tables_Line ("get_null_out", wtab->GetConfigString (KP_WIDE_TABLES_MODELSKINS, info.models - 1, NULL, 64),
-		KP_WIDE_TABLES_BAD_VALUE);
+	status = wtab->EntryGet (KP_TABLES_MODELSKINS, info.models - 1, small, sizeof(small));
+	Tables_Result ("get_small", status, status == KP_TABLES_BAD_VALUE && !memcmp (small, "xxx", sizeof(small)));
+	Tables_Line ("get_null_out", wtab->EntryGet (KP_TABLES_MODELSKINS, info.models - 1, NULL, 64),
+		KP_TABLES_BAD_VALUE);
 	own[0] = 0;
-	wtab->GetConfigString (KP_WIDE_TABLES_SOUNDS, 1, own, sizeof(own));
-	Tables_Line ("set_classic", wtab->ConfigString (KP_WIDE_TABLES_SOUNDS, 1, own), KP_WIDE_TABLES_OK);
+	wtab->EntryGet (KP_TABLES_SOUNDS, 1, own, sizeof(own));
+	Tables_Line ("set_classic", wtab->EntrySet (KP_TABLES_SOUNDS, 1, own), KP_TABLES_OK);
 }
 
 // the checks of a level without them: the entries refused, and the classic sizes
 static void Tables_ProbeClassic (void)
 {
-	kp_wide_tables_info_t	info;
-	char					out[KP_WIDE_TABLES_VALUE_BYTES];
+	kp_tables_info_t		info;
+	char					out[KP_TABLES_VALUE_BYTES];
 	int						status;
 
-	Tables_Line ("set_notwide", wtab->ConfigString (KP_WIDE_TABLES_MODELS, 1, "x"), KP_WIDE_TABLES_NOT_WIDE);
-	Tables_Line ("get_notwide", wtab->GetConfigString (KP_WIDE_TABLES_MODELS, 1, out, sizeof(out)), KP_WIDE_TABLES_NOT_WIDE);
-	status = wtab->GetTables (&info);
+	Tables_Line ("set_notwide", wtab->EntrySet (KP_TABLES_MODELS, 1, "x"), KP_TABLES_NOT_WIDE);
+	Tables_Line ("get_notwide", wtab->EntryGet (KP_TABLES_MODELS, 1, out, sizeof(out)), KP_TABLES_NOT_WIDE);
+	status = wtab->SizesGet (&info);
 	(gi.dprintf) ("tablesprobe get_classic %d %s sizes=%d,%d,%d brush=%d\n", status,
-		status == KP_WIDE_TABLES_OK && info.models >= KP_WIDE_TABLES_CLASSIC_MODELS
-		&& info.sounds == KP_WIDE_TABLES_CLASSIC_SOUNDS && info.images == KP_WIDE_TABLES_CLASSIC_IMAGES ? "ok" : "FAIL",
+		status == KP_TABLES_OK && info.models >= KP_TABLES_CLASSIC_MODELS
+		&& info.sounds == KP_TABLES_CLASSIC_SOUNDS && info.images == KP_TABLES_CLASSIC_IMAGES ? "ok" : "FAIL",
 		info.models, info.sounds, info.images, info.brush_models);
 }
 
-// the extension's probe checklist (game/kp_wide_tables.h, Conformance), run from a server frame
+// the extension's probe checklist (game/kp_tables.h, Conformance), run from a server frame
 static void Tables_Probe (void)
 {
 	if (!wtab)
@@ -982,8 +982,8 @@ static void Tables_Probe (void)
 		(gi.dprintf) ("tablesprobe: no table\n");
 		return;
 	}
-	Tables_Line ("declare_time", wtab->DeclareTables (KP_WIDE_TABLES_MAX_ENTRIES, KP_WIDE_TABLES_MAX_ENTRIES,
-		KP_WIDE_TABLES_MAX_ENTRIES), KP_WIDE_TABLES_BAD_TIME);
+	Tables_Line ("declare_time", wtab->SizesDeclare (KP_TABLES_MAX_ENTRIES, KP_TABLES_MAX_ENTRIES,
+		KP_TABLES_MAX_ENTRIES), KP_TABLES_BAD_TIME);
 	if (tables_asked)
 		Tables_ProbeWide ();
 	else
@@ -2330,7 +2330,7 @@ void KP_EXT_CALL Game_SetExtensions (kp_get_extension_t GetExtension)
 {
 	get_extension = GetExtension;
 	move_table = GetExtension ? GetExtension (KP_MOVE_DRAFT1) : NULL;
-	wtab = GetExtension ? GetExtension (KP_WIDE_TABLES_DRAFT1) : NULL;
+	wtab = GetExtension ? GetExtension (KP_TABLES_DRAFT1) : NULL;
 }
 
 game_export_t *Game_GetAPI (game_import_t *import)

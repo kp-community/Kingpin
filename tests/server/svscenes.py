@@ -3553,7 +3553,7 @@ def kpnp_mark_bytes() -> Scenario:
     return s
 
 
-# ---- wide tables (game/kp_wide_tables.h): a level whose game declares tables past protocol 32's, KPNP only ----
+# ---- wide tables (game/kp_tables.h): a level whose game declares tables past protocol 32's, KPNP only ----
 
 TABLES = (1000, 600, 400)  # the models, sounds and images the stub game declares in most scenarios
 TABLES_MAP = "gen_models300"  # the world, 299 empty inline models and the door as *300 (tests/replay/gen/bsp.py)

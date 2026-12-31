@@ -4424,7 +4424,7 @@ def kpnp_wide_single() -> Scene:
     return s
 
 
-# ---- the client over KPNP: wide resource tables (KP_DRAFT_WIDE_TABLES_1), on gen_models300 ----
+# ---- the client over KPNP: wide resource tables (KP_DRAFT_TABLES_1), on gen_models300 ----
 # gen_models300 has 300 brush models: the stub game declares its tables from the scene's `tables` line (frame 0 of the
 # map it belongs to) and `register` names generated models, sounds and pictures, so that every table passes its classic
 # size. The first model past the map's own is 303 (brush models + 3), so models/gen/many/c097.md2 is model 400 and

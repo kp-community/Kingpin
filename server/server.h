@@ -622,7 +622,7 @@ qboolean SV_MoveWideLevel (void);			// the game library declared wide movement f
 qboolean SV_MoveWidePos (int client, pmwide_t *out);
 void SV_MoveWideShutdown (void);			// the game is shut down: the slots are freed
 //
-// sv_widetables.c: wide resource tables, the extension KP_DRAFT_WIDE_TABLES_1 (game/kp_wide_tables.h): the level's model,
+// sv_widetables.c: wide resource tables, the extension KP_DRAFT_TABLES_1 (game/kp_tables.h): the level's model,
 // sound, image and model skin tables, the configuration strings' ranges and past them on a level whose game declared
 // wide tables
 //
@@ -631,7 +631,7 @@ void SV_WideTablesRegister (void);						// at start-up (SV_Init): offers the ext
 // enough for the map's brush_models, past a classic table when they do not fit one. can_serve: a level with wide tables
 // can be served (a game, and KPNP can serve it). False when there is no memory for the tables (the server ends the level)
 qboolean SV_WideTablesBegin (qboolean can_serve, int brush_models);
-void SV_WideTablesSpawned (void);						// SpawnEntities has returned: DeclareTables is refused from here
+void SV_WideTablesSpawned (void);						// SpawnEntities has returned: SizesDeclare is refused from here
 qboolean SV_WideTablesLevel (void);						// the game declared wide tables for this level
 qboolean SV_WideTablesAsked (void);						// the loaded module has looked the extension up
 // the C library's realloc, for the level's tables and the object bounds cache (sv_game.c; a unit test's own makes it fail)
@@ -654,7 +654,7 @@ qboolean SV_TableFirstWarning (int index);
 // and a game that declared nothing, or whose declaration was refused with UNAVAILABLE, are told so)
 void SV_TableFull (restable_t t);
 void SV_WideTablesWrite (FILE *f);						// the save trailer of a level with wide tables (nothing otherwise)
-// reads the trailer, growing the tables to the file's sizes as a second DeclareTables would; false (the save is refused)
+// reads the trailer, growing the tables to the file's sizes as a second SizesDeclare would; false (the save is refused)
 // when it cannot, when the file has a trailer and the level has no wide tables, or when the save has a model at index 255
 // and the level has wide tables
 qboolean SV_WideTablesRead (FILE *f);

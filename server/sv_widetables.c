@@ -12,24 +12,24 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-// sv_widetables.c -- wide resource tables, the extension KP_DRAFT_WIDE_TABLES_1 (game/kp_wide_tables.h), and the level's
+// sv_widetables.c -- wide resource tables, the extension KP_DRAFT_TABLES_1 (game/kp_tables.h), and the level's
 // model, sound, image and model skin tables behind it.
 //
 // The tables are protocol 32's configuration strings (the classic ranges) until a level's game declares larger ones. Every
 // function of the extension is a status, never an error (KP-RFC 0002, Section 6).
 
 #include "server.h"
-#include "../game/kp_wide_tables.h"
+#include "../game/kp_tables.h"
 
-_Static_assert (KP_WIDE_TABLES_MODELS == RT_MODELS && KP_WIDE_TABLES_SOUNDS == RT_SOUNDS
-	&& KP_WIDE_TABLES_IMAGES == RT_IMAGES && KP_WIDE_TABLES_MODELSKINS == RT_MODELSKINS,
+_Static_assert (KP_TABLES_MODELS == RT_MODELS && KP_TABLES_SOUNDS == RT_SOUNDS
+	&& KP_TABLES_IMAGES == RT_IMAGES && KP_TABLES_MODELSKINS == RT_MODELSKINS,
 	"the header's table numbers are the engine's");
-_Static_assert (KP_WIDE_TABLES_CLASSIC_MODELS == MAX_MODELS, "the header's classic model entries are protocol 32's");
-_Static_assert (KP_WIDE_TABLES_CLASSIC_SOUNDS == MAX_SOUNDS, "the header's classic sound entries are protocol 32's");
-_Static_assert (KP_WIDE_TABLES_CLASSIC_IMAGES == MAX_IMAGES, "the header's classic image entries are protocol 32's");
-_Static_assert (KP_WIDE_TABLES_PLAYER_MODEL == RT_PLAYER_MODEL, "the header's reserved index is protocol 32's player model");
-_Static_assert (KP_WIDE_TABLES_MAX_ENTRIES == KPNP_TABLE_ENTRIES, "the header's bound is the KPNP entries' bound");
-_Static_assert (KP_WIDE_TABLES_VALUE_BYTES == MAX_QPATH, "the header's value size is a configuration string's");
+_Static_assert (KP_TABLES_CLASSIC_MODELS == MAX_MODELS, "the header's classic model entries are protocol 32's");
+_Static_assert (KP_TABLES_CLASSIC_SOUNDS == MAX_SOUNDS, "the header's classic sound entries are protocol 32's");
+_Static_assert (KP_TABLES_CLASSIC_IMAGES == MAX_IMAGES, "the header's classic image entries are protocol 32's");
+_Static_assert (KP_TABLES_PLAYER_MODEL == RT_PLAYER_MODEL, "the header's reserved index is protocol 32's player model");
+_Static_assert (KP_TABLES_MAX_ENTRIES == KPNP_TABLE_ENTRIES, "the header's bound is the KPNP entries' bound");
+_Static_assert (KP_TABLES_VALUE_BYTES == MAX_QPATH, "the header's value size is a configuration string's");
 _Static_assert (1952 == MAX_CONFIGSTRINGS - 2 * MAX_MODELS - MAX_SOUNDS - MAX_IMAGES,
 	"the header's other entries are the configuration strings outside the four tables");
 
@@ -38,9 +38,9 @@ _Static_assert (1952 == MAX_CONFIGSTRINGS - 2 * MAX_MODELS - MAX_SOUNDS - MAX_IM
 static struct
 {
 	qboolean	can_serve;					// SV_WideTablesBegin's answer
-	qboolean	spawning;					// the window DeclareTables is allowed in
-	qboolean	declared;					// DeclareTables answered OK this level
-	int			answer;						// the last DeclareTables status this level, -1 for none: SV_TableFull's words
+	qboolean	spawning;					// the window SizesDeclare is allowed in
+	qboolean	declared;					// SizesDeclare answered OK this level
+	int			answer;						// the last SizesDeclare status this level, -1 for none: SV_TableFull's words
 	int			brush_models;				// the map's
 	int			size[RT_NUM];				// entries of each table: the classic size, the brush models' need, or declared
 	char		(*names[RT_NUM])[MAX_QPATH];	// the entries from the classic size on, or NULL
@@ -157,7 +157,7 @@ THE EXTENSION
 ==============================================================================
 */
 
-// the status DeclareTables gives for want[RT_MODELS .. RT_IMAGES], tested in the header's order; the caller has tested
+// the status SizesDeclare gives for want[RT_MODELS .. RT_IMAGES], tested in the header's order; the caller has tested
 // the time of the call
 static int WT_DeclareStatus (const int want[RT_NUM])
 {
@@ -165,10 +165,10 @@ static int WT_DeclareStatus (const int want[RT_NUM])
 
 	for (t = RT_MODELS; t <= RT_IMAGES; t++)
 		if (want[t] < RT_ClassicSize ((restable_t)t) || (wt.declared && want[t] < wt.size[t]))
-			return KP_WIDE_TABLES_BAD_VALUE;
+			return KP_TABLES_BAD_VALUE;
 	if (want[RT_MODELS] < wt.brush_models + 3 || RT_LevelEntries (want) > KPNP_TABLE_ENTRIES)
-		return KP_WIDE_TABLES_BAD_VALUE;
-	return wt.can_serve ? KP_WIDE_TABLES_OK : KP_WIDE_TABLES_UNAVAILABLE;
+		return KP_TABLES_BAD_VALUE;
+	return wt.can_serve ? KP_TABLES_OK : KP_TABLES_UNAVAILABLE;
 }
 
 // carries out a declaration WT_DeclareStatus allowed: the tables grow and the level has wide tables. UNAVAILABLE, with
@@ -176,36 +176,36 @@ static int WT_DeclareStatus (const int want[RT_NUM])
 static int WT_Declare (const int want[RT_NUM])
 {
 	if (!WT_Grow (want))
-		return KP_WIDE_TABLES_UNAVAILABLE;
+		return KP_TABLES_UNAVAILABLE;
 	if (!wt.declared)
 		WT_EmptyReserved ();
 	wt.declared = true;
-	return KP_WIDE_TABLES_OK;
+	return KP_TABLES_OK;
 }
 
-static int32_t KP_EXT_CALL WT_DeclareTables (int32_t models, int32_t sounds, int32_t images)
+static int32_t KP_EXT_CALL WT_SizesDeclare (int32_t models, int32_t sounds, int32_t images)
 {
 	int		want[RT_NUM] = { 0, models, sounds, images, models };
 	int		status;
 
 	if (!wt.spawning)
-		return KP_WIDE_TABLES_BAD_TIME;
+		return KP_TABLES_BAD_TIME;
 	status = WT_DeclareStatus (want);
-	if (status == KP_WIDE_TABLES_OK)
+	if (status == KP_TABLES_OK)
 		status = WT_Declare (want);
 	wt.answer = status;
 	return status;
 }
 
-static int32_t KP_EXT_CALL WT_GetTables (kp_wide_tables_info_t *out)
+static int32_t KP_EXT_CALL WT_SizesGet (kp_tables_info_t *out)
 {
 	if (!out)
-		return KP_WIDE_TABLES_BAD_VALUE;
+		return KP_TABLES_BAD_VALUE;
 	out->models = SV_TableSize (RT_MODELS);
 	out->sounds = SV_TableSize (RT_SOUNDS);
 	out->images = SV_TableSize (RT_IMAGES);
 	out->brush_models = wt.brush_models;
-	return KP_WIDE_TABLES_OK;
+	return KP_TABLES_OK;
 }
 
 // true when table is a resource table and index one of its entries, from 1; the reserved model index only with reserved_ok
@@ -216,35 +216,42 @@ static qboolean WT_EntryValid (int32_t table, int32_t index, qboolean reserved_o
 	return reserved_ok ? index < SV_TableSize ((restable_t)table) : SV_TableHolds ((restable_t)table, index);
 }
 
-static int32_t KP_EXT_CALL WT_ConfigString (int32_t table, int32_t index, const char *value)
+static int32_t KP_EXT_CALL WT_EntrySet (int32_t table, int32_t index, const char *value)
 {
 	if (!wt.declared)
-		return KP_WIDE_TABLES_NOT_WIDE;
-	if (!WT_EntryValid (table, index, false) || !value || strlen (value) >= KP_WIDE_TABLES_VALUE_BYTES)
-		return KP_WIDE_TABLES_BAD_VALUE;
-	return SV_TableSet ((restable_t)table, index, value) ? KP_WIDE_TABLES_OK : KP_WIDE_TABLES_BAD_VALUE;
+		return KP_TABLES_NOT_WIDE;
+	if (!WT_EntryValid (table, index, false) || !value || strlen (value) >= KP_TABLES_VALUE_BYTES)
+		return KP_TABLES_BAD_VALUE;
+	return SV_TableSet ((restable_t)table, index, value) ? KP_TABLES_OK : KP_TABLES_BAD_VALUE;
 }
 
-static int32_t KP_EXT_CALL WT_GetConfigString (int32_t table, int32_t index, char *out, int32_t size)
+static int32_t KP_EXT_CALL WT_EntryGet (int32_t table, int32_t index, char *out, int32_t size)
 {
 	const char	*name;
 
 	if (!wt.declared)
-		return KP_WIDE_TABLES_NOT_WIDE;
+		return KP_TABLES_NOT_WIDE;
 	if (!WT_EntryValid (table, index, true) || !out)
-		return KP_WIDE_TABLES_BAD_VALUE;
+		return KP_TABLES_BAD_VALUE;
 	name = SV_TableName ((restable_t)table, index);
 	if (size < 0 || (size_t)size < strlen (name) + 1)
-		return KP_WIDE_TABLES_BAD_VALUE;
+		return KP_TABLES_BAD_VALUE;
 	strcpy (out, name);
-	return KP_WIDE_TABLES_OK;
+	return KP_TABLES_OK;
 }
 
-static const kp_wide_tables_draft1_t	wt_table = { WT_DeclareTables, WT_GetTables, WT_ConfigString, WT_GetConfigString };
+static const kp_tables_draft1_t	wt_table =
+{
+	(int32_t)sizeof(kp_tables_draft1_t),
+	WT_SizesDeclare,
+	WT_SizesGet,
+	WT_EntrySet,
+	WT_EntryGet,
+};
 
 void SV_WideTablesRegister (void)
 {
-	SV_RegisterExtension (KP_WIDE_TABLES_DRAFT1, &wt_table);
+	SV_RegisterExtension (KP_TABLES_DRAFT1, &wt_table);
 }
 
 /*
@@ -290,7 +297,7 @@ qboolean SV_WideTablesLevel (void)
 
 qboolean SV_WideTablesAsked (void)
 {
-	return SV_ExtensionRequested (KP_WIDE_TABLES_DRAFT1);
+	return SV_ExtensionRequested (KP_TABLES_DRAFT1);
 }
 
 // a table that is full ends the level, with the words that say why: a map whose brush models alone fill a classic model
@@ -299,7 +306,7 @@ void SV_TableFull (restable_t t)
 {
 	if (t == RT_MODELS && wt.size[RT_MODELS] > MAX_MODELS && !wt.declared)
 	{
-		if (wt.answer == KP_WIDE_TABLES_UNAVAILABLE)
+		if (wt.answer == KP_TABLES_UNAVAILABLE)
 			Com_Error (ERR_DROP, "SV_SpawnServer: map has too many inline models (%i >= %i): this server cannot serve wide tables",
 				wt.brush_models + 1, MAX_MODELS);
 		else

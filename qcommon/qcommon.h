@@ -1092,8 +1092,8 @@ const char	*Com_VersionString (void);	// the same as text: "1.22"
 const char	*Com_ReleaseText (void);		// KP_RELEASE, with a downstream build's version suffix (kpidentity.h)
 void		Com_SetServerState (int state);
 
-// the resource tables a level may hold past protocol 32's configuration strings (KP_DRAFT_WIDE_TABLES_1): the game
-// extension's table numbers (game/kp_wide_tables.h) and the numbers the KPNP tables have (qcommon/msg_kpnp.c)
+// the resource tables a level may hold past protocol 32's configuration strings (KP_DRAFT_TABLES_1): the game
+// extension's table numbers (game/kp_tables.h) and the numbers the KPNP tables have (qcommon/msg_kpnp.c)
 typedef enum
 {
 	RT_MODELS = 1,
@@ -1104,7 +1104,7 @@ typedef enum
 } restable_t;
 
 // protocol 32's model index for a player drawn with the player's own model, which clients read before any table: never
-// an entry of a model table past protocol 32's (game/kp_wide_tables.h)
+// an entry of a model table past protocol 32's (game/kp_tables.h)
 #define	RT_PLAYER_MODEL		255
 // the last brush model a classic model table holds: "*254", at index 255 (index 1 is the map)
 #define	RT_LAST_CLASSIC_BRUSH	(MAX_MODELS - 2)
