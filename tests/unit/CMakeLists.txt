@@ -65,7 +65,7 @@ kp_unit_test(modview ../../client/cl_modview.c ../../client/cl_present.c ../../c
 # the held voices' rule and the position a changed sound starts at
 kp_unit_test(sndhold ../../client/snd_hold.c)
 # a movement module's layers in the sound: which are held, on which slot, at what place, with fake presentation and pool
-kp_unit_test(sndvoice ../../client/snd_voice.c)
+kp_unit_test(sndvoice ../../client/snd_voice.c ../../client/snd_hold.c)
 # the client's prediction watch, with a fake world and the fake log
 kp_unit_test(predwatch ../../client/cl_predwatch.c ../../qcommon/movewatch.c)
 # the golden movement test: its lines are in data/pmove_golden.txt, which test_pmove --bless writes

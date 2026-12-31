@@ -3778,6 +3778,8 @@ static void test_present_layers_view (void)
 
 	Movecode_View (m, 16, &view);
 	TEST_ASSERT (view.present != NULL);
+	if (!view.present)
+		return;		// (TEST_ASSERT has stopped the test; the analyser does not know it)
 	TEST_ASSERT (view.present->layers.count == 2 && view.present->layers.size == (int)sizeof(kpm_layer_t));
 	ly = (const kpm_layer_t *)(view.image + view.present->layers.offset);
 	TEST_CHECK (ly == (const kpm_layer_t *)(view.image + PT (T_LAY)));

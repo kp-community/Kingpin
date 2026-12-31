@@ -912,6 +912,12 @@ static kpm_curve_t layer_constant (int slot, float y)
 
 // the sound is the entity's loop sound while the entity is in the frame, with the entity named; a movement value's
 // otherwise, with no entity
+// whether every member of a layer is 0
+static qboolean Layer_Zero (const cllayer_t *l)
+{
+	return !l->sound && !l->entity && !l->volume && !l->pitch && !l->lowpass;
+}
+
 static void test_layer_sources (void)
 {
 	kpm_layer_t	*ly;
@@ -985,20 +991,19 @@ static void test_layer_no_sound (void)
 	static const kpm_point_t	line[] = { { 0, 1 }, { 1, 2 } };
 	kpm_layer_t					*ly;
 	clpresent_t					p;
-	cllayer_t					zero, out;
+	cllayer_t					out;
 
 	reset ();
-	memset (&zero, 0, sizeof(zero));
 	p = layers_present (&ly);
 	ly[1].volume = layer_curve (0, KPM_SIGNAL_LOCAL, 0, line, 2);		// over a signal that cannot be read: no local words
 	cl.frame.movevalues[1] = 0;
 	memset (&out, 0xFF, sizeof(out));
-	TEST_CHECK (!CL_PresentLayer (&p, 1, &out) && !memcmp (&out, &zero, sizeof(out)));
+	TEST_CHECK (!CL_PresentLayer (&p, 1, &out) && Layer_Zero (&out));
 	cl.frame.movevalues[1] = -1;
 	memset (&out, 0xFF, sizeof(out));
-	TEST_CHECK (!CL_PresentLayer (&p, 1, &out) && !memcmp (&out, &zero, sizeof(out)));
+	TEST_CHECK (!CL_PresentLayer (&p, 1, &out) && Layer_Zero (&out));
 	cl.frame.movevalues[1] = INT_MIN;
-	TEST_CHECK (!CL_PresentLayer (&p, 1, &out) && !memcmp (&out, &zero, sizeof(out)));
+	TEST_CHECK (!CL_PresentLayer (&p, 1, &out) && Layer_Zero (&out));
 	cl.frame.movevalues[1] = 1;											// a sound of 1 is one
 	local_bits (0);
 	TEST_CHECK (CL_PresentLayer (&p, 1, &out) && out.sound == 1);
@@ -1007,7 +1012,7 @@ static void test_layer_no_sound (void)
 	cl.playernum = PLAYERNUM;
 	cl_entities[PLAYERNUM + 1].serverframe = SOUND_FRAME;
 	memset (&out, 0xFF, sizeof(out));
-	TEST_CHECK (!CL_PresentLayer (&p, 0, &out) && !memcmp (&out, &zero, sizeof(out)));
+	TEST_CHECK (!CL_PresentLayer (&p, 0, &out) && Layer_Zero (&out));
 }
 
 // with no points a curve gives its default: volume 1, gain 1, pitch 1 and lowpass 0 (none); the layer is true
@@ -1149,14 +1154,13 @@ static void test_layer_pitch_lowpass (void)
 static void test_layer_unreadable (void)
 {
 	static const kpm_point_t	line[] = { { 0, 1 }, { 1, 2 } };
-	cllayer_t					zero, out;
+	cllayer_t					out;
 	kpm_layer_t					*ly;
 	clpresent_t					p;
 	kpm_curve_t					*curves[4];
 	int							i;
 
 	reset ();
-	memset (&zero, 0, sizeof(zero));
 	p = layers_present (&ly);
 	entity_plays (12);
 	curves[0] = &ly[0].volume;
@@ -1173,20 +1177,20 @@ static void test_layer_unreadable (void)
 
 		set_float (&fake_words[0], NAN);
 		memset (&out, 0xFF, sizeof(out));
-		TEST_CHECK (!CL_PresentLayer (&p, 0, &out) && !memcmp (&out, &zero, sizeof(out)));
+		TEST_CHECK (!CL_PresentLayer (&p, 0, &out) && Layer_Zero (&out));
 		set_float (&fake_words[0], INFINITY);
 		memset (&out, 0xFF, sizeof(out));
-		TEST_CHECK (!CL_PresentLayer (&p, 0, &out) && !memcmp (&out, &zero, sizeof(out)));
+		TEST_CHECK (!CL_PresentLayer (&p, 0, &out) && Layer_Zero (&out));
 		set_float (&fake_words[0], 0.5f);
 
 		fake_local_mode = MODE + 1;										// the words are another movement type's
 		memset (&out, 0xFF, sizeof(out));
-		TEST_CHECK (!CL_PresentLayer (&p, 0, &out) && !memcmp (&out, &zero, sizeof(out)));
+		TEST_CHECK (!CL_PresentLayer (&p, 0, &out) && Layer_Zero (&out));
 		fake_local_mode = MODE;
 
 		fake_has_local = false;											// no words
 		memset (&out, 0xFF, sizeof(out));
-		TEST_CHECK (!CL_PresentLayer (&p, 0, &out) && !memcmp (&out, &zero, sizeof(out)));
+		TEST_CHECK (!CL_PresentLayer (&p, 0, &out) && Layer_Zero (&out));
 
 		memset (curves[i], 0, sizeof(*curves[i]));
 	}
