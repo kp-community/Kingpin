@@ -1103,6 +1103,7 @@ static void test_layout_wire (void)
 	wire_entity = NULL;
 	lib_declare = 0;
 	lib_layouts = 0;
+}
 
 // kp.sound without MSGK_DECLARE_SOUND is the class without its KP_sound fields; with it, the four fields
 // follow offset, each an unsigned integer of form 0 with no divisor, bound to a 32-bit member of the row
