@@ -20,9 +20,16 @@ See the GNU General Public License for more details.
 
 #define MODVIEW_FOV_MIN		10		// a mode's added degrees do not take the field of view below this
 #define MODVIEW_FOV_MAX		170		// nor above this (the renderer refuses a field of view above 179)
+#define MODVIEW_AIM_RANGE	8192	// the aim line's length, units: the reach of the instant-hit weapons
 
 static camstate_t	modview_cam;			// the chase camera's state
 static int			modview_frame = -1;		// the cls.framecount the camera last moved in; -1: never
+
+// where the scene draws each entity of the frame, in the frame's order
+static float		modview_drawn[MAX_PARSE_ENTITIES][3];
+static vec3_t		modview_aim_end;	// where the aim line stops
+static vec3_t		modview_aim_dir;	// the aim line's direction
+static int			modview_aim_frame = -1;	// the cls.framecount the aim line was last traced in; -1: never
 
 // what the effects keep between frames: the emissions each effect of one table is due (less than one, between
 // frames), and how far the fixed sequence has run
@@ -53,8 +60,9 @@ static const modview_puff_t	modview_puffs[] =
 	{ { -4, 0, 1 }, { -12, -1, 11 } },
 };
 
-// the camera's numbers at this frame's signals into r: false when one it needs (the distance, height or a rate) cannot
-// be read. The course, look-ahead and shake are each left out for the frame when their signal cannot be read
+// the camera's numbers at this frame's signals into r: false when the distance, the height or a rate cannot be read.
+// A course, look-ahead or shake whose signal cannot be read is left out for the frame. The turn to the aim is on when
+// the camera has an aim_rate and cam_aim is 1 or above
 static qboolean CL_ModuleCamRules (const clpresent_t *p, camrules_t *r)
 {
 	const kpm_camera_t	*c = p->camera;
@@ -71,6 +79,10 @@ static qboolean CL_ModuleCamRules (const clpresent_t *p, camrules_t *r)
 		r->on |= CAM_SHAKE;
 	r->roll = c->roll;
 	r->shake_hz = c->shake_hz;
+	r->aim_rate = c->aim_rate;
+	r->recenter_wait = c->recenter_wait;
+	if (c->aim_rate > 0 && cam_aim->value >= 1)
+		r->on |= CAM_AIM;
 	return true;
 }
 
@@ -87,7 +99,8 @@ static float CL_ModuleCamTime (void)
 	return cl_pred_ms * 0.001f;
 }
 
-// fills the camera's input for this frame from the view CL_CalcViewValues set and the prediction
+// fills the camera's input for this frame from the view CL_CalcViewValues set and the prediction. The camera stays on
+// the aim while cam_aim is 2 or above, or while attack is held in the command last built
 static void CL_ModuleCamIn (const clpresent_t *p, const player_state_t *ps, const camrules_t *rules, camin_t *in)
 {
 	memset (in, 0, sizeof(*in));
@@ -101,6 +114,41 @@ static void CL_ModuleCamIn (const clpresent_t *p, const player_state_t *ps, cons
 	in->motion = cam_motion->value;
 	in->dt = CL_ModuleCamTime ();
 	in->teleport = (ps->pmove.pm_flags & PMF_TIME_TELEPORT) != 0;
+	in->aim = cl.pred.angles[YAW];
+	in->look[0] = cl.viewangles[YAW];
+	in->look[1] = cl.viewangles[PITCH];
+	in->hold_aim = cam_aim->value >= 2 || (cl.cmd.buttons & BUTTON_ATTACK);
+}
+
+// traces the aim line, MODVIEW_AIM_RANGE long, from the eye along the predicted view's angles, which the game shoots
+// along before the weapon's kick. It stops at the map or at a solid entity other than the player, each placed where
+// the scene draws it, and passes through what the weapon effects see through
+static void CL_ModuleAimLine (vec3_t eye)
+{
+	cl_world_t				world;
+	cl_clip_t				clip = { MASK_SHOT, MASK_SHOT, cl.playernum + 1 };
+	const entity_state_t	*state;
+	trace_t					trace;
+	vec3_t					end;
+	int						i;
+
+	CL_WorldView (&world);
+	// a frame with more entities than the buffer holds keeps its states' origins
+	if (world.count <= MAX_PARSE_ENTITIES)
+	{
+		for (i = 0; i < world.count; i++)
+		{
+			state = &world.ents[(world.first + i) & world.ring_mask];
+			CL_EntityDrawnOrigin (&cl_entities[state->number], state->renderfx, modview_drawn[i]);
+		}
+		world.origins = modview_drawn[0];
+	}
+
+	AngleVectors (cl.pred.angles, modview_aim_dir, NULL, NULL);
+	VectorMA (eye, MODVIEW_AIM_RANGE, modview_aim_dir, end);
+	trace = CL_WorldTraceThroughAlpha (&world, eye, vec3_origin, vec3_origin, end, &clip);
+	VectorCopy (trace.endpos, modview_aim_end);
+	modview_aim_frame = cls.framecount;
 }
 
 /*
@@ -119,6 +167,9 @@ qboolean CL_ModuleChase (const clpresent_t *p, const player_state_t *ps)
 	if (!p->camera || !CL_ModuleCamRules (p, &rules))
 		return false;
 	CL_ModuleCamIn (p, ps, &rules, &in);
+	// the dead and the frozen do not aim: their crosshair stays at the view's centre
+	if (ps->pmove.pm_type < PM_DEAD || ps->pmove.pm_type > PM_FREEZE)
+		CL_ModuleAimLine (cl.refdef.vieworg);
 	CL_CamStep (&modview_cam, &in, &out);
 
 	// the eye is kept out of the map's walls; the solid entities do not stop it
@@ -166,6 +217,36 @@ void CL_ModuleViewClear (void)
 	memset (&modview_carry, 0, sizeof(modview_carry));
 	memset (&modview_cam, 0, sizeof(modview_cam));
 	modview_frame = -1;
+	modview_aim_frame = -1;
+}
+
+/*
+===============
+CL_ModuleAimMark
+===============
+*/
+void CL_ModuleAimMark (void)
+{
+	camview_t	view;
+
+	cl.aim.marked = modview_aim_frame == cls.framecount;
+	cl.aim.visible = false;
+	if (!cl.aim.marked)
+		return;
+	VectorCopy (modview_aim_dir, cl.aim.forward);
+
+	VectorCopy (cl.refdef.vieworg, view.origin);
+	VectorCopy (cl.refdef.viewangles, view.angles);
+	view.fov_x = cl.refdef.fov_x;
+	view.fov_y = cl.refdef.fov_y;
+	view.x = (float)cl.refdef.x;
+	view.y = (float)cl.refdef.y;
+	view.width = (float)cl.refdef.width;
+	view.height = (float)cl.refdef.height;
+	if (!(view.fov_x > 0 && view.fov_x < 180 && view.fov_y > 0 && view.fov_y < 180)
+		|| view.width <= 0 || view.height <= 0)
+		return;
+	cl.aim.visible = CL_CamProject (&view, modview_aim_end, cl.aim.mark);
 }
 
 // what each of a table's count effects is due (NULL: the table has none). A table or count other than the last

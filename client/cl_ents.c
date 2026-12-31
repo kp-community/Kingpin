@@ -1974,6 +1974,27 @@ static void CL_PlacePredictedModel (entity_t *ent)
 
 /*
 ===============
+CL_EntityDrawnOrigin
+===============
+*/
+void CL_EntityDrawnOrigin (const centity_t *cent, int renderfx, vec3_t origin)
+{
+	int		i;
+
+	if (renderfx & (RF_FRAMELERP|RF_BEAM))
+	{	// step origin discretely, because the frames
+		// do the animation properly
+		VectorCopy (cent->current.origin, origin);
+		return;
+	}
+
+	// interpolate origin
+	for (i=0 ; i<3 ; i++)
+		origin[i] = cent->prev.origin[i] + cl_lerp_move * (cent->current.origin[i] - cent->prev.origin[i]);
+}
+
+/*
+===============
 CL_AddPacketEntities
 
 Kingpin: custom player models are lists of MDX model parts, the weapon is a model part, flamethrowers add chains of
@@ -2081,20 +2102,11 @@ void CL_AddPacketEntities (frame_t *frame)
 		ent.backlerp = 1.0 - frac;
 		ent.scale = s1->scale;
 
+		CL_EntityDrawnOrigin (cent, renderfx, ent.origin);
 		if (renderfx & (RF_FRAMELERP|RF_BEAM))
-		{	// step origin discretely, because the frames
-			// do the animation properly
-			VectorCopy (cent->current.origin, ent.origin);
 			VectorCopy (cent->current.old_origin, ent.oldorigin);
-		}
 		else
-		{	// interpolate origin
-			for (i=0 ; i<3 ; i++)
-			{
-				ent.origin[i] = ent.oldorigin[i] = cent->prev.origin[i] + cl_lerp_move * 
-					(cent->current.origin[i] - cent->prev.origin[i]);
-			}
-		}
+			VectorCopy (ent.origin, ent.oldorigin);
 
 		ent.model_lighting = s1->model_lighting;
 

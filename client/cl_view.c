@@ -21,6 +21,8 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #define KPLOG_AREA	LA_CLIENT		// this file's prints are in this log area (qcommon.h, kplog.h)
 #include "client.h"
+#include "cl_present.h"
+#include "cl_modview.h"
 
 /* Kingpin's view globals */
 cvar_t	*cl_rearviewmirror;
@@ -1151,15 +1153,41 @@ void SCR_DrawCrosshairIn (int x, int y, int width, int height, float scale2d)
 
 /*
 =================
+SCR_CrosshairCentre
+
+Where the crosshair is drawn this frame, the centre of its picture in pixels: the view's centre, or while a module's
+chase camera draws, the aim mark (cl.aim). False when it is not drawn anywhere: the aim point is behind the view or
+outside it.
+=================
+*/
+qboolean SCR_CrosshairCentre (int *x, int *y)
+{
+	if (cl.aim.marked)
+	{
+		if (!cl.aim.visible)
+			return false;
+		*x = (int)roundf (cl.aim.mark[0]);
+		*y = (int)roundf (cl.aim.mark[1]);
+		return true;
+	}
+	*x = scr_vrect.x + (scr_vrect.width >> 1);
+	*y = scr_vrect.y + (scr_vrect.height >> 1);
+	return true;
+}
+
+/*
+=================
 SCR_DrawCrosshair
 =================
 */
 void SCR_DrawCrosshair (void)
 {
-	if (!crosshair->value || cl.frame.playerstate.stats[STAT_HIDE_HUD])
+	int		x, y;
+
+	if (!crosshair->value || cl.frame.playerstate.stats[STAT_HIDE_HUD] || !SCR_CrosshairCentre (&x, &y))
 		return;
 
-	SCR_DrawCrosshairIn (scr_vrect.x, scr_vrect.y, scr_vrect.width, scr_vrect.height, 1);
+	SCR_DrawCrosshairIn (x - (scr_vrect.width >> 1), y - (scr_vrect.height >> 1), scr_vrect.width, scr_vrect.height, 1);
 }
 
 /*
@@ -1544,6 +1572,7 @@ qboolean V_RenderView( float stereo_separation, int eye )
 		cl.refdef.height = scr_vrect.height;
 		cl.refdef.fov_y = CalcFov (cl.refdef.fov_x, cl.refdef.width, cl.refdef.height);
 		V_AdjustFov ();
+		CL_ModuleAimMark ();
 		V_SceneAssembled ();
 		V_AreaBits ();
 		cl.refdef.time = cl.time*0.001;
@@ -1602,6 +1631,19 @@ qboolean V_RenderView( float stereo_separation, int eye )
 }
 
 
+// viewpos's second line, printed while a module's chase camera marks the aim: where the crosshair is drawn, or off
+static void V_ViewposAim (void)
+{
+	int		x, y;
+
+	if (!cl.aim.marked)
+		return;
+	if (SCR_CrosshairCentre (&x, &y))
+		Com_Printf ("crosshair (%i %i)\n", x, y);
+	else
+		Com_Printf ("crosshair off\n");
+}
+
 /*
 =============
 V_Viewpos_f
@@ -1612,6 +1654,7 @@ void V_Viewpos_f (void)
 	Com_Printf ("(%i %i %i) : %i\n", (int)cl.refdef.vieworg[0],
 		(int)cl.refdef.vieworg[1], (int)cl.refdef.vieworg[2], 
 		(int)cl.refdef.viewangles[YAW]);
+	V_ViewposAim ();
 }
 
 void cam_pos_f (void)

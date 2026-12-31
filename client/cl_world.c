@@ -34,6 +34,12 @@ typedef struct
 	const cmshape_t	*shape;			// the shape that moves (a box with axes of its own or a sphere); NULL: mins, maxs
 } entclip_t;
 
+// where the entity at place i of the snapshot's range is
+static const float *CL_WorldOrigin (const cl_world_t *w, int i, const entity_state_t *ent)
+{
+	return w->origins ? w->origins + 3 * i : ent->origin;
+}
+
 // true when the clip leaves out the entity with this number
 static qboolean CL_ClipLeavesOut (const entclip_t *clip, int number)
 {
@@ -63,6 +69,7 @@ static void CL_ClipMoveToEntities (const cl_world_t *w, vec3_t start, vec3_t min
 	trace_t		trace;
 	int			headnode;
 	float		*angles;
+	const float	*origin;
 	const entity_state_t	*ent;
 	int			num;
 	cmodel_t		*cmodel;
@@ -105,9 +112,10 @@ static void CL_ClipMoveToEntities (const cl_world_t *w, vec3_t start, vec3_t min
 		if (tr->allsolid)
 			return;
 
+		origin = CL_WorldOrigin (w, i, ent);
 		trace = clip->shape ?
-			CM_TransformedShapeTrace (start, end, clip->shape, headnode, clip->mask, ent->origin, angles) :
-			CM_TransformedBoxTrace (start, end, mins, maxs, headnode, clip->mask, (float *)ent->origin, angles);
+			CM_TransformedShapeTrace (start, end, clip->shape, headnode, clip->mask, origin, angles) :
+			CM_TransformedBoxTrace (start, end, mins, maxs, headnode, clip->mask, (float *)origin, angles);
 
 		if (trace.allsolid || trace.startsolid ||
 		trace.fraction < tr->fraction)
@@ -274,7 +282,8 @@ int		CL_WorldPointContents (const cl_world_t *w, vec3_t point)
 		if (!cmodel)
 			continue;
 
-		contents |= CM_TransformedPointContents (point, cmodel->headnode, (float *)ent->origin, (float *)ent->angles);
+		contents |= CM_TransformedPointContents (point, cmodel->headnode, (float *)CL_WorldOrigin (w, i, ent),
+			(float *)ent->angles);
 	}
 
 	return contents;

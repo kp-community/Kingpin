@@ -5277,6 +5277,7 @@ def kpnp_vehicle_camera() -> Scene:
     with_vehicle(s)
     in_vehicle(s, PM_CAR, VEHICLE_START)
     s.sv(ENTER, "ps", "pm_flags", PMF_CHASECAM)
+    s.cl(121, "set cam_aim 1")  # the camera does not stay on the aim: the player does not aim here
     s.cl(130, "set cl_showmiss 1")
     for frame, command in (
         (140, "+forward"),
@@ -5306,6 +5307,66 @@ CAMERA_PRINTS = [
     "(606 143 154) : 6",
     "(767 220 152) : 1",
     "(766 223 152) : 0",
+]
+
+
+@scene
+def kpnp_vehicle_aim() -> Scene:
+    """The example vehicle module's car in its chase camera, which turns to the player's aim: it follows the view's yaw
+    at 12 a second while the player turns the view, and 0.6 s after the player stops it turns back to the yaw it
+    follows otherwise (between the car's heading, the view's yaw for the car, and its direction of travel, by the
+    course). The crosshair is on, drawn where the aim line meets the world. cam_aim is 2 by default (the camera stays
+    on the aim); the scene sets 1. On gen_ramp the car drives up the ramp and along the platform to the wall, and the
+    player turns the view to the right (+right) for a quarter of a second and stops, then turns it much further to the
+    right, past the car's side, and stops again. The prints pin the camera's place and the crosshair's (viewpos's two
+    lines): while the view turns (the camera short of the aim, the crosshair right of the centre), soon after the stop
+    (the camera near the aim, the crosshair near the centre), after the wait (the camera turned back toward the
+    direction of travel, the crosshair off the centre), on the second aim, and at the end, with the car stopped at the
+    wall: with no speed the camera follows the heading, which is the aim, so it stays there with the crosshair at the
+    centre. The prediction misses nothing. The twin is the local protocol 32 client, which predicts with the module
+    too."""
+    s = new_kpnp(kpnp_vehicle_aim, frames=700)
+    s.map = MAP_RAMP
+    with_vehicle(s)
+    in_vehicle(s, PM_CAR, VEHICLE_START)
+    s.sv(ENTER, "ps", "pm_flags", PMF_CHASECAM)
+    s.cl(120, "cam_aim")
+    s.cl(121, "set cam_aim 1")
+    s.cl(130, "set cl_showmiss 1")
+    s.cl(130, "set crosshair 1")
+    for frame, command in (
+        (140, "+forward"),
+        (260, "+right"),
+        (283, "viewpos"),  # turning: the camera short of the aim
+        (285, "-right"),
+        (320, "viewpos"),  # 35 frames after the stop: the camera near the aim
+        (415, "viewpos"),  # 70 frames after the wait: the camera turned back toward the travel
+        (425, "+right"),
+        (511, "-right"),
+        (560, "viewpos"),  # on the second aim
+        (692, "viewpos"),  # stopped at the wall: the heading is the aim
+    ):
+        s.cl(frame, command)
+    s.prints.append('"cam_aim" is "2"')  # the default, before the scene sets 1
+    s.prints += AIM_PRINTS
+    s.never.append("prediction miss")
+    return s
+
+
+# kpnp_vehicle_aim's viewpos prints, in order, each a place and a crosshair line: the aim is about 325 degrees after the
+# first turn and 205 after the second; the camera's yaw reaches it, turns back toward 0 with the car moving, and stays
+# on it once the car has stopped
+AIM_PRINTS = [
+    "(177 134 93) : 349",
+    "crosshair (395 220)",
+    "(306 174 125) : 330",
+    "crosshair (335 219)",
+    "(682 166 154) : 340",
+    "crosshair (378 219)",
+    "(1272 136 132) : 205",
+    "crosshair (323 228)",
+    "(1272 135 132) : 204",
+    "crosshair (320 228)",
 ]
 
 

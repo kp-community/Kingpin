@@ -72,22 +72,80 @@ static qboolean Cam_Restarts (const camstate_t *s, const camin_t *in)
 	return !s->valid || !(in->dt >= 0 && in->dt <= 1) || s->pm_type != in->pm_type || in->teleport;
 }
 
-// moves the yaw toward its target at rate for dt seconds. The target is taken to have moved evenly from the last
-// step's target to y over the frame, which gives the same yaw at any frame rate. The yaw is kept in -180..180
-static void Cam_Follow (camstate_t *s, float rate, float y, float dt)
+// moves the yaw toward its target at rate for dt seconds. The target is taken to have moved evenly from its first angle
+// (from) to its last (to) over that time, which gives the same yaw at any frame rate. The yaw is kept in -180..180
+static void Cam_Follow (camstate_t *s, float rate, float from, float to, float dt)
 {
 	float	a, e, g;
 
 	a = rate * dt;
 	if (a > CAM_SETTLED)
 	{
-		s->yaw = remainderf (y, 360);
+		s->yaw = remainderf (to, 360);
 		return;
 	}
 	// e: what is left of the old difference; g: the mean of that over the frame
 	e = expf (-a);
 	g = a > 1e-3f ? (1 - e) / a : 1 - a / 2;
-	s->yaw = remainderf (s->yaw + Cam_Diff (s->yaw, s->target) * (1 - e) + Cam_Diff (s->target, y) * (1 - g), 360);
+	s->yaw = remainderf (s->yaw + Cam_Diff (s->yaw, from) * (1 - e) + Cam_Diff (from, to) * (1 - g), 360);
+}
+
+// the angle a share u of the way from a to b, the short way round
+static float Cam_Lerp (float a, float b, float u)
+{
+	return a + Cam_Diff (a, b) * u;
+}
+
+// the seconds of this frame's dt the yaw follows the aim: all of them when the player aimed, else what is left of the
+// wait, and none without CAM_AIM. It also counts idle on, or holds it at the wait without CAM_AIM
+static float Cam_AimTime (camstate_t *s, const camrules_t *r, const camin_t *in, float dt)
+{
+	float	aim_dt;
+
+	if (!(r->on & CAM_AIM))
+	{
+		s->idle = r->recenter_wait;
+		return 0;
+	}
+	if (in->hold_aim || in->look[0] != s->look[0] || in->look[1] != s->look[1])
+	{
+		s->idle = 0;
+		return dt;
+	}
+	aim_dt = fminf (fmaxf (r->recenter_wait - s->idle, 0), dt);
+	s->idle = fminf (s->idle + dt, r->recenter_wait);
+	return aim_dt;
+}
+
+// moves the yaw toward the aim at aim_rate for the part of the frame the player aims, then toward y (the yaw the camera
+// wants) at rate for the rest. Each part's target runs from where it was at the split. A restart puts the yaw on y (on
+// the aim with CAM_AIM and hold_aim); dt 0 changes nothing
+static void Cam_Yaw (camstate_t *s, const camin_t *in, float y, float rate, qboolean restart)
+{
+	const camrules_t	*r = in->rules;
+	qboolean	on_aim = (r->on & CAM_AIM) && in->hold_aim;
+	float		dt = in->dt, aim_dt, split;
+
+	if (!restart && !(dt > 0))
+		return;
+	if (restart)
+	{
+		s->yaw = remainderf (on_aim ? in->aim : y, 360);
+		s->idle = on_aim ? 0 : r->recenter_wait;
+	}
+	else
+	{
+		aim_dt = Cam_AimTime (s, r, in, dt);
+		split = aim_dt / dt;		// the share of the frame before the split
+		if (aim_dt > 0)
+			Cam_Follow (s, r->aim_rate, s->aim, Cam_Lerp (s->aim, in->aim, split), aim_dt);
+		if (aim_dt < dt)
+			Cam_Follow (s, rate, aim_dt > 0 ? Cam_Lerp (s->target, y, split) : s->target, y, dt - aim_dt);
+	}
+	s->look[0] = in->look[0];
+	s->look[1] = in->look[1];
+	s->aim = in->aim;
+	s->target = y;
 }
 
 // moves the spring toward want at rate for dt seconds. The wanted point moved by want - s->want over the frame:
@@ -157,18 +215,14 @@ void CL_CamStep (camstate_t *s, const camin_t *in, camout_t *out)
 {
 	const camrules_t	*r = in->rules;
 	vec3_t	want, offset = { 0, 0, 0 }, angles, forward, up;
-	float	motion, y, dt;
+	float	motion, dt;
 	qboolean	restart;
 
 	motion = Cam_Motion (in->motion);
 	restart = Cam_Restarts (s, in);
 	dt = restart ? 0 : in->dt;
-	y = Cam_TargetYaw (r, in, motion);
 
-	if (restart)
-		s->yaw = remainderf (y, 360);
-	else if (dt > 0)
-		Cam_Follow (s, s->rotation_rate / 2 + r->rotation_rate / 2, y, dt);
+	Cam_Yaw (s, in, Cam_TargetYaw (r, in, motion), s->rotation_rate / 2 + r->rotation_rate / 2, restart);
 	VectorSet (angles, in->pitch, s->yaw, 0);
 	AngleVectors (angles, forward, NULL, up);
 	Cam_MA (in->pivot, -r->distance, forward, want);
@@ -182,7 +236,6 @@ void CL_CamStep (camstate_t *s, const camin_t *in, camout_t *out)
 	{
 		VectorCopy (in->pivot, s->pivot);
 		VectorCopy (want, s->want);
-		s->target = y;
 		s->rotation_rate = r->rotation_rate;
 		s->position_rate = r->position_rate;
 	}
@@ -192,4 +245,25 @@ void CL_CamStep (camstate_t *s, const camin_t *in, camout_t *out)
 	VectorAdd (s->pos, offset, out->eye);
 	out->roll = r->roll * in->roll * motion;
 	Cam_MA (in->pivot, CAM_TARGET_DIST, forward, out->target);
+}
+
+qboolean CL_CamProject (const camview_t *view, const vec3_t point, float screen[2])
+{
+	vec3_t	d, angles, forward, right, up;
+	float	fwd, x, y;
+
+	VectorSubtract (point, view->origin, d);
+	VectorCopy (view->angles, angles);
+	AngleVectors (angles, forward, right, up);
+	fwd = DotProduct (d, forward);
+	if (!(fwd >= 1))
+		return false;
+	// tan in double, rounded to float: tanf can differ in the last bit between C libraries
+	x = view->x + view->width / 2 * (1 + DotProduct (d, right) / (fwd * (float)tan (view->fov_x * ((float)M_PI / 360))));
+	y = view->y + view->height / 2 * (1 - DotProduct (d, up) / (fwd * (float)tan (view->fov_y * ((float)M_PI / 360))));
+	if (!(x >= view->x && x <= view->x + view->width && y >= view->y && y <= view->y + view->height))
+		return false;
+	screen[0] = x;
+	screen[1] = y;
+	return true;
 }

@@ -2679,17 +2679,17 @@ static int SCR_SkinTeamChar (int client)
 ==================
 SCR_DrawCrosshairName
 
-Kingpin addition: finds the player entity nearest the crosshair
-(within 2048 units, in the view cone, not hidden behind a wall) and prints its
-name as "( name )" at the bottom centre, in red for an enemy, green for a team
-mate (team compared by the skin string), grey when teams are not in use.
+Kingpin addition: finds the nearest player in a cone about the view's direction, or about the aim while a module's
+chase camera marks it (within 2048 units, not hidden behind a wall), and prints its name as "( name )" where
+crosshairnames says, in red for an enemy, green for a team mate (team compared by the skin string), grey when teams
+are not in use.
 ==================
 */
 void SCR_DrawCrosshairName (void)
 {
 	char		buf[128];
 	trace_t		tr;
-	vec3_t		fwd;
+	const float	*fwd = cl.aim.marked ? cl.aim.forward : cl.v_forward;
 	vec3_t		dir;
 	entity_state_t	*ent;
 	double		d;
@@ -2699,13 +2699,10 @@ void SCR_DrawCrosshairName (void)
 	int			best;
 	int			i;
 	char		*p;
-	int			mine, other;
+	int			mine, other, x, y;
 
-	fwd[0] = cl.v_forward[0];
-	fwd[1] = cl.v_forward[1];
 	best = -1;
 	best_dist = 2048;
-	fwd[2] = cl.v_forward[2];
 
 	for (i = 0; i < cl.frame.num_entities; i++)
 	{
@@ -2782,11 +2779,12 @@ void SCR_DrawCrosshairName (void)
 		where = (int)crosshairnames->value;
 		if (where == 0 || where == 1)
 		{
+			if (!SCR_CrosshairCentre (&x, &y))
+				return;
 			half = (int)(crosshair_height * SCR_CrosshairSize ()) / 2;
 			if (half < 4)
 				half = 4;
-			DrawStringScoreboard (scr_vrect.x + scr_vrect.width / 2 - len * 5,
-				scr_vrect.y + scr_vrect.height / 2 + (where == 0 ? -half - 8 - 12 : half + 8), buf, dir);
+			DrawStringScoreboard (x - len * 5, y + (where == 0 ? -half - 8 - 12 : half + 8), buf, dir);
 			return;
 		}
 	}
