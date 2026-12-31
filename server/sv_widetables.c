@@ -477,7 +477,7 @@ qboolean SV_WideTablesRead (FILE *f)
 		sv.configstrings[CS_MODELSKINS + RT_PLAYER_MODEL][0] = 0;
 	}
 	if (n == 0)
-		return true;		// no trailer: the save is of the level without wide tables
+		return !wt.declared || WT_ReadEntries (f, file);	// no trailer: classic save, wide entries emptied
 	// the level grows to the file's sizes, as a second declaration would
 	return n == sizeof(tag) && !memcmp (tag, WT_TRAILER_TAG, sizeof(tag)) && wt.declared
 		&& WT_ReadSizes (f, file) && WT_Grow (file) && WT_ReadEntries (f, file);

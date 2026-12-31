@@ -194,16 +194,21 @@ static qboolean KS_TableHeld (const msgk_table_t *t, uint64_t entries, clk_close
 	return true;
 }
 
-// TABLE: a table of the level; one this engine has no use for is left to the library
+// TABLE: a table of the level; one this engine has no use for, or a second table of a name already bound, is left to
+// the library
 qboolean CL_KpnpTable (const kpnp_client_event *ev, clk_close_t *why)
 {
 	const msgk_table_t	*t;
+	int					i;
 
 	t = MSG_KpnpTableNamed (ev->u.table.name.text);
 	if (!t)
 		return true;
 	if (!KS_TableHeld (t, ev->u.table.entries, why))
 		return false;
+	for (i = 0; i < ks_num_tables; i++)
+		if (ks_tables[i].table == t)
+			return true;
 	if (ks_num_tables == CLK_MAX_TABLES)
 		return CL_KpnpRefuse (why, KPNP_CLOSE_PROTOCOL, "more tables than this client's limit of %i", CLK_MAX_TABLES);
 

@@ -1146,16 +1146,19 @@ static const char **SVK_LevelNames (svf_level_t *level)
 	return block;
 }
 
-// a level with no names: SV_FilesBuild then lists only the download list's files, the map's textures and the fixed
-// files (and lets go of the list it made before)
+// a level without its tables' names: SV_FilesBuild still lists the map file, the download list's files, the map's
+// textures and the fixed files (and lets go of the list it made before)
 static void SVK_NoNames (svf_level_t *level)
 {
 	static const char *const	none[2] = { "", "" };
-	int							t;
+	static const char			*models[2];
 
 	memset (level, 0, sizeof(*level));
-	for (t = RT_MODELS; t <= RT_IMAGES; t++)
-		level->names[t] = none;
+	models[0] = "";
+	models[1] = sv.configstrings[CS_MODELS + 1];
+	level->names[RT_MODELS] = models;
+	level->names[RT_SOUNDS] = none;
+	level->names[RT_IMAGES] = none;
 	level->sky = "";
 }
 

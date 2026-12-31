@@ -123,8 +123,9 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //   OK
 //
 // EntryGet (table, index, out, size): copies the entry, with its terminating zero, into out (index 255 of the models
-// reads ""). Statuses, in this order: NOT_WIDE as above; BAD_VALUE for table and index as above but 255 allowed, out
-// NULL, or size below the entry's length + 1 (nothing is written); OK.
+// and of the model skins reads ""). Statuses, in this order: NOT_WIDE as above; BAD_VALUE for table and index as above
+// but 255 allowed, out NULL, or size below the entry's length + 1 (nothing is written); OK. out is written during the
+// call only.
 //
 // What a level with wide tables changes for clients:
 //  - It is a level beyond protocol 32 (KP-RFC 0003, Section 2) and not an open level (Section 7.1). Protocol 32
