@@ -246,7 +246,9 @@ kpnp_result SV_KpnpDeclare (kpnp_server *svk, msgk_level_log_t *decl)
 	SVK_TableSizes (sizes);
 	tables = MSG_KpnpTableDescs (sizes, SV_PartLayoutEntries (), &num_tables);
 	Movelevel_ServerRecords (&numvalues, &numstate);
-	classes = MSG_KpnpClasses (numvalues, numstate, SVK_DeclareFlags (sizes), &num_classes);
+	decl->hud = SV_HudUsed ();
+	classes = MSG_KpnpClasses (numvalues, numstate, SVK_DeclareFlags (sizes) | (decl->hud ? MSGK_DECLARE_HUD : 0),
+		&num_classes);
 	r = kpnp_server_tables (svk, tables, num_tables);
 	if (r == KPNP_OK)
 		r = kpnp_server_classes (svk, classes, num_classes);

@@ -77,9 +77,16 @@ See the GNU General Public License for more details.
 #include "fakes.h"
 #include "../../qcommon/msg_kpnp.h"
 #include "../../qcommon/partlayout.h"
+#include "../../qcommon/net_kpnp.h"
 #include "../../game/kp_sound.h"
 #include "kpnp/kpnp.h"
 #include "kpnp/registry.h"
+
+// qcommon/net_kpnp.c's random source, which no test here reads
+void Sys_RandomBytes (void *buffer, size_t size)
+{
+	memset (buffer, 0, size);
+}
 
 /*
 ==============================================================================
@@ -151,7 +158,8 @@ static size_t wide_parts_bind (const kpnp_class_bind *bind)
 
 // the server's description of each class is the client's binding of it: the same name, kind and row, each field
 // pointing at the binding of the same place, no name twice. A level declares one of parts and parts.wide; the classes
-// here also declare the entity extension's and the sound extension's fields, which a client binds always
+// here also declare the entity extension's and the sound extension's fields and the HUD's two classes, which a client
+// binds always
 static void test_fields_match (void)
 {
 	const kpnp_class_desc	*desc;
@@ -159,9 +167,9 @@ static void test_fields_match (void)
 	size_t					num_desc, num_bind, c, i, j, wide;
 
 	desc = MSG_KpnpClasses (PM_NUM_VALUES, PM_STATE_WORDS, MSGK_DECLARE_DIRECTION | MSGK_DECLARE_SHAPE
-		| MSGK_DECLARE_LAYOUT | MSGK_DECLARE_SOUND, &num_desc);
+		| MSGK_DECLARE_LAYOUT | MSGK_DECLARE_SOUND | MSGK_DECLARE_HUD, &num_desc);
 	bind = MSG_KpnpBinds (&num_bind);
-	TEST_CHECK (num_desc == 4 && num_bind == 4);
+	TEST_CHECK (num_desc == 6 && num_bind == 6);
 	for (c = 0; c < num_desc && c < num_bind; c++)
 	{
 		TEST_CASE (desc[c].name);
@@ -182,6 +190,7 @@ static void test_fields_match (void)
 	}
 	TEST_CHECK (desc[0].kind == KPNP_KIND_INPUT && desc[1].kind == KPNP_KIND_PLAYER);
 	TEST_CHECK (desc[2].kind == KPNP_KIND_ENTITY && desc[3].kind == KPNP_KIND_EVENT);
+	TEST_CHECK (desc[4].kind == KPNP_KIND_EVENT && desc[5].kind == KPNP_KIND_EVENT);
 	TEST_CHECK (desc[0].row_size == sizeof(usercmd_t));
 }
 
@@ -321,7 +330,7 @@ static void test_state_fields_bound (void)
 	char					name[32];
 
 	bind = MSG_KpnpBinds (&num);
-	TEST_ASSERT (num == 4 && bind[1].field_count > PM_NUM_VALUES + PM_STATE_WORDS);
+	TEST_ASSERT (num == 6 && bind[1].field_count > PM_NUM_VALUES + PM_STATE_WORDS);
 	first = bind[1].field_count - PM_STATE_WORDS;
 	snprintf (name, sizeof(name), "pm.values.%d", PM_NUM_VALUES - 1);
 	TEST_CHECK_ (!strcmp (bind[1].fields[first - 1].name, name), "%s before the words", bind[1].fields[first - 1].name);
@@ -487,8 +496,8 @@ static kpnp_client *lib_client (void)
 	return NULL;
 }
 
-// a server takes the tables and then main's classes of a level, without a movement module and with one, and a client
-// takes the bindings
+// a server takes the tables and then main's classes of a level, without a movement module and with one, and with the
+// HUD's two classes, and a client takes the bindings
 static void test_library_takes (void)
 {
 	kpnp_server	*server;
@@ -498,6 +507,10 @@ static void test_library_takes (void)
 	kpnp_server_destroy (server);
 	server = lib_server (PM_NUM_VALUES, 0);
 	kpnp_server_destroy (server);
+	lib_declare = MSGK_DECLARE_HUD;
+	server = lib_server (0, 0);
+	kpnp_server_destroy (server);
+	lib_declare = 0;
 	client = lib_client ();
 	kpnp_client_destroy (client);
 }
@@ -541,7 +554,8 @@ static const msgk_entity_t	*wire_entity;	// the row the server sends of entity W
 static const kpnp_addr	wire_addr = {sizeof(kpnp_addr), KPNP_AF_IPV4, 0, 27901, 0, {127, 0, 0, 1}};
 
 // what the client took of a level: whether its binding holds the player class, and the player's row and entity
-// WIRE_ENTITY's as it read them from the first snapshot
+// WIRE_ENTITY's as it read them from the first snapshot; on a level that declares the HUD's classes, the two HUD
+// records the server sends after it
 typedef struct
 {
 	kpnp_conn_id	conn;
@@ -558,6 +572,11 @@ typedef struct
 	qboolean		sound_sent;		// the server sent wire_sound, after the snapshot
 	qboolean		heard;			// the client read a kp.sound event, into sound
 	msgk_sound_t	sound;
+	const msgk_hudelem_t	*hud_elem;		// what the server sends; NULL: no HUD record
+	const msgk_hudcontent_t	*hud_content;
+	int				hud_read;		// the HUD records the client read, into these
+	msgk_hudelem_t	elem;
+	msgk_hudcontent_t	content;
 } wire_t;
 
 static const msgk_sound_t	*wire_sound;	// the sound the server sends after the snapshot (NULL: none)
@@ -644,9 +663,23 @@ static void wire_send_sound (kpnp_server *server, wire_t *wire)
 	TEST_CHECK (wire->sound_sent);
 }
 
+// a HUD record to the client, reliable, at the snapshot's tick
+static kpnp_result wire_hud_send (kpnp_server *server, const wire_t *wire, int cls, const void *row)
+{
+	kpnp_event_out	ev;
+
+	memset (&ev, 0, sizeof(ev));
+	ev.size = sizeof(ev);
+	ev.cls = kpnp_class_id_of (cls);
+	ev.tick = kpnp_tick_of (wire->tick);
+	ev.row = row;
+	ev.reliable = true;
+	return kpnp_server_send_event (server, wire->conn, &ev);
+}
+
 // the server's events: once connected the client is sent the level; once it has entered, the server makes snapshots
 // until one succeeds, each holding the player's row (player) and, when wire_entity is set, that entity's row; then
-// wire_sound, when there is one
+// wire_sound, when there is one, and the HUD records, when there are any
 static void wire_server (kpnp_server *server, wire_t *wire, const msgk_player_t *player)
 {
 	static msgk_entity_t	rows[WIRE_ENTITY + 1];
@@ -694,6 +727,25 @@ static void wire_server (kpnp_server *server, wire_t *wire, const msgk_player_t 
 		view.visible_count = 1;
 	}
 	wire->sent = kpnp_server_snapshot (server, wire->conn, &view) == KPNP_OK;
+	if (wire->sent && wire->hud_elem)
+	{
+		TEST_CHECK (wire_hud_send (server, wire, MSGK_HUD_ELEMENT, wire->hud_elem) == KPNP_OK);
+		TEST_CHECK (wire_hud_send (server, wire, MSGK_HUD_CONTENT, wire->hud_content) == KPNP_OK);
+	}
+}
+
+// a HUD record the client was given, copied out of the library's row (which is not aligned); false for another event
+static qboolean wire_hud_take (wire_t *wire, const kpnp_client_event *ev)
+{
+	const kpnp_span	row = ev->u.event.row;
+
+	if (ev->u.event.cls.v == MSGK_HUD_ELEMENT && row.n == sizeof(wire->elem))
+		memcpy (&wire->elem, row.p, row.n);
+	else if (ev->u.event.cls.v == MSGK_HUD_CONTENT && row.n == sizeof(wire->content))
+		memcpy (&wire->content, row.p, row.n);
+	else
+		return false;
+	return true;
 }
 
 // the client's events: whether its binding holds the player class; it enters when the level is ready, and reads the
@@ -721,6 +773,8 @@ static void wire_client (kpnp_client *client, wire_t *wire)
 			memcpy (&wire->sound, ev.u.event.row.p, sizeof(wire->sound));		// a row is not aligned
 			wire->heard = true;
 		}
+		if (ev.kind == KPNP_CEV_EVENT && wire_hud_take (wire, &ev))
+			wire->hud_read++;
 		if (ev.kind != KPNP_CEV_SNAPSHOT || wire->read)
 			continue;
 		memset (&out, 0, sizeof(out));
@@ -745,20 +799,27 @@ static void wire_client (kpnp_client *client, wire_t *wire)
 }
 
 // a server declaring numvalues values and numstate words and a client of the engine's bindings, joined: the client
-// holds the player class and reads the player's row, and hears wire_sound when there is one; wire has what it read
+// holds the player class and reads the player's row, hears wire_sound when there is one, and reads the HUD records
+// wire names when it names any; wire then has what the client read
 static void wire_run (int numvalues, int numstate, const msgk_player_t *player, wire_t *wire)
 {
-	kpnp_server	*server;
-	kpnp_client	*client;
-	int			round;
+	kpnp_server				*server;
+	kpnp_client				*client;
+	int						round;
+	const int				records = wire->hud_elem ? 2 : 0;
+	const msgk_hudelem_t	*hud_elem = wire->hud_elem;
+	const msgk_hudcontent_t	*hud_content = wire->hud_content;
 
 	memset (wire, 0, sizeof(*wire));
+	wire->hud_elem = hud_elem;
+	wire->hud_content = hud_content;
 	server = lib_server (numvalues, numstate);
 	client = lib_client ();
 	if (server && client)
 	{
 		TEST_CHECK (wire_connect (server, client, wire));
-		for (round = 1; round <= WIRE_ROUNDS && !(wire->read && (!wire_sound || wire->heard)) && !wire->closed; round++)
+		for (round = 1; round <= WIRE_ROUNDS && !(wire->read && (!wire_sound || wire->heard) && wire->hud_read >= records)
+			&& !wire->closed; round++)
 		{
 			wire_carry (server, client, wire, wire_time (round));
 			wire_server (server, wire, player);
@@ -794,6 +855,7 @@ static void test_library_takes_state (void)
 	for (k = 0; k < sizeof(counts) / sizeof(counts[0]); k++)
 	{
 		TEST_CASE_ ("%d values, %d words", counts[k][0], counts[k][1]);
+		memset (&wire, 0, sizeof(wire));
 		wire_run (counts[k][0], counts[k][1], &player, &wire);
 		TEST_CHECK (wire.bound && wire.read && !wire.closed);
 		if (!wire.read)
@@ -822,7 +884,8 @@ static const kpnp_class_bind *old_binds (size_t *count)
 	const kpnp_class_bind	*now = MSG_KpnpBinds (count);
 	size_t					i, n;
 
-	TEST_ASSERT (*count == 4);
+	TEST_ASSERT (*count == 6);		// (the HUD's two classes last, which 1.23.0 did not bind)
+	*count = 4;
 	memcpy (binds, now, sizeof(binds));
 	for (i = 0; i < *count; i++)
 	{
@@ -1663,7 +1726,7 @@ static void test_player_values (void)
 
 	with = MSG_KpnpClasses (PM_NUM_VALUES, 0, 0, &num_with);
 	bind = MSG_KpnpBinds (&num_bind);
-	TEST_ASSERT (num_with == 4 && num_bind == 4);
+	TEST_ASSERT (num_with == 4 && num_bind == 6);
 	for (i = 0; i < 4; i++)
 		counts[i] = with[i].field_count;
 	first = with[1].field_count - PM_NUM_VALUES;
@@ -1761,7 +1824,7 @@ static void test_direction_classes (void)
 	size_t					num, num_bind, c, i, k, n, wide;
 
 	bind = MSG_KpnpBinds (&num_bind);
-	TEST_ASSERT (num_bind == 4);
+	TEST_ASSERT (num_bind == 6);
 	wide = wide_parts_bind (&bind[2]);
 	for (k = 0; k < sizeof(declare) / sizeof(declare[0]); k++)
 	{
@@ -1896,7 +1959,7 @@ static void test_shape_classes (void)
 
 	bind = MSG_KpnpBinds (&num_bind);
 	desc = MSG_KpnpClasses (PM_NUM_VALUES, PM_STATE_WORDS, 0, &num);
-	TEST_ASSERT (num == 4 && num_bind == 4);
+	TEST_ASSERT (num == 4 && num_bind == 6);
 	for (c = 0; c < num; c++)
 		MSG_KpnpClassText (&desc[c], none[c], sizeof(none[c]));
 	n = desc[2].field_count;
@@ -1947,7 +2010,7 @@ static void test_layout_classes (void)
 	size_t					num, num_bind, c, k, n;
 
 	bind = MSG_KpnpBinds (&num_bind);
-	TEST_ASSERT (num_bind == 4);
+	TEST_ASSERT (num_bind == 6);
 	for (k = 0; k < sizeof(others) / sizeof(others[0]); k++)
 	{
 		TEST_CASE_ ("declare %d", others[k]);
@@ -2460,6 +2523,329 @@ static void test_gamedata_refusals (void)
 	TEST_CHECK (MSG_ReadByte (&rd) == -1 && rd.readcount == 1);
 }
 
+/*
+==============================================================================
+
+the HUD elements (game/kp_hud.h): the classes, the rows, the HELLO offer
+
+==============================================================================
+*/
+
+// without MSGK_DECLARE_HUD a level declares the four classes; with it the same four, byte for byte, then the HUD's
+// two, numbered 5 and 6 and found by name, each field as the header lists it
+static void test_hud_classes (void)
+{
+	static const char		elem_expect[] =
+		"KP_id:0.0.0,KP_kind:0.0.0,KP_anchor:0.0.0,KP_x:0.1.0,KP_y:0.1.0,KP_width:0.0.0,KP_height:0.0.0,"
+		"KP_depth:0.0.0,KP_colour:0.0.0,KP_align:0.0.0,KP_text_scale:0.0.0,KP_flags:0.0.0,KP_picture:0.4.3,"
+		"KP_column.0:0.1.0,KP_column.1:0.1.0,KP_column.2:0.1.0,KP_column.3:0.1.0,KP_column.4:0.1.0,"
+		"KP_column.5:0.1.0,KP_column.6:0.1.0,KP_column.7:0.1.0,KP_column_align.0:0.0.0,KP_column_align.1:0.0.0,"
+		"KP_column_align.2:0.0.0,KP_column_align.3:0.0.0,KP_column_align.4:0.0.0,KP_column_align.5:0.0.0,"
+		"KP_column_align.6:0.0.0,KP_column_align.7:0.0.0";
+	static const char		content_expect[] = "KP_id:0.0.0,KP_slot:0.0.0,KP_source:0.0.0,KP_number:0.1.0,KP_text:2.0.1023";
+	const kpnp_class_desc	*desc;
+	kpnp_class_desc			four[4];
+	size_t					num;
+	char					text[2048];
+
+	desc = MSG_KpnpClasses (3, 16, 0, &num);
+	TEST_ASSERT (num == 4);
+	memcpy (four, desc, sizeof(four));
+	desc = MSG_KpnpClasses (3, 16, MSGK_DECLARE_HUD, &num);
+	TEST_ASSERT (num == 6);
+	TEST_CHECK (!memcmp (desc, four, sizeof(four)));
+	TEST_CHECK (desc[4].id.v == MSGK_HUD_ELEMENT && !strcmp (desc[4].name, "KP_hud_element"));
+	TEST_CHECK (desc[5].id.v == MSGK_HUD_CONTENT && !strcmp (desc[5].name, "KP_hud_content"));
+	TEST_CHECK (desc[4].row_size == sizeof(msgk_hudelem_t) && desc[5].row_size == sizeof(msgk_hudcontent_t));
+	MSG_KpnpClassText (&desc[4], text, sizeof(text));
+	TEST_CHECK_ (!strcmp (text, elem_expect), "%s", text);
+	MSG_KpnpClassText (&desc[5], text, sizeof(text));
+	TEST_CHECK_ (!strcmp (text, content_expect), "%s", text);
+	desc = MSG_KpnpClasses (3, 16, ~(MSGK_DECLARE_WIDEPARTS | MSGK_DECLARE_DIRECTION | MSGK_DECLARE_SHAPE
+		| MSGK_DECLARE_LAYOUT | MSGK_DECLARE_SOUND | MSGK_DECLARE_HUD), &num);		// (flags this engine does not have)
+	TEST_CHECK (num == 4 && !memcmp (desc, four, sizeof(four)));
+
+	TEST_CHECK (MSG_KpnpClassNumber ("KP_hud_element") == MSGK_HUD_ELEMENT);
+	TEST_CHECK (MSG_KpnpClassNumber ("KP_hud_content") == MSGK_HUD_CONTENT);
+	TEST_CHECK (MSG_KpnpClassNumber ("kp.sound") == MSGK_SOUND && MSG_KpnpClassNumber ("KP_hud") == 0);
+}
+
+// a class's greatest event record by 9.1's rule: 3 + 37 + 10 bytes, ten for a field of form 0, a byte run's greatest
+// length and its length's varint
+static size_t hud_record_max (const kpnp_class_desc *c)
+{
+	size_t	i, size = 3 + 37 + 10;
+
+	for (i = 0; i < c->field_count; i++)
+		size += c->fields[i].form == 0 ? 10 : (size_t)c->fields[i].param + (c->fields[i].param < 128 ? 1 : 2);
+	return size;
+}
+
+// every HUD record fits the least max_message 4.5 allows, so the library never refuses one for its size: 340 bytes
+// for an element, 1115 for a slot
+static void test_hud_record_size (void)
+{
+	const kpnp_class_desc	*desc;
+	size_t					num;
+
+	desc = MSG_KpnpClasses (0, 0, MSGK_DECLARE_HUD, &num);
+	TEST_ASSERT (num == 6);
+	TEST_CHECK_ (hud_record_max (&desc[4]) == 340, "%d", (int)hud_record_max (&desc[4]));
+	TEST_CHECK_ (hud_record_max (&desc[5]) == 1115, "%d", (int)hud_record_max (&desc[5]));
+	TEST_CHECK (hud_record_max (&desc[5]) <= 4096 - 32);
+}
+
+// an element with every field at its lower limit (low) or its upper one
+static kp_hud_element_t hud_element (qboolean low)
+{
+	kp_hud_element_t	e;
+	int					i;
+
+	memset (&e, 0, sizeof(e));
+	e.size = (int32_t)sizeof(e);
+	e.kind = low ? KP_HUD_KIND_TEXT : KP_HUD_KIND_NUMBER;
+	e.anchor = low ? KP_HUD_ANCHOR_TOP_LEFT : KP_HUD_ANCHOR_BOTTOM_RIGHT;
+	e.x = e.y = low ? -KP_HUD_REACH : KP_HUD_REACH;
+	e.width = e.height = low ? 0 : KP_HUD_REACH;
+	e.depth = low ? 0 : KP_HUD_DEPTH_MAX;
+	e.colour = low ? 0 : 0xffffffffu;
+	e.align = low ? KP_HUD_ALIGN_LEFT : KP_HUD_ALIGN_RIGHT;
+	e.text_scale = low ? KP_HUD_TEXT_SCALE_MIN : KP_HUD_TEXT_SCALE_MAX;
+	e.flags = low ? 0 : KP_HUD_FLAGS;
+	e.picture = low ? 0 : MAX_IMAGES - 1;
+	for (i = 0; i < KP_HUD_COLUMNS; i++)
+	{
+		e.column_x[i] = (int16_t)(low ? -KP_HUD_REACH : KP_HUD_REACH);
+		e.column_align[i] = low ? KP_HUD_ALIGN_LEFT : KP_HUD_ALIGN_RIGHT;
+	}
+	return e;
+}
+
+// an element row and back gives the element and its id, every field at its limits, a removal (kind 0) too
+static void test_hud_element_rows (void)
+{
+	kp_hud_element_t	e, back;
+	msgk_hudelem_t		row;
+	int32_t				id;
+	int					k;
+
+	for (k = 0; k < 3; k++)
+	{
+		TEST_CASE (k == 0 ? "low" : k == 1 ? "high" : "removed");
+		e = hud_element (k == 0);
+		if (k == 2)
+		{
+			memset (&e, 0, sizeof(e));
+			e.size = (int32_t)sizeof(e);
+		}
+		MSG_KpnpHudElementRow (&row, k ? INT32_MAX : 0, &e);
+		TEST_CHECK (MSG_KpnpRowHudElement (&row, &id, &back));
+		TEST_CHECK (id == (k ? INT32_MAX : 0) && !memcmp (&back, &e, sizeof(e)));
+	}
+}
+
+// a reader refuses a row whose unsigned field passes INT32_MAX where the element holds a signed one, each field in
+// turn; the colour and the flags are unsigned in the element too and take any 32 bits
+static void test_hud_element_refusals (void)
+{
+	static const size_t	at[] = {offsetof (msgk_hudelem_t, id), offsetof (msgk_hudelem_t, width),
+		offsetof (msgk_hudelem_t, height), offsetof (msgk_hudelem_t, depth), offsetof (msgk_hudelem_t, text_scale),
+		offsetof (msgk_hudelem_t, picture)};
+	const uint32_t		past = (uint32_t)INT32_MAX + 1u, most = UINT32_MAX;
+	kp_hud_element_t	e = hud_element (false), back;
+	msgk_hudelem_t		good, row;
+	int32_t				id;
+	size_t				i;
+
+	MSG_KpnpHudElementRow (&good, 1, &e);
+	for (i = 0; i < sizeof(at) / sizeof(at[0]); i++)
+	{
+		TEST_CASE_ ("field at %d", (int)at[i]);
+		row = good;
+		memcpy ((byte *)&row + at[i], &past, sizeof(past));
+		TEST_CHECK (!MSG_KpnpRowHudElement (&row, &id, &back));
+		memcpy ((byte *)&row + at[i], &most, sizeof(most));
+		TEST_CHECK (!MSG_KpnpRowHudElement (&row, &id, &back));
+	}
+	row = good;
+	row.colour = row.flags = most;
+	TEST_CHECK (MSG_KpnpRowHudElement (&row, &id, &back) && back.colour == most && back.flags == most);
+}
+
+// a slot row and back gives the slot, its id and number, every field at its limits, its text pointing into the row;
+// a row whose id, slot or source passes INT32_MAX, or whose text is longer than KP_HUD_TEXT_MAX, is refused
+static void test_hud_content_rows (void)
+{
+	static char					text[KP_HUD_TEXT_MAX];
+	static msgk_hudcontent_t	row, bad;
+	hudslot_t					s;
+	const char					*back;
+	uint32_t					len;
+	int32_t						id, number;
+	int							slot, source;
+
+	memset (text, 'x', sizeof(text));
+	memset (&s, 0, sizeof(s));
+	s.source = KP_HUD_SOURCE_CLOCK;
+	s.number = INT32_MIN;
+	s.text = text;
+	s.len = KP_HUD_TEXT_MAX;
+	MSG_KpnpHudContentRow (&row, INT32_MAX, KP_HUD_SLOTS - 1, &s);
+	TEST_CHECK (MSG_KpnpRowHudContent (&row, &id, &slot, &source, &number, &back, &len));
+	TEST_CHECK (id == INT32_MAX && slot == KP_HUD_SLOTS - 1 && source == KP_HUD_SOURCE_CLOCK);
+	TEST_CHECK (number == INT32_MIN && len == KP_HUD_TEXT_MAX && back == (const char *)row.text.data);
+	TEST_CHECK (!memcmp (back, text, KP_HUD_TEXT_MAX));
+
+	memset (&s, 0, sizeof(s));
+	s.number = INT32_MAX;
+	MSG_KpnpHudContentRow (&row, 0, 0, &s);
+	TEST_CHECK (MSG_KpnpRowHudContent (&row, &id, &slot, &source, &number, &back, &len));
+	TEST_CHECK (id == 0 && slot == 0 && source == KP_HUD_SOURCE_NUMBER && number == INT32_MAX && !len);
+
+	bad = row;
+	bad.id = (uint32_t)INT32_MAX + 1u;
+	TEST_CHECK (!MSG_KpnpRowHudContent (&bad, &id, &slot, &source, &number, &back, &len));
+	bad = row;
+	bad.slot = UINT32_MAX;
+	TEST_CHECK (!MSG_KpnpRowHudContent (&bad, &id, &slot, &source, &number, &back, &len));
+	bad = row;
+	bad.source = (uint32_t)INT32_MAX + 1u;
+	TEST_CHECK (!MSG_KpnpRowHudContent (&bad, &id, &slot, &source, &number, &back, &len));
+	bad = row;
+	bad.text.len = KP_HUD_TEXT_MAX + 1;
+	TEST_CHECK (!MSG_KpnpRowHudContent (&bad, &id, &slot, &source, &number, &back, &len));
+}
+
+// over a connection the library carries both records: what the client reads back is what the server set
+static void test_hud_library_carries (void)
+{
+	static wire_t			wire;
+	static msgk_player_t	player;
+	static msgk_hudelem_t	elem;
+	static msgk_hudcontent_t	content;
+	static player_state_t	ps;
+	static char				text[] = "1\tKiera\t0:42.5";
+	pmwide_t				pmw = {{0}};
+	kp_hud_element_t		e = hud_element (false), back;
+	hudslot_t				s;
+	const char				*back_text;
+	uint32_t				back_len;
+	int32_t					id, number;
+	int						slot, source;
+
+	memset (&ps, 0, sizeof(ps));
+	MSG_KpnpPlayerRow (&player, &ps, &pmw, false);
+	MSG_KpnpHudElementRow (&elem, 12, &e);
+	memset (&s, 0, sizeof(s));
+	s.number = -5;
+	s.text = text;
+	s.len = (uint32_t)strlen (text);
+	MSG_KpnpHudContentRow (&content, 12, 3, &s);
+
+	memset (&wire, 0, sizeof(wire));
+	wire.hud_elem = &elem;
+	wire.hud_content = &content;
+	lib_declare = MSGK_DECLARE_HUD;
+	wire_run (0, 0, &player, &wire);
+	lib_declare = 0;
+	TEST_ASSERT (wire.hud_read == 2 && !wire.closed);
+	TEST_CHECK (MSG_KpnpRowHudElement (&wire.elem, &id, &back) && id == 12 && !memcmp (&back, &e, sizeof(e)));
+	TEST_CHECK (MSG_KpnpRowHudContent (&wire.content, &id, &slot, &source, &number, &back_text, &back_len) && id == 12
+		&& slot == 3);
+	TEST_CHECK (source == KP_HUD_SOURCE_NUMBER && number == -5 && back_len == s.len && !memcmp (back_text, text, s.len));
+}
+
+// a HELLO whose one active extension is name, with bytes after it
+static const kpnp_ev_hello *hud_hello (const char *name, const uint8_t *bytes, size_t n)
+{
+	static kpnp_ext_info	info;
+	static kpnp_ev_hello	hello;
+
+	memset (&info, 0, sizeof(info));
+	info.size = sizeof(info);
+	info.name.len = (uint8_t)strlen (name);
+	snprintf (info.name.text, sizeof(info.name.text), "%s", name);
+	info.bytes = kpnp_span_of (bytes, n);
+	memset (&hello, 0, sizeof(hello));
+	hello.ext = &info;
+	hello.ext_count = 1;
+	return &hello;
+}
+
+// the room after the name: five varints, each within 32 bits, bytes after them ignored; ending early, a varint past
+// 32 bits or no such extension give false and a zero room
+static void test_hud_room (void)
+{
+	static const uint8_t	good[] = {0x0e, 0x01, 0x80, 0x02, 0x80, 0x20, 0x80, 0x80, 0x10, 0xff, 0xff};
+	static const uint8_t	most[] = {0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff, 0x0f};
+	static const uint8_t	past[] = {0, 0, 0, 0, 0x80, 0x80, 0x80, 0x80, 0x10};
+	static const hudroom_t	zero;
+	hudroom_t				room;
+
+	TEST_CHECK (Netkpnp_HudRoom (hud_hello (KP_HUD_DRAFT1, good, 9), &room));
+	TEST_CHECK (room.kinds == HUD_CLIENT_KINDS && room.sources == HUD_CLIENT_SOURCES);
+	TEST_CHECK (room.elements == HUD_CLIENT_ELEMENTS && room.slots == HUD_CLIENT_SLOTS && room.text == HUD_CLIENT_TEXT);
+	TEST_CHECK (Netkpnp_HudRoom (hud_hello (KP_HUD_DRAFT1, good, sizeof(good)), &room) && room.text == HUD_CLIENT_TEXT);
+	TEST_CHECK (Netkpnp_HudRoom (hud_hello (KP_HUD_DRAFT1, most, sizeof(most)), &room) && room.text == UINT32_MAX);
+
+	TEST_CHECK (!Netkpnp_HudRoom (hud_hello (KP_HUD_DRAFT1, good, 6), &room) && !memcmp (&room, &zero, sizeof(room)));
+	TEST_CHECK (!Netkpnp_HudRoom (hud_hello (KP_HUD_DRAFT1, good, 8), &room) && !memcmp (&room, &zero, sizeof(room)));
+	TEST_CHECK (!Netkpnp_HudRoom (hud_hello (KP_HUD_DRAFT1, NULL, 0), &room) && !memcmp (&room, &zero, sizeof(room)));
+	TEST_CHECK (!Netkpnp_HudRoom (hud_hello (KP_HUD_DRAFT1, past, sizeof(past)), &room)
+		&& !memcmp (&room, &zero, sizeof(room)));
+	TEST_CHECK (!Netkpnp_HudRoom (hud_hello (NETKPNP_EXT_MOVE_WIDE, good, 9), &room)
+		&& !memcmp (&room, &zero, sizeof(room)));
+}
+
+// the offers in order, each when its flags are set; only the client's HUD offer carries bytes, and they read back as
+// this engine's client's room
+static void test_hud_extensions (void)
+{
+	const kpnp_ext_offer	*o;
+	size_t					n, i;
+	hudroom_t				room;
+
+	o = Netkpnp_Extensions (0, &n);
+	TEST_CHECK (n == 1 && !strcmp (o[0].name, NETKPNP_EXT_MOVE_WIDE));
+	o = Netkpnp_Extensions (NETKPNP_OFFER_MOVE_MODES, &n);
+	TEST_CHECK (n == 1);
+	o = Netkpnp_Extensions (NETKPNP_OFFER_MOVE_ALL | NETKPNP_OFFER_HUD_SERVER, &n);
+	TEST_ASSERT (n == 6);
+	TEST_CHECK (!strcmp (o[1].name, NETKPNP_EXT_MOVECODE) && !strcmp (o[2].name, NETKPNP_EXT_MOVE_MODES));
+	TEST_CHECK (!strcmp (o[3].name, NETKPNP_EXT_MOVE_ORIENTED) && !strcmp (o[4].name, NETKPNP_EXT_MOVE_SPHERE));
+	TEST_CHECK (!strcmp (o[5].name, KP_HUD_DRAFT1) && !o[5].bytes.n);
+	for (i = 0; i < n; i++)
+		TEST_CHECK (o[i].size == sizeof(kpnp_ext_offer) && !o[i].needs_block);
+
+	o = Netkpnp_Extensions (NETKPNP_OFFER_MOVECODE | NETKPNP_OFFER_HUD_CLIENT, &n);
+	TEST_ASSERT (n == 3);
+	TEST_CHECK (!strcmp (o[1].name, NETKPNP_EXT_MOVECODE) && !strcmp (o[2].name, KP_HUD_DRAFT1) && o[2].bytes.n == 9);
+	TEST_CHECK (Netkpnp_HudRoom (hud_hello (KP_HUD_DRAFT1, o[2].bytes.p, o[2].bytes.n), &room));
+	TEST_CHECK (room.kinds == HUD_CLIENT_KINDS && room.sources == HUD_CLIENT_SOURCES);
+	TEST_CHECK (room.elements == HUD_CLIENT_ELEMENTS && room.slots == HUD_CLIENT_SLOTS && room.text == HUD_CLIENT_TEXT);
+}
+
+// kpnp.closed's counts carry the HUD records and those left unsent before the three it ends with
+static void test_hud_counts_text (void)
+{
+	kpnp_conn_stats		st;
+	kpnp_conn_summary	sum;
+	msgk_level_log_t	level;
+	msgk_counts_t		counts;
+	char				text[1024];
+	const char			*tail = "read_us=0 hud=7 hud_unsent=2 stepbacks=0 gaps=0 cut_entities=0";
+
+	memset (&st, 0, sizeof(st));
+	memset (&sum, 0, sizeof(sum));
+	sum.stats = &st;
+	memset (&level, 0, sizeof(level));
+	memset (&counts, 0, sizeof(counts));
+	counts.hud_records = 7;
+	counts.hud_unsent = 2;
+	Netkpnp_CountsText (&sum, &level, &counts, text, sizeof(text));
+	TEST_CHECK_ (strlen (text) > strlen (tail) && !strcmp (text + strlen (text) - strlen (tail), tail), "%s", text);
+}
+
 TEST_LIST =
 {
 	{ "fields_match", test_fields_match },
@@ -2508,5 +2894,14 @@ TEST_LIST =
 	{ "gamedata_unit", test_gamedata_unit },
 	{ "gamedata_items", test_gamedata_items },
 	{ "gamedata_refusals", test_gamedata_refusals },
+	{ "hud_classes", test_hud_classes },
+	{ "hud_record_size", test_hud_record_size },
+	{ "hud_element_rows", test_hud_element_rows },
+	{ "hud_element_refusals", test_hud_element_refusals },
+	{ "hud_content_rows", test_hud_content_rows },
+	{ "hud_library_carries", test_hud_library_carries },
+	{ "hud_room", test_hud_room },
+	{ "hud_extensions", test_hud_extensions },
+	{ "hud_counts_text", test_hud_counts_text },
 	{ NULL, NULL }
 };

@@ -47,6 +47,10 @@ float SCR_Active2DScale (void);		// the 2D scale in effect while the HUD or the 
 qboolean SCR_HudClassic (void);		// hudsize -1: the HUD is laid out as in the original game
 #define	HUDSIZE_DEFAULT	5			// hudsize's default, the community patch's
 void SCR_DrawCrosshairName (void);	// name of the player under the crosshair, team coloured
+// runs one layout program in the current 2D screen, with no gate: the caller decides whether layouts draw
+void SCR_RunLayout (char *s, int hud);
+// cl_hud.c: the elements of a game's HUD layer (game/kp_hud.h) in a virtual screen of width x height
+void SCR_DrawHudLayer (const hudset_t *set, int width, int height);
 
 void	SCR_RunConsole (void);
 

@@ -621,6 +621,15 @@ static qboolean SVK_Admitted (client_t *cl, const kpnp_ev_hello *hello)
 	return false;
 }
 
+// reads what the client's HELLO offers: wide movement and the HUD room. A malformed HUD offer counts as no offer,
+// with a developer line
+static void SVK_HelloExtensions (client_t *cl, const kpnp_ev_hello *hello)
+{
+	cl->kpnp.wide = Netkpnp_HasExtension (hello, NETKPNP_EXT_MOVE_WIDE);
+	if (!Netkpnp_HudRoom (hello, &cl->kpnp.hudroom) && Netkpnp_HasExtension (hello, KP_HUD_DRAFT1))
+		Com_DPrintf ("KPNP: %s's %s offer is malformed; it draws no elements\n", cl->name, KP_HUD_DRAFT1);
+}
+
 static void SVK_Connected (kpnp_conn_id c, const kpnp_ev_hello *hello)
 {
 	client_t	*cl = SVK_Slot (c);
@@ -631,7 +640,7 @@ static void SVK_Connected (kpnp_conn_id c, const kpnp_ev_hello *hello)
 	if (!SVK_Admitted (cl, hello))
 		return;
 	cl->kpnp.hello = true;
-	cl->kpnp.wide = Netkpnp_HasExtension (hello, NETKPNP_EXT_MOVE_WIDE);
+	SVK_HelloExtensions (cl, hello);
 	cl->kpnp.max_entities = hello->limits->max_entities < MAX_EDICTS ? hello->limits->max_entities : MAX_EDICTS;
 	cl->kpnp.rate_stated = hello->limits->rate.v;
 	cl->kpnp.snap_own = hello->limits->snap_interval.v;
@@ -1039,7 +1048,8 @@ static qboolean SVK_Create (qboolean remote)
 	cfg.max_connections = (size_t)maxclients->value;
 	cfg.max_pending = (size_t)maxclients->value;
 	cfg.software = NETKPNP_SOFTWARE;
-	cfg.ext = Netkpnp_Extensions (sv_movement->string[0] ? NETKPNP_OFFER_MOVE_ALL : 0, &cfg.ext_count);
+	cfg.ext = Netkpnp_Extensions ((sv_movement->string[0] ? NETKPNP_OFFER_MOVE_ALL : 0) | NETKPNP_OFFER_HUD_SERVER,
+		&cfg.ext_count);
 
 	Netkpnp_ClockStart (&svk_clock, !remote);
 	svk_levels = 0;
@@ -1099,6 +1109,7 @@ void SV_KpnpShutdown (qboolean reconnect)
 	} while (num_closing && Netkpnp_AdvanceTo (&svk_clock, kpnp_server_wake (svk)));
 	SVK_LogServer ();
 	kpnp_server_destroy (svk);
+	SV_KpnpHudShutdown ();
 	svk = NULL;
 	svk_level = false;
 	svk_remote = false;
@@ -1768,6 +1779,7 @@ void SV_KpnpSend (client_t *cl)
 		Netkpnp_LogLevel (cl->kpnp.id, "client", cl->name, &cl->kpnp.level);
 		first = true;
 	}
+	SV_KpnpHudFlush (svk, cl);
 	SVK_Poll (SVK_Id (cl), cl, Netkpnp_Now (&svk_clock));
 	if (first)
 		SVK_WindowStart (cl);		// (the level's first snapshot, with no base, is not judged)

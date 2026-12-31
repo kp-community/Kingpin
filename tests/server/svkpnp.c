@@ -83,10 +83,11 @@ See the GNU General Public License for more details.
  * (Netkpnp_Extensions); the options modes, oriented and sphere each add one (KP_DRAFT_MOVE_MODES_1,
  * KP_DRAFT_MOVE_ORIENTED_1, KP_DRAFT_MOVE_SPHERE_1), and with all four it offers what the engine's client does with
  * movement modules on; the option wide offers only wide movement's extension, KP_DRAFT_MOVE_WIDE_1, which that client
- * offers with them off, as a client that can play a wide level. The option lab states the limits of libkpnp's lab
- * clients (a rate of 1,000,000 bytes a second and at most 4 parts to a snapshot) in place of the engine's (25000 and
- * 32). The option stepbacks=N counts what the hold-back does to the entities the client sees, with the entities 1 to N
- * the players:
+ * offers with them off, as a client that can play a wide level. The option hud offers KP_DRAFT_HUD_1 with the room the
+ * engine's client offers (and wide movement's extension, which every list of offers starts with), as a client that
+ * draws a game's HUD elements. The option lab states the limits of libkpnp's lab clients (a rate of 1,000,000 bytes a
+ * second and at most 4 parts to a snapshot) in place of the engine's (25000 and 32). The option stepbacks=N counts what
+ * the hold-back does to the entities the client sees, with the entities 1 to N the players:
  *
  *   stepback e= dist= snaps= player= at=        an entity a snapshot showed with the row its base had, after the
  *                                               snapshot before showed it with another: on screen it jumps back by dist
@@ -159,6 +160,7 @@ typedef struct
 	qboolean	oriented;		// with movecode, it offers the oriented trace's extension too
 	qboolean	sphere;			// with movecode, it offers the sphere trace's extension too
 	qboolean	wide;			// it offers only the extension of wide movement, KP_DRAFT_MOVE_WIDE_1
+	qboolean	hud;			// it offers KP_DRAFT_HUD_1 with the engine's client's room
 	int			players;		// it counts step-backs and gaps (the option stepbacks=N), the entities 1 to this the players
 } skopt_t;
 
@@ -419,6 +421,8 @@ qboolean Svkpnp_Option (int number, const char *option)
 		o->sphere = true;
 	else if (!strcmp (option, "wide"))
 		o->wide = true;
+	else if (!strcmp (option, "hud"))
+		o->hud = true;
 	else if (!strncmp (option, "stepbacks=", 10) && Count (option + 10, SK_ENTITIES, &v))
 		o->players = (int)v;
 	else if (!strcmp (option, "signon"))
@@ -487,10 +491,11 @@ static qboolean Create (int number)
 	cfg.software = "kpsvclient";
 	cfg.versions = &version;
 	cfg.version_count = 1;
-	if (k->opt.movecode || k->opt.wide)
+	if (k->opt.movecode || k->opt.wide || k->opt.hud)
 		cfg.ext = Netkpnp_Extensions ((k->opt.movecode ? NETKPNP_OFFER_MOVECODE : 0)
 			| (k->opt.modes ? NETKPNP_OFFER_MOVE_MODES : 0) | (k->opt.oriented ? NETKPNP_OFFER_MOVE_ORIENTED : 0)
-			| (k->opt.sphere ? NETKPNP_OFFER_MOVE_SPHERE : 0), &cfg.ext_count);
+			| (k->opt.sphere ? NETKPNP_OFFER_MOVE_SPHERE : 0) | (k->opt.hud ? NETKPNP_OFFER_HUD_CLIENT : 0),
+			&cfg.ext_count);
 	if (kpnp_client_create (&cfg, &k->client) != KPNP_OK)
 		return false;
 	binds = MSG_KpnpBinds (&count);

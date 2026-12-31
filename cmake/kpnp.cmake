@@ -17,7 +17,7 @@ if(KP_KPNP_DIR)
 	add_subdirectory("${KP_KPNP_DIR}" "${CMAKE_BINARY_DIR}/kpnp" EXCLUDE_FROM_ALL)
 	set_directory_properties(PROPERTIES COMPILE_OPTIONS "${_kp_opts}")
 	message(STATUS "libkpnp: ${KP_KPNP_DIR}")
-	set(KP_KPNP_SOURCES server/sv_kpnp.c server/sv_kpnpsnap.c qcommon/net_kpnp.c qcommon/msg_kpnp.c client/cl_kpnp.c
+	set(KP_KPNP_SOURCES server/sv_kpnp.c server/sv_kpnphud.c server/sv_kpnpsnap.c qcommon/net_kpnp.c qcommon/msg_kpnp.c client/cl_kpnp.c
 		client/cl_kpnpstate.c client/cl_kpnpdemo.c)
 	set(KP_KPNP_LIBRARIES kpnp::kpnp)
 else()

@@ -167,7 +167,8 @@ static qboolean CLK_Create (void)
 	cfg.software = NETKPNP_SOFTWARE;
 	cfg.versions = &version;
 	cfg.version_count = 1;
-	cfg.ext = Netkpnp_Extensions (cl_movecode->value != 0 ? NETKPNP_OFFER_MOVE_ALL : 0, &cfg.ext_count);
+	cfg.ext = Netkpnp_Extensions ((cl_movecode->value != 0 ? NETKPNP_OFFER_MOVE_ALL : 0) | NETKPNP_OFFER_HUD_CLIENT,
+		&cfg.ext_count);
 
 	r = kpnp_client_create (&cfg, &clk.client);
 	if (r == KPNP_OK)
@@ -444,9 +445,12 @@ static qboolean CLK_Binds (uint64_t kind, const char *name)
 	return false;
 }
 
-// a class the engine bound for that the library says it cannot hold
+// a class the level declared. A bound one is passed to the client state; one that this engine binds but the library
+// could not bind closes the connection
 static qboolean CLK_Class (const kpnp_client_event *ev, clk_close_t *why)
 {
+	if (ev->u.cls.bound)
+		CL_KpnpClassSeen (ev->u.cls.name.text, ev->u.cls.id);
 	if (ev->u.cls.bound || !CLK_Binds (ev->u.cls.kind, ev->u.cls.name.text))
 		return true;
 	return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "this client cannot hold the class %s", ev->u.cls.name.text);
@@ -977,9 +981,6 @@ static void CLK_Note (const kpnp_client_event *ev)
 		CLD_RecordSnapshot ();
 		CLK_SnapshotSeen (ev);
 		break;
-	case KPNP_CEV_EVENT:
-		clk.counts.sound_events++;
-		break;
 	case KPNP_CEV_GAME_BYTES:
 		clk.counts.units++;
 		break;
@@ -1001,6 +1002,7 @@ static void CLK_Event (const kpnp_client_event *ev)
 	{
 	case KPNP_CEV_CONNECTED:
 		clk.movecode = Netkpnp_HasExtension (&ev->u.connected, NETKPNP_EXT_MOVECODE);
+		CL_KpnpHudActive (Netkpnp_HasExtension (&ev->u.connected, KP_HUD_DRAFT1));
 		CLK_Retry ();
 		break;
 	case KPNP_CEV_CLOSED:
@@ -1025,7 +1027,7 @@ static void CLK_Event (const kpnp_client_event *ev)
 		ok = CLK_Snapshot (ev, &why);
 		break;
 	case KPNP_CEV_EVENT:
-		ok = CL_KpnpEvent (ev, &why);
+		ok = CL_KpnpEvent (ev, &clk.counts, &why);
 		break;
 	case KPNP_CEV_GAME_BYTES:
 		ok = CLK_GameBytes (ev, &why);

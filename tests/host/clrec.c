@@ -27,6 +27,8 @@ See the GNU General Public License for more details.
  *   cs <index> "<string>"                      a configstring that changed
  *   base <number> field=...                    an entity baseline's fields that changed
  *   layout "<text>", inv <item>=<count>...     the layout and the inventory items that changed
+ *   hud <id> kind= ..., hudslot <id> <n> ..., hudgone <id>     a HUD element (game/kp_hud.h) or a slot of it that
+ *                                              changed, and an element the client no longer holds
  *   frame <serverframe> delta= time= valid= nents= suppress= areabits= [areabytes=] [pmw=]     a new server frame;
  *                                              pmw=: the player's position in eighths when it is beyond 16 bits (past
  *                                              4,096 units, on a wide level)
@@ -80,6 +82,7 @@ static char				cs_seen[MAX_CONFIGSTRINGS + 1][MAX_QPATH];	// a row of zeros ends
 static entity_state_t	base_seen[MAX_EDICTS];
 static char				layout_seen[sizeof (cl.layout)];
 static int				inventory_seen[MAX_ITEMS];
+static hudset_t			hud_seen;				// the HUD elements as the log last wrote them
 static frame_key_t		frame_seen;
 static player_state_t	ps_seen;
 static entity_state_t	ent_seen[MAX_EDICTS];
@@ -230,6 +233,71 @@ static void LayoutAndInventory (void)
 		RR_Printf (&buf, "\n");
 	else
 		buf.len = start;
+}
+
+// whether slot of a is as b has it; a slot b lacks counts as empty
+static qboolean SameSlot (const hudelem_t *a, const hudelem_t *b, int slot)
+{
+	static const hudslot_t	empty = {0};
+	const hudslot_t			*x = &a->slots[slot];
+	const hudslot_t			*y = slot < b->numslots ? &b->slots[slot] : &empty;
+
+	return x->source == y->source && x->number == y->number && x->len == y->len
+		&& (!x->len || !memcmp (x->text, y->text, x->len));
+}
+
+// writes an element's line and its slots' lines where they differ from what the log last wrote
+static void HudElement (const hudelem_t *now)
+{
+	const kp_hud_element_t	*e = &now->e;
+	const hudelem_t			*seen = HUD_Find (&hud_seen, now->id);
+	const hudslot_t			*s;
+	int						i;
+
+	if (seen && seen->e.kind == e->kind && seen->numslots > now->numslots)
+	{	// fewer slots than the log wrote: it was removed and set again, so its slots start empty
+		RR_Printf (&buf, "hudgone %d\n", (int)now->id);
+		HUD_Remove (&hud_seen, now->id);
+		seen = NULL;
+	}
+	if (!seen || memcmp (&seen->e, e, sizeof (*e)))
+	{
+		RR_Printf (&buf, "hud %d kind=%d anchor=%d x=%d y=%d w=%d h=%d depth=%d colour=0x%08x align=%d scale=%d "
+			"flags=0x%x picture=%d", (int)now->id, (int)e->kind, (int)e->anchor, (int)e->x, (int)e->y, (int)e->width,
+			(int)e->height, (int)e->depth, (unsigned)e->colour, (int)e->align, (int)e->text_scale, (unsigned)e->flags,
+			(int)e->picture);
+		for (i = 0; e->kind == KP_HUD_KIND_TABLE && i < KP_HUD_COLUMNS; i++)
+			RR_Printf (&buf, "%s%d:%d", i ? "," : " cols=", (int)e->column_x[i], (int)e->column_align[i]);
+		RR_Printf (&buf, "\n");
+		HUD_SetElement (&hud_seen, now->id, e);
+		seen = HUD_Find (&hud_seen, now->id);
+	}
+	for (i = 0; i < now->numslots; i++)
+	{
+		if (SameSlot (now, seen, i))
+			continue;
+		s = &now->slots[i];
+		RR_Printf (&buf, "hudslot %d %d source=%d number=%d text=", (int)now->id, i, s->source, (int)s->number);
+		RR_PutString (&buf, s->len ? s->text : "");
+		RR_Printf (&buf, "\n");
+		HUD_SetSlot (&hud_seen, now->id, i, s->source, s->number, s->len ? s->text : "", s->len);
+	}
+}
+
+// the client's HUD elements that changed since they were last written, then those it no longer holds
+static void HudElements (void)
+{
+	int		i;
+
+	for (i = 0; i < cl.hud.numelems; i++)
+		HudElement (&cl.hud.elems[i]);
+	for (i = hud_seen.numelems - 1; i >= 0; i--)
+	{
+		if (HUD_Find (&cl.hud, hud_seen.elems[i].id))
+			continue;
+		RR_Printf (&buf, "hudgone %d\n", (int)hud_seen.elems[i].id);
+		HUD_Remove (&hud_seen, hud_seen.elems[i].id);
+	}
 }
 
 // a position beyond the 16 bits of pmove_state_t
@@ -393,6 +461,7 @@ static void Changes (void)
 	Configstrings ();
 	Baselines ();
 	LayoutAndInventory ();
+	HudElements ();
 	Frame ();
 }
 
@@ -400,7 +469,10 @@ static void Changes (void)
 
 void Clrec_Open (FILE *f)
 {
+	static const hudroom_t	unlimited = {UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX};
+
 	out = f;
+	HUD_Init (&hud_seen, &unlimited, false);
 	RR_Printf (&buf, "clrec 1\nhost os=%s arch=%s cc=%s protocol=%d\n", host_os, HOST_ARCH, HOST_CC, PROTOCOL_VERSION);
 	Flush ();
 }
@@ -409,6 +481,7 @@ void Clrec_Close (void)
 {
 	free (buf.p);
 	free (prints.p);
+	HUD_Free (&hud_seen);
 	memset (&buf, 0, sizeof (buf));
 	memset (&prints, 0, sizeof (prints));
 	out = NULL;

@@ -102,6 +102,18 @@ class Cldiff(LogTest):
         verdict, out = self.run_diff(BASE.replace("tick 1 ", extra + "tick 1 "), rules)
         assert verdict == "EXPECTED", out
 
+    def test_hud_lines(self) -> None:
+        """a HUD element's and a slot's fields are compared; hudgone forgets the element and its slots"""
+        hud = chr(10).join(["hud 7 kind=1 x=4", "hudslot 7 0 source=0 number=0 text=abc", "ps origin=8,16,24"])
+        self.base = BASE.replace("ps origin=8,16,24", hud)
+        verdict, out = self.run_diff(self.base.replace("text=abc", "text=abd"))
+        assert verdict == "DIFFERENT"
+        assert any(line.startswith("DIFFERENT hudslot 7 0.text: abc in A, abd in B") for line in out), out
+        verdict, out = self.run_diff(self.base.replace("x 12" + chr(10), "x 12" + chr(10) + "hudgone 7" + chr(10)))
+        assert verdict == "DIFFERENT"
+        assert any(line.startswith("DIFFERENT hud 7.kind: 1 in A, - in B") for line in out), out
+        assert any(line.startswith("DIFFERENT hudslot 7 0.text: abc in A, - in B") for line in out), out
+
     def test_entity_missing(self) -> None:
         verdict, out = self.run_diff(BASE.replace("x 12\n", ""))
         assert verdict == "DIFFERENT"

@@ -48,6 +48,8 @@ See the GNU General Public License for more details.
 #define	NETKPNP_OFFER_MOVE_MODES	2		// NETKPNP_EXT_MOVE_MODES, with NETKPNP_OFFER_MOVECODE
 #define	NETKPNP_OFFER_MOVE_ORIENTED	4		// NETKPNP_EXT_MOVE_ORIENTED, with NETKPNP_OFFER_MOVECODE
 #define	NETKPNP_OFFER_MOVE_SPHERE	8		// NETKPNP_EXT_MOVE_SPHERE, with NETKPNP_OFFER_MOVECODE
+#define	NETKPNP_OFFER_HUD_CLIENT	16		// KP_HUD_DRAFT1 with the room of this engine's client (HUD_CLIENT_*)
+#define	NETKPNP_OFFER_HUD_SERVER	32		// KP_HUD_DRAFT1 alone, as a server lists it
 // every offer of the movement modules this engine answers
 #define	NETKPNP_OFFER_MOVE_ALL	(NETKPNP_OFFER_MOVECODE | NETKPNP_OFFER_MOVE_MODES | NETKPNP_OFFER_MOVE_ORIENTED \
 	| NETKPNP_OFFER_MOVE_SPHERE)
@@ -84,10 +86,13 @@ void Netkpnp_NetAdr (const kpnp_addr *a, netadr_t *out);
 void Netkpnp_Send (netsrc_t sock, const void *data, size_t len, netadr_t to);
 
 // the extensions a side offers in its HELLO (4.7), *count of them, in this order: NETKPNP_EXT_MOVE_WIDE always, then
-// each of the movement modules' whose NETKPNP_OFFER_* flags are set in offers. The list is good until the next call
+// each one whose NETKPNP_OFFER_* flags are set in offers. The list is good until the next call
 const kpnp_ext_offer *Netkpnp_Extensions (int offers, size_t *count);
 // whether the peer's HELLO names the extension name as active on the connection
 qboolean Netkpnp_HasExtension (const kpnp_ev_hello *hello, const char *name);
+// the room a client's HELLO offered with KP_HUD_DRAFT1 (game/kp_hud.h): true when the name is active on the connection
+// and its bytes hold the room whole; false, and a zero room, otherwise
+qboolean Netkpnp_HudRoom (const kpnp_ev_hello *hello, hudroom_t *room);
 
 // the diagnostics a connection met, "NAME=count" each, the names without their KPNP_DIAG_ prefix (the kpnp.closed
 // event's diag on both sides); what does not fit in size bytes is left out

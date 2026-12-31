@@ -23,7 +23,8 @@ See the GNU General Public License for more details.
 // A scene's enttable line looks up the server's entity extension (game/kp_entity.h) for its level. Its dir, eshape,
 // touching, sweepent, trigger, partlayout and elayout lines then make the extension's calls, and its dirprobe,
 // shapeprobe and layoutprobe lines run the probe checklists of the direction, shape and layout calls. Its soundext
-// and soundprobe lines look up and call the server's sound extension (game/kp_sound.h).
+// and soundprobe lines look up and call the server's sound extension (game/kp_sound.h). When the server offers a
+// game's HUD elements (game/kp_hud.h), a scene's level can look the extension up and probe it.
 #include <limits.h>
 
 #include "../../game/q_shared.h"
@@ -35,6 +36,7 @@ See the GNU General Public License for more details.
 #include "../../game/kp_tables.h"
 #include "../../game/kp_entity.h"
 #include "../../game/kp_sound.h"
+#include "../../game/kp_hud.h"
 #include "../host/host.h"
 
 #define TAG_GAME	765		// freed when the game ends
@@ -448,8 +450,8 @@ THE SCENE
 A scene is a text file the host hands over (Host_Scene). The game reads its sv lines, "sv <frame> <verb> <args>", and
 runs each at that server frame of the map (frame 0: as the map is spawned, before any client is in, so what it spawns
 is in the baselines). The frames of a map's lines go up; "changemap" or "load" ends the map, and the lines after it
-belong to the next. Strings with spaces are quoted, and "\n" in them is a new line. What a line asks for is checked: a
-wrong line ends the map with a game error that names it.
+belong to the next. Strings with spaces are quoted; in them \n is a new line and \" a double quote. What a line asks
+for is checked: a wrong line ends the map with a game error that names it.
 
 ==============================================================================
 */
@@ -506,9 +508,9 @@ static int Scene_Split (char *s, char **argv)
 		argv[argc++] = d = ++s;
 		for (; *s && *s != '"'; d++)
 		{
-			if (s[0] == '\\' && s[1] == 'n')
+			if (s[0] == '\\' && (s[1] == 'n' || s[1] == '"'))
 			{
-				*d = '\n';
+				*d = s[1] == 'n' ? '\n' : '"';
 				s += 2;
 			}
 			else
@@ -1680,6 +1682,228 @@ static void Scene_FileBad (int argc, char **argv)
 		f->Load ("a.txt", &data, NULL), f->Source (NULL, name, sizeof(name)), f->Source ("a.txt", NULL, sizeof(name)));
 }
 
+/*
+==============================================================================
+
+HUD ELEMENTS
+
+The extension KP_DRAFT_HUD_1 (game/kp_hud.h), when the server offers it. A scene's hudtable line looks it up for its
+level; the other hud verbs call the table and print what it answered, so that a scene can probe every call.
+
+==============================================================================
+*/
+
+static const kp_hud_draft1_t	*hud;	// the server's HUD table, from the level's hudtable line, or NULL
+
+// any 32-bit number: the extension refuses bad values itself, and a scene may pass one to see that
+static int32_t Scene_Int32 (const char *s)
+{
+	return Scene_Int (s, INT32_MIN, INT32_MAX);
+}
+
+// an unsigned 32-bit value: decimal, or hexadecimal after 0x
+static uint32_t Scene_Unsigned (const char *s)
+{
+	const int			hex = s[0] == '0' && (s[1] == 'x' || s[1] == 'X');
+	const char			*digits = s + (hex ? 2 : 0);
+	char				*end;
+	unsigned long long	v = strtoull (digits, &end, hex ? 16 : 10);
+
+	if (end == digits || *end || !strspn (digits, "0123456789abcdefABCDEF") || v > UINT32_MAX)
+		Scene_Error ("not an unsigned value:", s);
+	return (uint32_t)v;
+}
+
+// `hudtable`: the level looks up the server's HUD table on frame 0, as the map spawns, so that the server declares the
+// HUD's classes for the level. A level without the line has no table
+static void Scene_HudTable (int argc, char **argv)
+{
+	Scene_Need (argc, 0, argv[2]);
+	if (Scene_Int (argv[1], 0, 100000))
+		Scene_Error ("hudtable is a line of frame 0:", argv[1]);
+	hud = get_extension ? get_extension (KP_HUD_DRAFT1) : NULL;
+}
+
+// a table's column from a word "X:ALIGN", cut at the colon while it is read
+static void Hud_Column (char *s, int16_t *x, uint8_t *align)
+{
+	char	*colon = strchr (s, ':');
+
+	if (!colon)
+	{
+		Scene_Error ("not a column X:ALIGN:", s);
+		return;
+	}
+	*colon = 0;
+	*x = (int16_t)Scene_Int (s, INT16_MIN, INT16_MAX);
+	*align = (uint8_t)Scene_Int (colon + 1, 0, UINT8_MAX);
+	*colon = ':';
+}
+
+// `hudshown SLOT KIND`
+static int32_t Hud_Shown (int argc, char **argv)
+{
+	const int32_t	client = Scene_Int32 (argv[3]), kind = Scene_Int32 (argv[4]);
+
+	return hud->Shown (client, kind);
+}
+
+// `hudset SLOT ID KIND ANCHOR X Y W H DEPTH COLOUR ALIGN SCALE FLAGS PICTURE [X:ALIGN ...]`: the element, its size set,
+// and the table's columns in order
+static int32_t Hud_Set (int argc, char **argv)
+{
+	kp_hud_element_t	e;
+	int32_t *const		fields[] = {&e.kind, &e.anchor, &e.x, &e.y, &e.width, &e.height, &e.depth};
+	int32_t				client, id;
+	int					i;
+
+	if (argc < 17 || argc > 17 + KP_HUD_COLUMNS)
+		Scene_Error ("not the number of words for", argv[2]);
+	client = Scene_Int32 (argv[3]);
+	id = Scene_Int32 (argv[4]);
+	memset (&e, 0, sizeof(e));
+	e.size = (int32_t)sizeof(e);
+	for (i = 0; i < (int)(sizeof(fields) / sizeof(fields[0])); i++)
+		*fields[i] = Scene_Int32 (argv[5 + i]);
+	e.colour = Scene_Unsigned (argv[12]);
+	e.align = Scene_Int32 (argv[13]);
+	e.text_scale = Scene_Int32 (argv[14]);
+	e.flags = Scene_Unsigned (argv[15]);
+	e.picture = Scene_Int32 (argv[16]);
+	for (i = 17; i < argc; i++)
+		Hud_Column (argv[i], &e.column_x[i - 17], &e.column_align[i - 17]);
+	return hud->Set (client, id, &e);
+}
+
+// `hudtext SLOT ID N TEXT`
+static int32_t Hud_Text (int argc, char **argv)
+{
+	const int32_t	client = Scene_Int32 (argv[3]), id = Scene_Int32 (argv[4]), slot = Scene_Int32 (argv[5]);
+
+	return hud->Text (client, id, slot, argv[6]);
+}
+
+// `hudvalue SLOT ID N SOURCE NUMBER`
+static int32_t Hud_Value (int argc, char **argv)
+{
+	const int32_t	client = Scene_Int32 (argv[3]), id = Scene_Int32 (argv[4]), slot = Scene_Int32 (argv[5]);
+	const int32_t	source = Scene_Int32 (argv[6]), number = Scene_Int32 (argv[7]);
+
+	return hud->Value (client, id, slot, source, number);
+}
+
+// `hudremove SLOT ID`
+static int32_t Hud_Remove (int argc, char **argv)
+{
+	const int32_t	client = Scene_Int32 (argv[3]), id = Scene_Int32 (argv[4]);
+
+	return hud->Remove (client, id);
+}
+
+// `hudclear SLOT`
+static int32_t Hud_Clear (int argc, char **argv)
+{
+	const int32_t	client = Scene_Int32 (argv[3]);
+
+	return hud->Clear (client);
+}
+
+// `hudfill SLOT COUNT BYTES`: sets hidden TEXT elements with ids 0 to COUNT - 1, each with BYTES bytes of text in its
+// slot 0, and stops at the first call that is refused. Returns that call's status, or OK
+static int32_t Hud_Fill (int argc, char **argv)
+{
+	char				text[KP_HUD_TEXT_MAX + 1];
+	const int32_t		client = Scene_Int32 (argv[3]);
+	const int			count = Scene_Int (argv[4], 0, 4096), bytes = Scene_Int (argv[5], 0, KP_HUD_TEXT_MAX);
+	kp_hud_element_t	e;
+	int32_t				id, status = KP_HUD_OK;
+
+	memset (&e, 0, sizeof(e));
+	e.size = (int32_t)sizeof(e);
+	e.kind = KP_HUD_KIND_TEXT;
+	e.colour = 0xffffffffu;
+	e.text_scale = 16;
+	e.flags = KP_HUD_FLAG_HIDDEN;		// kept and sent, never drawn
+	for (id = 0; id < count && status == KP_HUD_OK; id++)
+	{
+		memset (text, 'a' + id % 26, bytes);
+		text[bytes] = 0;
+		status = hud->Set (client, id, &e);
+		if (status == KP_HUD_OK)
+			status = hud->Text (client, id, 0, text);
+	}
+	return status;
+}
+
+// the hud verbs. words: the words after the verb (-1: Hud_Set checks them); text_word: the word printed as its length
+// (0: none)
+static const struct
+{
+	const char	*name;
+	int			words, text_word;
+	int32_t		(*call) (int argc, char **argv);
+} hud_verbs[] =
+{
+	{ "hudshown", 2, 0, Hud_Shown },
+	{ "hudset", -1, 0, Hud_Set },
+	{ "hudtext", 4, 6, Hud_Text },
+	{ "hudvalue", 5, 0, Hud_Value },
+	{ "hudremove", 2, 0, Hud_Remove },
+	{ "hudclear", 1, 0, Hud_Clear },
+	{ "hudfill", 3, 0, Hud_Fill }
+};
+
+// prints a hud verb's line: its words as the scene gave them (a text as its length), then the status, or - without the
+// table
+static void Hud_Print (int argc, char **argv, int text_word, int32_t status)
+{
+	char	line[512];
+	size_t	n = 0;
+	int		i, w;
+
+	line[0] = 0;
+	for (i = 2; i < argc; i++)
+	{
+		if (i == text_word)
+			w = snprintf (line + n, sizeof(line) - n, "%u ", (unsigned)strlen (argv[i]));
+		else
+			w = snprintf (line + n, sizeof(line) - n, "%s ", argv[i]);
+		if (w < 0 || (size_t)w >= sizeof(line) - n)
+		{
+			Scene_Error ("too long a line for", argv[2]);
+			return;
+		}
+		n += (size_t)w;
+	}
+	if (!hud)
+		gi.cprintf (NULL, PRINT_HIGH, "%s-\n", line);
+	else
+		gi.cprintf (NULL, PRINT_HIGH, "%s%d\n", line, (int)status);
+}
+
+// `hudtable` or a hud verb: the extension's call with the line's words (none without the table), then the line the
+// verb prints (Hud_Print). A verb's SLOT is the client number, from 0
+static void Scene_Hud (int argc, char **argv)
+{
+	int		i;
+
+	if (!strcmp (argv[2], "hudtable"))
+	{
+		Scene_HudTable (argc, argv);
+		return;
+	}
+	for (i = 0; i < (int)(sizeof(hud_verbs) / sizeof(hud_verbs[0])); i++)
+	{
+		if (strcmp (argv[2], hud_verbs[i].name))
+			continue;
+		if (hud_verbs[i].words >= 0)
+			Scene_Need (argc, hud_verbs[i].words, argv[2]);
+		Hud_Print (argc, argv, hud_verbs[i].text_word, hud ? hud_verbs[i].call (argc, argv) : KP_HUD_OK);
+		return;
+	}
+	Scene_Error ("not a verb:", argv[2]);
+}
+
 // prints `movedeclares frame=N null=!STATUS`, the status ModuleDeclares gives a NULL count, then the three counts it
 // answers, or `refused`
 static void Scene_MoveDeclares (void)
@@ -2040,19 +2264,6 @@ checklist.
 // LayoutDefine refuses), and their counts: emptied at each level
 static kp_entity_layout_group_t	layout_groups[KP_ENTITY_LAYOUT_MAX + 1][KP_ENTITY_LAYOUT_GROUPS + 1];
 static int						layout_counts[KP_ENTITY_LAYOUT_MAX + 1];
-
-// an unsigned 32-bit value: decimal, or hexadecimal after 0x
-static uint32_t Scene_Unsigned (const char *s)
-{
-	const int			hex = s[0] == '0' && (s[1] == 'x' || s[1] == 'X');
-	const char			*digits = s + (hex ? 2 : 0);
-	char				*end;
-	unsigned long long	v = strtoull (digits, &end, hex ? 16 : 10);
-
-	if (end == digits || *end || !strspn (digits, "0123456789abcdefABCDEF") || v > UINT32_MAX)
-		Scene_Error ("not an unsigned value:", s);
-	return (uint32_t)v;
-}
 
 // a group from the sixteen words of a layout line: PARTS TURN YF PF YMIN YMAX PMIN PMAX PX PY PZ OX OY OZ FRULE FRAME
 static void Layout_Group (char **w, kp_entity_layout_group_t *g)
@@ -2655,6 +2866,14 @@ static const struct
 	{ "filekeep", Scene_FileKeep },
 	{ "filesource", Scene_FileSource },
 	{ "filebad", Scene_FileBad },
+	{ "hudtable", Scene_Hud },
+	{ "hudshown", Scene_Hud },
+	{ "hudset", Scene_Hud },
+	{ "hudtext", Scene_Hud },
+	{ "hudvalue", Scene_Hud },
+	{ "hudremove", Scene_Hud },
+	{ "hudclear", Scene_Hud },
+	{ "hudfill", Scene_Hud },
 	{ "enttable", Scene_EntityTable },
 	{ "dir", Scene_Direction },
 	{ "dirprobe", Scene_DirectionProbe },
@@ -3059,6 +3278,7 @@ static void Game_SpawnEntities (char *mapname, char *entities, char *spawnpoint)
 	level_wide = false;		// every level starts classic
 	level_tables = false;
 	tables_asked = false;
+	hud = NULL;			// until the level's hudtable line
 	memset (edicts, 0, ge.max_edicts * sizeof(edict_t));
 	for (i = 0; i < maxclients; i++)
 		edicts[i + 1].client = (gclient_t *)&clients[i];
@@ -3184,6 +3404,7 @@ static void Game_Shutdown (void)
 	move_table = NULL;		// the table is not used from here (KP-RFC 0002, Section 5)
 	wtab = NULL;
 	entity_table = NULL;
+	hud = NULL;
 	level_wide = false;
 	level_tables = false;
 }
