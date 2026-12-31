@@ -24,6 +24,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "client.h"
 #include "../qcommon/movelevel.h"
 #include "cl_animcore.h"
+#include "cl_juniorcore.h"
 #include "cl_lightcore.h"
 
 /* Data of this file */
@@ -332,31 +333,13 @@ int CL_ParseEntityBits (unsigned *bits)
 ==================
 CL_SetModelLighting
 
-An entity's lights from their bits on the wire (MSG_ModelLightingBits), from
-the junior light table
+An entity's lights from their bits on the wire (MSG_ModelLightingBits), taken
+from the junior lights the level has given
 ==================
 */
 void CL_SetModelLighting (entity_state_t *s, unsigned lightbits)
 {
-	int		i, shift, idx;
-
-	s->model_lighting.num_dir_lights = 0;
-	for (i=0, shift=0 ; shift<30 ; i++, shift+=10)
-	{
-		idx = (int)((0x3ff << shift) & lightbits) >> shift;
-		if (!idx)
-			return;
-		idx--;
-		if (idx >= MAX_JUNIOR_STRINGS)
-			return;		// no such light: the list ends here
-
-		s->model_lighting.light_indexes[i] = idx;
-		VectorCopy (cl_junior_pool[idx].org, s->model_lighting.light_orgs[i]);
-		VectorCopy (cl_junior_pool[idx].color, s->model_lighting.light_colors[i]);
-		s->model_lighting.light_intensities[i] = cl_junior_pool[idx].intensity;
-		s->model_lighting.light_styles[i] = cl_junior_pool[idx].style;
-		s->model_lighting.num_dir_lights++;
-	}
+	CL_JuniorLighting (&s->model_lighting, lightbits, cl_junior_pool, cl_num_juniors);
 }
 
 /*

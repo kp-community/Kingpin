@@ -25,6 +25,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "cl_srvlist.h"
 #include "cl_dlsched.h"
 #include "cl_skins.h"
+#include "cl_juniorcore.h"
 #include "cl_files.h"
 #include "../qcommon/dlnames.h"
 #include "cl_xdl.h"
@@ -855,9 +856,9 @@ void CL_ClearState (void)
 	CL_ClearEffects ();
 	CL_ClearTEnts ();
 
-// wipe the entire cl structure
+	memset (cl_lightflare_pool, 0, sizeof(cl_lightflare_pool));
 	cl_num_lightflares = 0;
-	cl_num_juniors = 0;
+	CL_JuniorsClear (cl_junior_pool, &cl_num_juniors);
 
 // wipe the entire cl structure
 	memset (&cl, 0, sizeof(cl));
