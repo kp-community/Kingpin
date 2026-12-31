@@ -791,10 +791,7 @@ void R_AddDynamicLights (msurface_t *surf)
 	qboolean	darkening;
 
 	if (RW_NoDlights (surf->texinfo))
-	{
-		PROF_COUNT (PROFC_SPEC_SURFS, 1);
 		return;
-	}
 
 	sampleW = (surf->extents[0]>>4)+1;
 	sampleH = (surf->extents[1]>>4)+1;

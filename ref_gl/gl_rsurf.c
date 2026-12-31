@@ -1020,7 +1020,9 @@ its cached style values.
 */
 static qboolean R_LightmapKind (msurface_t *surf, image_t *image, rwdefer_t *kind)
 {
-	qboolean	dlit = surf->dlightframe == r_framecount;
+	// a light that reaches a face which takes no dynamic light (RW_NoDlights) leaves it in its bucket
+	qboolean	marked = surf->dlightframe == r_framecount;
+	qboolean	dlit = marked && !RW_NoDlights (surf->texinfo);
 	int			style;
 
 	if (WL_Queue (surf, image))
@@ -1029,6 +1031,8 @@ static qboolean R_LightmapKind (msurface_t *surf, image_t *image, rwdefer_t *kin
 		return false;
 	if (dlit)
 		GL_CountDlights (surf);
+	else if (marked)
+		PROF_COUNT (PROFC_SPEC_SURFS, 1);
 	c_brush_polys++;
 
 	if (R_TakeRecache (surf))
