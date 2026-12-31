@@ -28,6 +28,7 @@ extern int			fake_sent_index;
 extern char			fake_sent_value[MAX_QPATH];
 extern int			fake_kpnp_count, fake_kpnp_table, fake_kpnp_index;
 extern int			fake_alloc_pass;
+extern int			fake_layout_entries;
 
 static const kp_tables_draft1_t	*ext;
 
@@ -63,6 +64,7 @@ static qboolean Level (int brush, qboolean can_serve)
 static void Setup (void)
 {
 	fake_alloc_pass = -1;
+	fake_layout_entries = 0;
 	SV_WideTablesRegister ();
 	ext = fake_ext_table;
 	fake_kpnp_count = 0;
@@ -126,6 +128,39 @@ static void test_declare_sum (void)
 	TEST_CHECK (ext->SizesDeclare (20001, 12000, 11584) == KP_TABLES_BAD_VALUE);
 	TEST_CHECK (ext->SizesDeclare (20000, 12000, 11584) == KP_TABLES_OK);
 	TEST_CHECK (RT_LevelEntries ((int[RT_NUM]){ 0, 20000, 12000, 11584, 20000 }) == KPNP_TABLE_ENTRIES);
+	SV_WideTablesShutdown ();
+}
+
+// the level's KPNP tables fit: the entries at the given sizes, or the level's own, plus the layouts' within the bound,
+// one past it not; the bytes of every value set now (a configuration string, the status bar's run through the strings
+// after it, an entry past the classic sizes) plus the layouts' within the bound, one past it not
+static void test_tables_fit (void)
+{
+	static const int	bound[RT_NUM] = { 0, 20000, 12000, 11584, 20000 };
+	const int64_t		level = 13 + 9 * 2 + 3;		// "maps/test.bsp", "*1" to "*9", "*10"
+	char				bar[100];
+
+	Setup ();
+	TEST_ASSERT (Level (10, true));
+	TEST_CHECK (SV_TablesFit (bound, 0, 0) && !SV_TablesFit (bound, 1, 0));
+	TEST_CHECK (SV_TablesFit (NULL, 0, 0));
+	TEST_CHECK (SV_TablesFit (NULL, KPNP_TABLE_ENTRIES - MAX_CONFIGSTRINGS, 0));
+	TEST_CHECK (!SV_TablesFit (NULL, KPNP_TABLE_ENTRIES - MAX_CONFIGSTRINGS + 1, 0));
+
+	TEST_CHECK (SV_TablesFit (NULL, 0, KPNP_TABLE_BYTES - level));
+	TEST_CHECK (!SV_TablesFit (NULL, 0, KPNP_TABLE_BYTES - level + 1));
+	memset (bar, 'b', sizeof(bar) - 1);
+	bar[sizeof(bar) - 1] = 0;
+	memcpy (sv.configstrings[CS_STATUSBAR], bar, sizeof(bar));		// as the game's status bar runs on
+	TEST_CHECK (SV_TablesFit (NULL, 0, KPNP_TABLE_BYTES - level - 99));
+	TEST_CHECK (!SV_TablesFit (NULL, 0, KPNP_TABLE_BYTES - level - 98));
+	TEST_ASSERT (ext->SizesDeclare (300, 500, 300) == KP_TABLES_OK);
+	TEST_CHECK (SV_TablesFit (NULL, KPNP_TABLE_ENTRIES - RT_LevelEntries ((int[RT_NUM]){ 0, 300, 500, 300, 300 }), 0));
+	TEST_CHECK (!SV_TablesFit (NULL, KPNP_TABLE_ENTRIES - RT_LevelEntries ((int[RT_NUM]){ 0, 300, 500, 300, 300 }) + 1,
+		0));
+	TEST_ASSERT (SV_TableSet (RT_MODELS, 280, "models/wide.md2"));
+	TEST_CHECK (SV_TablesFit (NULL, 0, KPNP_TABLE_BYTES - level - 99 - 15));
+	TEST_CHECK (!SV_TablesFit (NULL, 0, KPNP_TABLE_BYTES - level - 99 - 14));
 	SV_WideTablesShutdown ();
 }
 
@@ -512,6 +547,39 @@ static void test_trailer_smaller (void)
 	SV_WideTablesShutdown ();
 }
 
+// once the level's part layouts take entries, a declaration, a second one and a save's trailer are held to the bound
+// with them: the sum that fit without them is refused
+static void test_declare_with_layouts (void)
+{
+	const int	room = KPNP_TABLE_ENTRIES - (int)RT_LevelEntries ((int[RT_NUM]){ 0, 300, 500, 300, 300 });
+	FILE		*f;
+
+	Setup ();
+	TEST_ASSERT (Level (10, true));
+	fake_layout_entries = 2;
+	TEST_CHECK (ext->SizesDeclare (20000, 12000, 11584) == KP_TABLES_BAD_VALUE);
+	TEST_CHECK (ext->SizesDeclare (20000, 12000, 11582) == KP_TABLES_OK);
+	// a second declaration may not grow past it
+	TEST_CHECK (ext->SizesDeclare (20000, 12000, 11583) == KP_TABLES_BAD_VALUE);
+
+	fake_layout_entries = 0;
+	TEST_ASSERT (Level (10, true));
+	TEST_ASSERT (ext->SizesDeclare (300, 500, 300) == KP_TABLES_OK);
+	f = Trailer (NULL);
+	SV_WideTablesWrite (f);
+	TEST_ASSERT (Level (10, true));
+	TEST_ASSERT (ext->SizesDeclare (256, 384, 256) == KP_TABLES_OK);
+	fake_layout_entries = room + 1;
+	fseek (f, 0, SEEK_SET);
+	TEST_CHECK (!SV_WideTablesRead (f));
+	fake_layout_entries = room;
+	fseek (f, 0, SEEK_SET);
+	TEST_CHECK (SV_WideTablesRead (f) && SV_TableSize (RT_SOUNDS) == 500);
+	fclose (f);
+	fake_layout_entries = 0;
+	SV_WideTablesShutdown ();
+}
+
 // memory that cannot be had: a declaration is UNAVAILABLE, a level cannot begin, a trailer is refused, and nothing changed
 static void test_no_memory (void)
 {
@@ -572,6 +640,8 @@ TEST_LIST = {
 	{"registered", test_registered},
 	{"declare_statuses", test_declare_statuses},
 	{"declare_sum", test_declare_sum},
+	{"tables_fit", test_tables_fit},
+	{"declare_with_layouts", test_declare_with_layouts},
 	{"declare_unavailable", test_declare_unavailable},
 	{"get_tables", test_get_tables},
 	{"brush_held", test_brush_held},

@@ -17,7 +17,7 @@ See the GNU General Public License for more details.
  */
 #include <limits.h>
 #include <string.h>
-#include "../game/q_shared.h"
+#include "../qcommon/qcommon.h"
 #include "sv_lagcore.h"
 
 static int SV_LagNext (int i)
@@ -48,16 +48,20 @@ void SV_LagTeleport (laghistory_t *h, qboolean event, qboolean flag)
 	h->teleport_flag = flag;
 }
 
-void SV_LagRecord (laghistory_t *h, int time, const vec3_t origin, const vec3_t mins, const vec3_t maxs)
+void SV_LagRecord (laghistory_t *h, const lagbox_t *box)
 {
-	lagbox_t	*b;
-
 	h->head = SV_LagNext (h->head);
-	b = &h->box[h->head];
-	b->time = time;
-	VectorCopy (origin, b->origin);
-	VectorCopy (mins, b->mins);
-	VectorCopy (maxs, b->maxs);
+	h->box[h->head] = *box;
+}
+
+// the body's turn frac of the way from record a to record b: each angle the short way round, and a's shape
+static void SV_LagLerpBody (const lagbox_t *a, const lagbox_t *b, float frac, lagbox_t *box)
+{
+	int		i;
+
+	for (i = 0 ; i < 3 ; i++)
+		box->angles[i] = LerpAngle (a->angles[i], b->angles[i], frac);
+	box->shape = a->shape;
 }
 
 // the box at time between record a and the later record b (a->time <= time < b->time)
@@ -68,6 +72,7 @@ static void SV_LagLerp (const lagbox_t *a, const lagbox_t *b, int time, lagbox_t
 
 	frac = (float)(time - a->time) / (float)(b->time - a->time);
 	box->time = time;
+	SV_LagLerpBody (a, b, frac, box);
 	for (i = 0 ; i < 3 ; i++)
 	{
 		box->origin[i] = a->origin[i] + frac * (b->origin[i] - a->origin[i]);

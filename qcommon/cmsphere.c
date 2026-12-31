@@ -136,6 +136,26 @@ static void CMS_Face (cmsclipping_t *c, int side)
 	}
 }
 
+/*
+==================
+CMS_BallRoot
+
+Where a sweep enters a ball (or a cylinder, a ball across its line): the smaller root t of a t^2 + 2 b t + cc = 0, with
+a the travel's square, b the start's offset from the centre dotted with the travel and cc the offset's square less the
+reach's, as cc / (-b + sqrt (b^2 - a cc)). False when the sweep does not approach the centre (a or -b not above 0) or
+never comes within the reach
+==================
+*/
+static qboolean CMS_BallRoot (double a, double b, double cc, double *t)
+{
+	double	disc = b * b - a * cc;
+
+	if (!(a > 0 && b < 0 && disc >= 0))
+		return false;
+	*t = cc / (-b + sqrt (disc));
+	return true;
+}
+
 // whether the whole brush lies behind the plane through q with unit normal n: no corner lies past q along n
 static qboolean CMS_IsBrushBehind (const cmsclipping_t *c, const double *q, const double *n)
 {
@@ -168,7 +188,7 @@ static qboolean CMS_EdgeBehind (const cmsclipping_t *c, const double *p, const d
 // the start is inside it and the brush lies behind the touching plane at the nearest point on the edge
 static void CMS_Cylinder (cmsclipping_t *c, const double *p, const double *u, double len, qboolean start_inside)
 {
-	double	m[3], dm[3], n[3], along, du, a, b, cc, disc, t, s;
+	double	m[3], dm[3], n[3], along, du, a, b, cc, t, s;
 	int		i;
 
 	// the start and the travel with the line's direction taken out
@@ -184,11 +204,9 @@ static void CMS_Cylinder (cmsclipping_t *c, const double *p, const double *u, do
 	a = CMH_Dot (dm, dm);
 	b = CMH_Dot (m, dm);
 	cc = CMH_Dot (m, m) - c->reach * c->reach;
-	disc = b * b - a * cc;
-	if (!(a > 0 && b < 0 && disc >= 0))
+	if (!CMS_BallRoot (a, b, cc, &t))
 		return;
 
-	t = cc / (-b + sqrt (disc));
 	s = t > 0 ? t : 0;
 	if (along + s * du < 0 || along + s * du > len)
 		return;
@@ -270,7 +288,7 @@ the start, which is known once every corner is found.
 */
 static void CMS_Ball (cmsclipping_t *c, const double *p, qboolean start_inside)
 {
-	double	m[3], n[3], a, b, cc, disc, t, s;
+	double	m[3], n[3], a, b, cc, t, s;
 	int		i;
 
 	for (i=0 ; i<3 ; i++)
@@ -278,13 +296,11 @@ static void CMS_Ball (cmsclipping_t *c, const double *p, qboolean start_inside)
 	a = CMH_Dot (c->move, c->move);
 	b = CMH_Dot (m, c->move);
 	cc = CMH_Dot (m, m) - c->reach * c->reach;
-	disc = b * b - a * cc;
-	if (!(a > 0 && b < 0 && disc >= 0))
+	if (!CMS_BallRoot (a, b, cc, &t))
 		return;
 	if (start_inside ? cc > 0 || !CMS_IsNearest (c, p, m) : cc <= 0)
 		return;
 
-	t = cc / (-b + sqrt (disc));
 	s = t > 0 ? t : 0;
 	for (i=0 ; i<3 ; i++)
 		n[i] = m[i] + s * c->move[i];
@@ -421,4 +437,52 @@ qboolean CMS_Clip (const cmsweep_t *sweep, const float *planes, int numsides, do
 	if (c.hit && c.face < 0)
 		CMH_Plane (&c.hull, c.normal, &out->plane);
 	return true;
+}
+
+/*
+==================
+CMS_ClipBall
+
+The ball's entry is CMS_Ball's for a corner at its centre (CMS_BallRoot, with the reach radius + stop); the plane is
+CMH_Plane's for a hull of one point, the ball's point along the normal
+==================
+*/
+void CMS_ClipBall (const cmsweep_t *sweep, const vec3_t centre, cmsclip_t *out)
+{
+	cmhull_t	point;
+	double		m[3], e[3], move[3], n[3], at[3], reach, a, b, cc, t, s;
+	int			i;
+
+	reach = (double)sweep->radius + sweep->stop;
+	for (i=0 ; i<3 ; i++)
+	{
+		m[i] = (double)sweep->start[i] - centre[i];
+		e[i] = (double)sweep->end[i] - centre[i];
+		move[i] = (double)sweep->end[i] - sweep->start[i];
+	}
+
+	memset (out, 0, sizeof (*out));
+	out->startout = CMH_Dot (m, m) > (double)sweep->radius * sweep->radius;
+	out->getout = CMH_Dot (e, e) > (double)sweep->radius * sweep->radius;
+	out->fraction = 1;
+	out->face = -1;
+
+	a = CMH_Dot (move, move);
+	b = CMH_Dot (m, move);
+	cc = CMH_Dot (m, m) - reach * reach;
+	if (!CMS_BallRoot (a, b, cc, &t) || t > 1)
+		return;
+
+	out->hit = true;
+	out->fraction = (float)t;
+	s = t > 0 ? t : 0;
+	for (i=0 ; i<3 ; i++)
+		n[i] = m[i] + s * move[i];
+	CMH_Normalize (n);
+	for (i=0 ; i<3 ; i++)
+		at[i] = centre[i] + sweep->radius * n[i];
+	memset (&point, 0, sizeof (point));
+	point.corners = at;
+	point.numcorners = 1;
+	CMH_Plane (&point, n, &out->plane);
 }

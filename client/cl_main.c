@@ -133,6 +133,7 @@ client_state_t	cl;
 centity_t		cl_entities[MAX_EDICTS];
 
 entity_state_t	cl_parse_entities[MAX_PARSE_ENTITIES];
+cmentshape_t	cl_parse_shapes[MAX_PARSE_ENTITIES];
 
 //======================================================================
 
@@ -864,6 +865,9 @@ void CL_ClearState (void)
 	CL_TablesReset ();
 	cls.epoch++;
 	memset (&cl_entities, 0, sizeof(cl_entities));
+	memset (&cl_entdirs, 0, sizeof(cl_entdirs));
+	memset (&cl_entlayouts, 0, sizeof(cl_entlayouts));
+	memset (&cl_parse_shapes, 0, sizeof(cl_parse_shapes));
 	CL_AnimClear ();
 	KP_ScenePosesClear ();
 	CL_FlamesClear ();

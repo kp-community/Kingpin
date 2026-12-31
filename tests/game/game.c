@@ -19,7 +19,12 @@ See the GNU General Public License for more details.
 // centre-prints every two seconds, so the client draws its HUD. With a scene (tests/README.md, "The client scenes")
 // nothing moves by itself: the scene's sv lines say what the game does at which server frame of each map. When the
 // server offers its movement extension (game/kp_move.h), a scene can declare a level wide, probe the wide calls and
-// ask which movement types the server's module runs; likewise for wide tables (game/kp_tables.h).
+// ask which movement types the server's module runs; likewise for wide tables (game/kp_tables.h). A scene's enttable
+// line looks up the server's entity extension (game/kp_entity.h) for its level, its dir lines set and clear directions,
+// and a dirprobe line runs the direction calls' probe checklist. Likewise its eshape, touching and sweepent lines make
+// the shape calls, a shapeprobe line runs their probe checklist, and a trigger line has the game test a trigger against
+// each player every frame, as a game finds its triggers' touches. Its partlayout lines define the level's layouts, its
+// elayout lines set an entity's layout number, and a layoutprobe line runs the layout calls' probe checklist.
 #include "../../game/q_shared.h"
 #include "../../game/game.h"
 #include "../../game/kp_object_bounds.h"
@@ -27,6 +32,7 @@ See the GNU General Public License for more details.
 #include "../../game/kp_file.h"
 #include "../../game/kp_move.h"
 #include "../../game/kp_tables.h"
+#include "../../game/kp_entity.h"
 #include "../host/host.h"
 
 #define TAG_GAME	765		// freed when the game ends
@@ -86,6 +92,7 @@ static int				framenum;
 static int				numbounds;		// the blocks gi.GetObjectBounds put in bounds this map
 static void				*bounds[MAX_BOUNDS];
 static kp_get_extension_t	get_extension;	// the server's lookup, from Game_SetExtensions until Shutdown (NULL: none)
+static const kp_entity_draft1_t	*entity_table;	// the server's entity table, from the level's enttable line, or NULL
 static edict_t			*mover;
 static edict_t			*pm_passent;
 static int				ammo_icon;
@@ -438,9 +445,9 @@ THE SCENE
 
 A scene is a text file the host hands over (Host_Scene). The game reads its sv lines, "sv <frame> <verb> <args>", and
 runs each at that server frame of the map (frame 0: as the map is spawned, before any client is in, so what it spawns
-is in the baselines). The frames of a map's lines go up; "changemap" ends the map, and the lines after it belong to
-the next. Strings with spaces are quoted, and "\n" in them is a new line. What a line asks for is checked: a wrong
-line ends the map with a game error that names it.
+is in the baselines). The frames of a map's lines go up; "changemap" or "load" ends the map, and the lines after it
+belong to the next. Strings with spaces are quoted, and "\n" in them is a new line. What a line asks for is checked: a
+wrong line ends the map with a game error that names it.
 
 ==============================================================================
 */
@@ -461,7 +468,7 @@ static scene_line_t	*scene_lines;
 static char		*scene_cut, **scene_argv;	// a copy of a line that Scene_Split cuts, and its words (Scene_Load sizes them)
 static int		scene_count, scene_next, scene_line;	// the lines, the next to run, the one running (for errors)
 static qboolean	scene_on;			// a scene is played (it may have no sv lines)
-static qboolean	scene_halted;		// a changemap ran: nothing more until the next map
+static qboolean	scene_halted;		// a changemap or load ran: nothing more until the next map
 static int		scene_player = 1;	// the client the player verbs address (player)
 static char		scene_beginstuff[1024];	// text stuffed to each client that enters the game (beginstuff; "": none)
 static glide_t	glides[MAX_EDICTS];
@@ -558,6 +565,12 @@ static void Scene_Need (int argc, int words, const char *verb)
 {
 	if (argc != words + 3)
 		Scene_Error ("not the number of words for", verb);
+}
+
+// whether a verb ends its map, so that the lines after it are the next map's, from its frame 0
+static qboolean Scene_EndsMap (const char *verb)
+{
+	return !strcmp (verb, "changemap") || !strcmp (verb, "load");
 }
 
 // an entity a scene may change: the mover, or one after it
@@ -696,7 +709,7 @@ static void Scene_Set (int argc, char **argv)
 	if ((v = Scene_VectorField (s, field)) && argc == 8)
 		Scene_Vector (argv + 5, v);
 	else if (!strcmp (field, "model") && argc == 6)
-		s->modelindex = Scene_Model (argv[5]);
+		s->modelindex = strcmp (argv[5], "255") ? Scene_Model (argv[5]) : 255;	// 255: drawn as a custom player
 	else if (!strcmp (field, "frame") && argc == 6)
 		s->frame = Scene_Int (argv[5], 0, 255);
 	else if (!strcmp (field, "skin") && argc == 6)
@@ -708,7 +721,7 @@ static void Scene_Set (int argc, char **argv)
 		s->renderfx = Scene_Flags (argv[5], RF_MINLIGHT | RF_FULLBRIGHT | RF_TRANSLUCENT | RF_BEAM | RF_GLOW | RF_SHELL_RED
 			| RF_SHELL_GREEN | RF_SHELL_BLUE);
 	else if (!strcmp (field, "renderfx2") && argc == 6)
-		s->renderfx2 = Scene_Flags (argv[5], RF2_FLAMESHOOTER | RF2_PASSLIGHT | RF2_FLAMETHROWER);
+		s->renderfx2 = Scene_Flags (argv[5], RF2_FLAMESHOOTER | RF2_PASSLIGHT | RF2_FLAMETHROWER | RF2_MONEYBAG);
 	else if (!strcmp (field, "alpha") && argc == 6)
 		s->alpha = Scene_Float (argv[5]);
 	else if (!strcmp (field, "scale") && argc == 6)
@@ -853,39 +866,45 @@ static void Tables_ValueLine (const char *check, int status, int expect, const c
 
 // the declarations the extension refuses, from the start of SpawnEntities: a sound table below its classic size, a model
 // table one below what the map's brush models take, and a sum one past the bound
-static void Tables_Refused (void)
+static void Tables_Refused (const int size[3])
 {
 	kp_tables_info_t		info;
 	int						need = KP_TABLES_CLASSIC_MODELS;
 
-	Tables_Line ("declare_low", wtab->SizesDeclare (tables_size[0], KP_TABLES_CLASSIC_SOUNDS - 1, tables_size[2]),
+	Tables_Line ("declare_low", wtab->SizesDeclare (size[0], KP_TABLES_CLASSIC_SOUNDS - 1, size[2]),
 		KP_TABLES_BAD_VALUE);
 	if (wtab->SizesGet (&info) == KP_TABLES_OK && info.brush_models + 3 > need)
 		need = info.brush_models + 3;
-	Tables_Line ("declare_brush", wtab->SizesDeclare (need - 1, tables_size[1], tables_size[2]), KP_TABLES_BAD_VALUE);
+	Tables_Line ("declare_brush", wtab->SizesDeclare (need - 1, size[1], size[2]), KP_TABLES_BAD_VALUE);
 	Tables_Line ("declare_big", wtab->SizesDeclare (20000, 12000, KP_TABLES_MAX_ENTRIES - 1952 - 2 * 20000 - 12000 + 1),
 		KP_TABLES_BAD_VALUE);
 }
 
-// the level's declaration: the refused ones, the line's own (`tables declare STATUS M S I`), and a second with fewer models
-static void Tables_Declare (void)
+// a declaration of size[0] models, size[1] sounds and size[2] images, as a line `WHAT STATUS M S I` (`WHAT: no table`
+// without the table): the refused ones, this one, and when it is accepted a second with fewer models
+static void Tables_DeclareSizes (const char *what, const int size[3])
 {
 	int		status;
 
-	if (!tables_asked)
-		return;
 	if (!wtab)
 	{
-		(gi.dprintf) ("tables declare: no table\n");
+		(gi.dprintf) ("%s: no table\n", what);
 		return;
 	}
-	Tables_Refused ();
-	status = wtab->SizesDeclare (tables_size[0], tables_size[1], tables_size[2]);
-	level_tables = status == KP_TABLES_OK;
-	(gi.dprintf) ("tables declare %d %d %d %d\n", status, tables_size[0], tables_size[1], tables_size[2]);
-	if (level_tables)	// (after a refusal a second call is refused the same way)
-		Tables_Line ("declare_shrink", wtab->SizesDeclare (tables_size[0] - 1, tables_size[1], tables_size[2]),
-			KP_TABLES_BAD_VALUE);
+	Tables_Refused (size);
+	status = wtab->SizesDeclare (size[0], size[1], size[2]);
+	(gi.dprintf) ("%s %d %d %d %d\n", what, status, size[0], size[1], size[2]);
+	if (status != KP_TABLES_OK)
+		return;		// (after a refusal a second call is refused the same way)
+	level_tables = true;
+	Tables_Line ("declare_shrink", wtab->SizesDeclare (size[0] - 1, size[1], size[2]), KP_TABLES_BAD_VALUE);
+}
+
+// the level's declaration, from its tables line (`tables declare STATUS M S I`)
+static void Tables_Declare (void)
+{
+	if (tables_asked)
+		Tables_DeclareSizes ("tables declare", tables_size);
 }
 
 // tables M S I. A frame-0 line was used when its map spawned (Tables_Ask) and does nothing here; a line of a later frame
@@ -901,8 +920,21 @@ static void Scene_Tables (int argc, char **argv)
 	tables_pending = true;
 }
 
+// declaretables M S I: of frame 0, the level's declaration (Tables_DeclareSizes) at its place among the map's frame-0
+// lines, after what the lines above it set (`declaretables STATUS M S I`)
+static void Scene_DeclareTables (int argc, char **argv)
+{
+	int		size[3];
+
+	Scene_Need (argc, 3, argv[2]);
+	size[0] = Scene_Int (argv[3], 1, 1000000);
+	size[1] = Scene_Int (argv[4], 1, 1000000);
+	size[2] = Scene_Int (argv[5], 1, 1000000);
+	Tables_DeclareSizes ("declaretables", size);
+}
+
 // true, with the sizes in tables_size, when the map about to spawn has a frame-0 tables line: looks from the next line to
-// run up to the next changemap or the first line of a later frame
+// run up to the next changemap or load, or the first line of a later frame
 static qboolean Tables_Ask (void)
 {
 	int		n, argc;
@@ -911,7 +943,7 @@ static qboolean Tables_Ask (void)
 	{
 		strcpy (scene_cut, scene_lines[n].text);
 		argc = Scene_Split (scene_cut, scene_argv);
-		if (atoi (scene_argv[1]) > 0 || !strcmp (scene_argv[2], "changemap"))
+		if (atoi (scene_argv[1]) > 0 || Scene_EndsMap (scene_argv[2]))
 			return false;
 		if (strcmp (scene_argv[2], "tables"))
 			continue;
@@ -1035,20 +1067,11 @@ static void Tables_Register (int argc, char **argv)
 		(gi.dprintf) ("register %s first=%d last=%d\n", kinds[kind], first, last);
 }
 
-// wide MINX MINY MINZ MAXX MAXY MAXZ: the level that spawns next is declared wide with these bounds (units); wideprobe:
-// the wide calls' probe checklist for the player
+// wide MINX MINY MINZ MAXX MAXY MAXZ: the level that spawns next is declared wide with these bounds (units)
 static void Scene_Wide (int argc, char **argv)
 {
 	int		i;
 
-	if (!strcmp (argv[2], "wideprobe"))
-	{
-		Scene_Need (argc, 0, argv[2]);
-		Wide_Probe (Scene_Player (argv[2]));
-		return;
-	}
-	if (strcmp (argv[2], "wide"))
-		Scene_Error ("not a verb:", argv[2]);
 	Scene_Need (argc, 6, "wide");
 	for (i = 0; i < 3; i++)
 	{
@@ -1056,6 +1079,13 @@ static void Scene_Wide (int argc, char **argv)
 		wide_bounds.maxs[i] = Scene_Int (argv[6 + i], -0x7fffffff, 0x7fffffff);
 	}
 	wide_pending = true;
+}
+
+// wideprobe: the extension's probe checklist for the player
+static void Scene_WideProbe (int argc, char **argv)
+{
+	Scene_Need (argc, 0, argv[2]);
+	Wide_Probe (Scene_Player (argv[2]));
 }
 
 // the client's inventory: the items named, the others empty
@@ -1371,15 +1401,27 @@ static void Scene_FormatVector (char *out, size_t size, const float *v)
 	snprintf (out, size, "%.2f,%.2f,%.2f", r[0], r[1], r[2]);
 }
 
+// `VERB ENT mask=MASK status=S allsolid=A startsolid=B fraction=F endpos=X,Y,Z normal=X,Y,Z contents=C entity=E
+// surface=NAME/FLAGS/VALUE` (NAME - for none): a collision extension's result r for entity ENT
+static void Scene_PrintTrace (const char *verb, int entity, int mask, int status, const kp_trace_draft1_t *r)
+{
+	char	endpos[64], normal[64];
+
+	Scene_FormatVector (endpos, sizeof(endpos), r->endpos);
+	Scene_FormatVector (normal, sizeof(normal), r->plane_normal);
+	(gi.dprintf) ("%s %d mask=%d status=%d allsolid=%d startsolid=%d fraction=%.3f endpos=%s normal=%s contents=%d entity=%d "
+		"surface=%s/%d/%d\n", verb, entity, mask, status, (int)r->allsolid, (int)r->startsolid, r->fraction, endpos, normal,
+		(int)r->contents, (int)r->entity, r->surface_name[0] ? r->surface_name : "-", (int)r->surface_flags,
+		(int)r->surface_value);
+}
+
 // `traceent ENT MASK START END [HALF]`: the extension's TraceEntity of a point (or of a cube HALF units each way)
-// through entity ENT, then `traceent ENT mask=MASK status=S allsolid=A startsolid=B fraction=F endpos=X,Y,Z normal=X,Y,Z
-// contents=C entity=E surface=NAME/FLAGS/VALUE` (NAME - for none)
+// through entity ENT, then its result (Scene_PrintTrace)
 static void Scene_TraceEntity (int argc, char **argv)
 {
 	const kp_collision_draft1_t	*c = Scene_Collision (argv[2]);
 	kp_trace_draft1_t	r;
 	vec3_t	start, end, mins, maxs;
-	char	endpos[64], normal[64];
 	int		entity, mask, status;
 	float	half;
 
@@ -1393,12 +1435,7 @@ static void Scene_TraceEntity (int argc, char **argv)
 	VectorSet (maxs, half, half, half);
 	mask = Scene_Int (argv[4], -1, 0x7fffffff);
 	status = c->TraceEntity (start, argc == 12 ? mins : NULL, argc == 12 ? maxs : NULL, end, entity, mask, &r);
-	Scene_FormatVector (endpos, sizeof(endpos), r.endpos);
-	Scene_FormatVector (normal, sizeof(normal), r.plane_normal);
-	(gi.dprintf) ("traceent %d mask=%d status=%d allsolid=%d startsolid=%d fraction=%.3f endpos=%s normal=%s contents=%d entity=%d "
-		"surface=%s/%d/%d\n", entity, mask, status, (int)r.allsolid, (int)r.startsolid, r.fraction, endpos, normal,
-		(int)r.contents, (int)r.entity, r.surface_name[0] ? r.surface_name : "-", (int)r.surface_flags,
-		(int)r.surface_value);
+	Scene_PrintTrace ("traceent", entity, mask, status, &r);
 }
 
 // `trace MASK START END`: gi.trace of a point, then `trace mask=MASK fraction=F entity=E end=X,Y,Z` (END as given)
@@ -1612,254 +1649,961 @@ static void Scene_MoveRun (int argc, char **argv)
 	Scene_MoveDeclares ();
 }
 
-// runs one sv line; false when it ends the map
-static qboolean Scene_Run (int argc, char **argv)
+// `enttable`: the level looks up KP_DRAFT_ENTITY_1 (game/kp_entity.h). On frame 0 the line runs as the map spawns, so
+// the level declares every group's fields; on a later frame the table is there at once and the fields come from the
+// next level on. A level without the line has no table
+static void Scene_EntityTable (int argc, char **argv)
 {
-	const char	*verb = argv[2];
-	edict_t		*ent;
-	char		text[MAX_QPATH + 16];
+	Scene_Need (argc, 0, argv[2]);
+	entity_table = get_extension ? get_extension (KP_ENTITY_DRAFT1) : NULL;
+	if (entity_table && !KP_ENTITY_HAS (entity_table, LayoutSet))
+		entity_table = NULL;		// the game uses every call up to LayoutSet
+}
 
-	if (!strcmp (verb, "spawn"))
-	{
-		Scene_Need (argc, 5, verb);
-		ent = Scene_Entity (argv[3]);
-		ent->inuse = true;
-		ent->s.modelindex = Scene_Model (argv[4]);
-		Scene_Vector (argv + 5, ent->s.origin);
-		VectorCopy (ent->s.origin, ent->s.old_origin);
-		gi.linkentity (ent);
-	}
-	else if (!strcmp (verb, "remove"))
-	{
-		Scene_Need (argc, 1, verb);
-		ent = Scene_Entity (argv[3]);
-		gi.unlinkentity (ent);
-		ent->inuse = false;
-		memset (&ent->s, 0, sizeof(ent->s));
-		memset (&glides[ent - edicts], 0, sizeof(glide_t));
-	}
-	else if (!strcmp (verb, "set"))
-		Scene_Set (argc, argv);
-	else if (!strcmp (verb, "glide"))
-	{
-		glide_t	*g;
-
-		Scene_Need (argc, 8, verb);
-		g = &glides[Scene_Entity (argv[3]) - edicts];
-		Scene_Vector (argv + 4, g->move);
-		Scene_Vector (argv + 7, g->turn);
-		g->frames = Scene_Int (argv[10], 1, 1000);
-	}
-	else if (!strcmp (verb, "cs"))
-		Scene_Configstring (argc, argv);
-	else if (!strcmp (verb, "model"))
-	{
-		Scene_Need (argc, 1, verb);
-		Scene_Model (argv[3]);
-	}
-	else if (!strcmp (verb, "image"))
-	{
-		Scene_Need (argc, 1, verb);
-		if (strlen (argv[3]) >= MAX_QPATH)
-			Scene_Error ("not a picture name:", argv[3]);
-		gi.imageindex (argv[3]);
-	}
-	else if (!strcmp (verb, "print"))
-	{
-		Scene_Need (argc, 2, verb);
-		gi.bprintf (Scene_Int (argv[3], PRINT_LOW, PRINT_CHAT), "%.200s\n", argv[4]);
-	}
-	else if (!strcmp (verb, "cprint"))
-	{
-		Scene_Need (argc, 1, verb);
-		gi.cprintf (Scene_Player (verb), PRINT_HIGH, "%.200s\n", argv[3]);
-	}
-	else if (!strcmp (verb, "flood"))
-	{
-		int		i, count;
-
-		Scene_Need (argc, 3, verb);
-		ent = Scene_Slot (argv[3]);
-		count = Scene_Int (argv[4], 1, 200);
-		for (i = 0; i < count; i++)
-			gi.cprintf (ent, PRINT_HIGH, "%.200s\n", argv[5]);
-	}
-	else if (!strcmp (verb, "center"))
-	{
-		Scene_Need (argc, 1, verb);
-		gi.centerprintf (Scene_Player (verb), "%.200s", argv[3]);
-	}
-	else if (!strcmp (verb, "layout") || !strcmp (verb, "layout_u"))
-	{
-		Scene_Need (argc, 1, verb);
-		gi.WriteByte (SVC_LAYOUT);
-		gi.WriteString (argv[3]);
-		gi.unicast (Scene_Player (verb), !strcmp (verb, "layout"));		// layout_u: unreliable
-	}
-	else if (!strcmp (verb, "cprint_u"))
-	{
-		Scene_Need (argc, 1, verb);
-		gi.WriteByte (SVC_PRINT);
-		gi.WriteByte (PRINT_HIGH);
-		gi.WriteString (argv[3]);		// as given: the scene ends it with a new line
-		gi.unicast (Scene_Player (verb), false);
-	}
-	else if (!strcmp (verb, "inventory"))
-		Scene_Inventory (argc, argv);
-	else if (!strcmp (verb, "stuff"))
-	{
-		Scene_Need (argc, 1, verb);
-		Scene_Stuff (Scene_Player (verb), argv[3]);
-	}
-	else if (!strcmp (verb, "beginstuff"))
-		Scene_BeginStuff (argc, argv);
-	else if (!strcmp (verb, "player"))
-	{
-		Scene_Need (argc, 1, verb);
-		scene_player = Scene_Int (argv[3], 1, maxclients);
-	}
-	else if (!strcmp (verb, "sound"))
-	{
-		Scene_Need (argc, 6, verb);
-		ent = Scene_Any (argv[3]);
-		gi.sound (ent, Scene_Int (argv[4], 0, 255), Scene_Sound (argv[5]), Scene_Range (argv[6], 0, 1),
-			Scene_Range (argv[7], 0, 4), Scene_Range (argv[8], 0, 0.255f));
-	}
-	else if (!strcmp (verb, "psound"))
-	{
-		vec3_t	origin;
-
-		Scene_Need (argc, 7, verb);
-		Scene_Vector (argv + 3, origin);
-		gi.positioned_sound (origin, &edicts[0], Scene_Int (argv[6], 0, 255), Scene_Sound (argv[7]),
-			Scene_Range (argv[8], 0, 1), Scene_Range (argv[9], 0, 4), 0);
-	}
-	else if (!strcmp (verb, "tent"))
-		Scene_TempEntity (argc, argv);
-	else if (!strcmp (verb, "te"))
-		Scene_Message (argc, argv, SVC_TEMP_ENTITY);
-	else if (!strcmp (verb, "msg"))
-		Scene_Message (argc, argv, -1);
-	else if (!strcmp (verb, "mflash"))
-		Scene_MuzzleFlash (argc, argv);
-	else if (!strcmp (verb, "damage"))
-		Scene_Damage (argc, argv);
-	else if (!strcmp (verb, "respawn"))
-		Scene_Respawn (argc, argv);
-	else if (!strcmp (verb, "cmdlog"))
-	{
-		Scene_Need (argc, 1, verb);
-		cmdlog = Scene_Int (argv[3], 0, 1);
-	}
-	else if (!strcmp (verb, "guns"))
-	{
-		Scene_Need (argc, 1, verb);
-		guns = Scene_Int (argv[3], 0, 1);
-	}
-	else if (!strcmp (verb, "teleport"))
-	{
-		Scene_Need (argc, 3, verb);
-		ent = Scene_Player (verb);
-		Scene_Origin (ent, argv + 3);
-		ent->s.event = EV_PLAYER_TELEPORT;
-	}
-	else if (!strcmp (verb, "event"))
-	{
-		Scene_Need (argc, 2, verb);
-		ent = Scene_Entity (argv[3]);
-		ent->inuse = true;
-		ent->s.event = Scene_Int (argv[4], EV_ITEM_RESPAWN, EV_OTHER_TELEPORT);
-		gi.linkentity (ent);
-	}
-	else if (!strcmp (verb, "rates"))
-	{
-		int		i;
-
-		Scene_Need (argc, 0, verb);
-		for (i = 1; i <= maxclients; i++)
-			if (edicts[i].inuse)
-				PrintRate (&edicts[i]);
-	}
-	else if (!strcmp (verb, "idle"))
-	{
-		Scene_Need (argc, 0, verb);
-		gi.cvar_forceset ("g_idle", "1");
-	}
-	else if (!strcmp (verb, "ps"))
-		Scene_Ps (argc, argv);
-	else if (!strncmp (verb, "wide", 4))
-		Scene_Wide (argc, argv);
-	else if (!strcmp (verb, "tables"))
-		Scene_Tables (argc, argv);
-	else if (!strcmp (verb, "register"))
-		Tables_Register (argc, argv);
-	else if (!strcmp (verb, "tablesprobe"))
-	{
-		Scene_Need (argc, 0, verb);
-		Tables_Probe ();
-	}
-	else if (!strcmp (verb, "portal"))
-	{
-		Scene_Need (argc, 2, verb);
-		gi.SetAreaPortalState (Scene_Int (argv[3], 1, 1), !strcmp (argv[4], "open"));
-	}
-	else if (!strcmp (verb, "bounds"))
-		Scene_Bounds (argc, argv);
-	else if (!strcmp (verb, "boundsframes"))
-		Scene_BoundsFrames (argc, argv);
-	else if (!strcmp (verb, "boundsclear"))
-	{
-		Scene_Need (argc, 0, verb);
-		gi.ClearObjectBoundsCached ();
-		numbounds = 0;
-	}
-	else if (!strcmp (verb, "shape"))
-		Scene_Shape (argc, argv);
-	else if (!strcmp (verb, "moverun"))
-		Scene_MoveRun (argc, argv);
-	else if (!strcmp (verb, "dead"))
-	{
-		Scene_Need (argc, 1, verb);
-		ent = Scene_Entity (argv[3]);
-		ent->svflags |= SVF_DEADMONSTER;
-		gi.linkentity (ent);
-	}
-	else if (!strcmp (verb, "solid"))
-	{	// the solid changes and the entity is not linked again, as a game may do
-		Scene_Need (argc, 2, verb);
-		Scene_Entity (argv[3])->solid = (solid_t)Scene_Int (argv[4], SOLID_NOT, SOLID_BSP);
-	}
-	else if (!strcmp (verb, "unlink"))
-	{
-		Scene_Need (argc, 1, verb);
-		gi.unlinkentity (Scene_Entity (argv[3]));
-	}
-	else if (!strcmp (verb, "traceent"))
-		Scene_TraceEntity (argc, argv);
-	else if (!strcmp (verb, "trace"))
-		Scene_Trace (argc, argv);
-	else if (!strcmp (verb, "tracebad"))
-		Scene_TraceBad (argc, argv);
-	else if (!strcmp (verb, "fileload"))
-		Scene_FileLoad (argc, argv);
-	else if (!strcmp (verb, "filekeep"))
-		Scene_FileKeep (argc, argv);
-	else if (!strcmp (verb, "filesource"))
-		Scene_FileSource (argc, argv);
-	else if (!strcmp (verb, "filebad"))
-		Scene_FileBad (argc, argv);
-	else if (!strcmp (verb, "changemap"))
-	{
-		Scene_Need (argc, 1, verb);
-		if (strlen (argv[3]) >= MAX_QPATH)
-			Scene_Error ("not a map name:", argv[3]);
-		snprintf (text, sizeof(text), "gamemap %s\n", argv[3]);
-		gi.AddCommandString (text);
+// true, after printing `VERB: no table`, when the level has no entity table (no enttable line, or a server without the
+// extension)
+static qboolean Scene_NoEntityTable (const char *verb)
+{
+	if (entity_table)
 		return false;
+	(gi.dprintf) ("%s: no table\n", verb);
+	return true;
+}
+
+// `dir ENT YAW PITCH` or `dir ENT clear`: DirectionSet or DirectionClear of entity ENT, a client or not (the table's
+// own checks decide whether it may have one), then `dir ENT STATUS`
+static void Scene_Direction (int argc, char **argv)
+{
+	int		ent, status;
+	float	yaw, pitch;
+
+	if (argc != 5 && argc != 6)
+		Scene_Error ("not the number of words for", argv[2]);
+	ent = Scene_Int (argv[3], 1, ge.max_edicts - 1);
+	if (argc == 5 && strcmp (argv[4], "clear"))
+		Scene_Error ("not a direction:", argv[4]);
+	if (Scene_NoEntityTable (argv[2]))
+		return;
+	if (argc == 5)
+		status = entity_table->DirectionClear (ent);
+	else
+	{
+		yaw = Scene_Float (argv[4]);
+		pitch = Scene_Float (argv[5]);
+		status = entity_table->DirectionSet (ent, yaw, pitch);
+	}
+	(gi.dprintf) ("dir %d %d\n", ent, status);
+}
+
+// `VERB CHECK STATUS ok`, or FAIL when the check did not answer as the rules give: a line of a probe checklist
+static void Probe_Result (const char *verb, const char *check, int status, qboolean ok)
+{
+	(gi.dprintf) ("%s %s %d %s\n", verb, check, status, ok ? "ok" : "FAIL");
+}
+
+// the same for a check of dirprobe whose status must be expect
+static void Dirprobe_Line (const char *check, int status, int expect)
+{
+	Probe_Result ("dirprobe", check, status, status == expect);
+}
+
+// the same for DirectionSet of ent with each yaw and pitch of values, every one refused with BAD_VALUE (the line's
+// status is the first call's)
+static void Dirprobe_Values (const char *check, int ent, const float values[][2], int count)
+{
+	int			i, first = entity_table->DirectionSet (ent, values[0][0], values[0][1]);
+	qboolean	ok = first == KP_ENTITY_BAD_VALUE;
+
+	for (i = 1; i < count; i++)
+		if (entity_table->DirectionSet (ent, values[i][0], values[i][1]) != KP_ENTITY_BAD_VALUE)
+			ok = false;
+	Probe_Result ("dirprobe", check, first, ok);
+}
+
+// the first entity below num_edicts that is not in use, for a probe's refusals; the probe of verb fails without one
+static int Scene_Unused (const char *verb)
+{
+	int		e;
+
+	for (e = 1; e < ge.num_edicts && edicts[e].inuse; e++)
+		;
+	if (e == ge.num_edicts)
+		Scene_Error ("no entity out of use below num_edicts for", verb);
+	return e;
+}
+
+// `dirprobe ENT OTHER`: the direction calls' checklist, one line for each check in the order of their rules (a refused
+// call changes nothing); ENT and OTHER are entities in use, and ENT keeps the direction 5 -10 of set_big
+static void Scene_DirectionProbe (int argc, char **argv)
+{
+	static const float	nans[2][2] = { { NAN, 0 }, { 0, NAN } };
+	static const float	infs[4][2] = { { INFINITY, 0 }, { -INFINITY, 0 }, { 0, INFINITY }, { 0, -INFINITY } };
+	int		ent, other, unused;
+
+	Scene_Need (argc, 2, argv[2]);
+	ent = Scene_Int (argv[3], 1, ge.max_edicts - 1);
+	other = Scene_Int (argv[4], 1, ge.max_edicts - 1);
+	if (Scene_NoEntityTable (argv[2]))
+		return;
+	unused = Scene_Unused (argv[2]);
+	Dirprobe_Line ("set_world", entity_table->DirectionSet (0, 0, 0), KP_ENTITY_BAD_ENTITY);
+	Dirprobe_Line ("set_negative", entity_table->DirectionSet (-1, 0, 0), KP_ENTITY_BAD_ENTITY);
+	Dirprobe_Line ("set_past", entity_table->DirectionSet (ge.num_edicts, 0, 0), KP_ENTITY_BAD_ENTITY);
+	Dirprobe_Line ("set_unused", entity_table->DirectionSet (unused, 0, 0), KP_ENTITY_BAD_ENTITY);
+	Dirprobe_Values ("set_nan", ent, nans, 2);
+	Dirprobe_Values ("set_inf", ent, infs, 4);
+	Dirprobe_Line ("set_ok", entity_table->DirectionSet (ent, 30, 10), KP_ENTITY_OK);
+	Dirprobe_Line ("set_big", entity_table->DirectionSet (ent, 725, -370), KP_ENTITY_OK);
+	Dirprobe_Line ("clear_unused", entity_table->DirectionClear (unused), KP_ENTITY_BAD_ENTITY);
+	Dirprobe_Line ("clear_ok", entity_table->DirectionClear (other), KP_ENTITY_OK);
+}
+
+// `eshape ENT box MINX MINY MINZ MAXX MAXY MAXZ`, `eshape ENT ball CX CY CZ R` or `eshape ENT clear`: ShapeSetBox,
+// ShapeSetBall or ShapeClear of entity ENT (the table's own checks decide whether it may), then `eshape ENT STATUS`
+static void Scene_EntityShape (int argc, char **argv)
+{
+	static const char *const	kinds[] = {"clear", "box", "ball"};	// the values after ENT: none, six, four
+	static const int			words[] = {2, 8, 6};
+	vec3_t	a = {0, 0, 0}, b = {0, 0, 0};
+	int		ent, kind, status;
+
+	if (argc < 5)
+		Scene_Error ("too few words for", argv[2]);
+	ent = Scene_Int (argv[3], 0, ge.max_edicts - 1);
+	for (kind = 0; kind < 3 && strcmp (argv[4], kinds[kind]); kind++)
+		;
+	if (kind == 3)
+	{
+		Scene_Error ("not a shape:", argv[4]);
+		return;
+	}
+	Scene_Need (argc, words[kind], argv[2]);
+	if (kind)
+		Scene_Vector (argv + 5, a);
+	if (kind == 1)
+		Scene_Vector (argv + 8, b);
+	else if (kind == 2)
+		b[0] = Scene_Float (argv[8]);
+	if (Scene_NoEntityTable (argv[2]))
+		return;
+	if (kind == 1)
+		status = entity_table->ShapeSetBox (ent, a, b);
+	else if (kind == 2)
+		status = entity_table->ShapeSetBall (ent, a, b[0]);
+	else
+		status = entity_table->ShapeClear (ent);
+	(gi.dprintf) ("eshape %d %d\n", ent, status);
+}
+
+// `touching A B`: ShapeTouching of entities A and B, then `touching A B STATUS VALUE`
+static void Scene_Touching (int argc, char **argv)
+{
+	int		a, b, status;
+	int32_t	touching = -1;
+
+	Scene_Need (argc, 2, argv[2]);
+	a = Scene_Int (argv[3], 0, ge.max_edicts - 1);
+	b = Scene_Int (argv[4], 0, ge.max_edicts - 1);
+	if (Scene_NoEntityTable (argv[2]))
+		return;
+	status = entity_table->ShapeTouching (a, b, &touching);
+	(gi.dprintf) ("touching %d %d %d %d\n", a, b, status, (int)touching);
+}
+
+// `sweepent ENT EX EY EZ MASK`: ShapeSweep of entity ENT to the end, then its result (Scene_PrintTrace, as
+// `sweepent ENT mask=MASK status=S ...`)
+static void Scene_SweepEntity (int argc, char **argv)
+{
+	kp_trace_draft1_t	r;
+	vec3_t				end;
+	int					ent, mask, status;
+
+	Scene_Need (argc, 5, argv[2]);
+	ent = Scene_Int (argv[3], 0, ge.max_edicts - 1);
+	Scene_Vector (argv + 4, end);
+	mask = Scene_Int (argv[7], -1, 0x7fffffff);
+	if (Scene_NoEntityTable (argv[2]))
+		return;
+	status = entity_table->ShapeSweep (ent, end, mask, &r);
+	Scene_PrintTrace ("sweepent", ent, mask, status, &r);
+}
+
+// `pangles PITCH YAW ROLL`: the angles of the player's own entity (the client the player line names), which the game
+// sets nowhere else
+static void Scene_PlayerAngles (int argc, char **argv)
+{
+	Scene_Need (argc, 3, argv[2]);
+	Scene_Vector (argv + 3, Scene_Player (argv[2])->s.angles);
+}
+
+// `shapeprobe CHECK STATUS ok`, or FAIL: the count calls of one check, whose statuses s must each be expect and whose
+// outputs answered as the rules give (out_ok); the line's status is the first call's
+static void Shapeprobe_Line (const char *check, const int *s, int count, int expect, qboolean out_ok)
+{
+	int		i;
+
+	for (i = 0; i < count; i++)
+		if (s[i] != expect)
+			out_ok = false;
+	Probe_Result ("shapeprobe", check, s[0], out_ok);
+}
+
+// ShapeSetBox's, ShapeSetBall's and ShapeClear's checks in the order of their statuses: numbers that are not entities
+// the library may name (with bad values too), refused values, then ENT given a box, then a ball, then cleared
+static void Shapeprobe_Set (int ent, int unused)
+{
+	const float	mn[3] = { -8, -8, -8 }, mx[3] = { 8, 8, 8 }, nan_v[3] = { 0, NAN, 0 }, inf_v[3] = { INFINITY, 8, 8 };
+	const float	ninf_v[3] = { -8, -8, -INFINITY }, past[3] = { -4096.01f, -8, -8 }, flat[3] = { 8, -8, 8 };
+	const float	thin[3] = { 8, -7.94f, 8 }, edge[3] = { 0, 4000, 0 };
+	int			s[6];
+
+	s[0] = entity_table->ShapeSetBox (0, mn, mx);
+	s[1] = entity_table->ShapeSetBox (-1, mn, mx);
+	s[2] = entity_table->ShapeSetBox (ge.num_edicts, mn, mx);
+	s[3] = entity_table->ShapeSetBox (unused, NULL, NULL);
+	Shapeprobe_Line ("setbox_entity", s, 4, KP_ENTITY_BAD_ENTITY, true);
+	s[0] = entity_table->ShapeSetBox (ent, NULL, mx);
+	s[1] = entity_table->ShapeSetBox (ent, mn, NULL);
+	s[2] = entity_table->ShapeSetBox (ent, nan_v, mx);
+	s[3] = entity_table->ShapeSetBox (ent, mn, inf_v);
+	s[4] = entity_table->ShapeSetBox (ent, ninf_v, mx);
+	s[5] = entity_table->ShapeSetBox (ent, past, mx);
+	Shapeprobe_Line ("setbox_value", s, 6, KP_ENTITY_BAD_VALUE, true);
+	s[0] = entity_table->ShapeSetBox (ent, mn, flat);		// a max equal to its min
+	s[1] = entity_table->ShapeSetBox (ent, mn, thin);		// 0.06 above it: equal once rounded
+	Shapeprobe_Line ("setbox_thin", s, 2, KP_ENTITY_BAD_VALUE, true);
+	s[0] = entity_table->ShapeSetBox (ent, mn, mx);
+	Shapeprobe_Line ("setbox_ok", s, 1, KP_ENTITY_OK, true);
+	s[0] = entity_table->ShapeSetBall (unused, NULL, NAN);
+	s[1] = entity_table->ShapeSetBall (0, mn, 4);
+	Shapeprobe_Line ("setball_entity", s, 2, KP_ENTITY_BAD_ENTITY, true);
+	s[0] = entity_table->ShapeSetBall (ent, NULL, 4);
+	s[1] = entity_table->ShapeSetBall (ent, nan_v, 4);
+	s[2] = entity_table->ShapeSetBall (ent, mn, NAN);
+	s[3] = entity_table->ShapeSetBall (ent, mn, 0.06f);	// rounds to 0
+	s[4] = entity_table->ShapeSetBall (ent, edge, 100);	// its cube past the bound
+	Shapeprobe_Line ("setball_value", s, 5, KP_ENTITY_BAD_VALUE, true);
+	s[0] = entity_table->ShapeSetBall (ent, mn, 4);
+	Shapeprobe_Line ("setball_ok", s, 1, KP_ENTITY_OK, true);
+	s[0] = entity_table->ShapeClear (unused);
+	s[1] = entity_table->ShapeClear (ge.num_edicts);
+	Shapeprobe_Line ("clear_entity", s, 2, KP_ENTITY_BAD_ENTITY, true);
+	s[0] = entity_table->ShapeClear (ent);
+	Shapeprobe_Line ("clear_ok", s, 1, KP_ENTITY_OK, true);
+}
+
+// ShapeTouching's and ShapeSweep's checks in the order of their statuses; a refused ShapeTouching must leave
+// *touching 0, a refused ShapeSweep must leave out a clear trace
+static void Shapeprobe_Query (int ent, int other, int bsp, int unused)
+{
+	const float			end[3] = { 1, 2, 3 }, nan_v[3] = { 0, NAN, 0 };
+	kp_trace_draft1_t	r[2];
+	int32_t				v[4] = { -1, -1, -1, -1 };
+	int					s[4];
+
+	s[0] = entity_table->ShapeTouching (0, other, &v[0]);
+	s[1] = entity_table->ShapeTouching (ent, unused, &v[1]);
+	s[2] = entity_table->ShapeTouching (ent, ge.num_edicts, &v[2]);
+	s[3] = entity_table->ShapeTouching (ent, ent, &v[3]);
+	Shapeprobe_Line ("touching_entity", s, 4, KP_ENTITY_BAD_ENTITY, !v[0] && !v[1] && !v[2] && !v[3]);
+	s[0] = entity_table->ShapeTouching (ent, other, NULL);
+	Shapeprobe_Line ("touching_value", s, 1, KP_ENTITY_BAD_VALUE, true);
+	v[0] = -1;
+	s[0] = entity_table->ShapeTouching (bsp, ent, &v[0]);
+	Shapeprobe_Line ("touching_solid", s, 1, KP_ENTITY_BAD_SOLID, !v[0]);
+	s[0] = entity_table->ShapeTouching (ent, other, &v[0]);
+	Shapeprobe_Line ("touching_ok", s, 1, KP_ENTITY_OK, v[0] == 0 || v[0] == 1);
+	s[0] = entity_table->ShapeSweep (unused, end, MASK_ALL, &r[0]);
+	Shapeprobe_Line ("sweep_entity", s, 1, KP_ENTITY_BAD_ENTITY, Scene_ClearTrace (&r[0], end));
+	s[0] = entity_table->ShapeSweep (ent, NULL, MASK_ALL, &r[0]);
+	s[1] = entity_table->ShapeSweep (ent, nan_v, MASK_ALL, &r[1]);
+	s[2] = entity_table->ShapeSweep (ent, end, MASK_ALL, NULL);
+	Shapeprobe_Line ("sweep_value", s, 3, KP_ENTITY_BAD_VALUE,
+		Scene_ClearTrace (&r[0], NULL) && Scene_ClearTrace (&r[1], NULL));
+	s[0] = entity_table->ShapeSweep (bsp, end, MASK_ALL, &r[0]);
+	Shapeprobe_Line ("sweep_solid", s, 1, KP_ENTITY_BAD_SOLID, Scene_ClearTrace (&r[0], end));
+	s[0] = entity_table->ShapeSweep (ent, edicts[ent].s.origin, MASK_ALL, &r[0]);
+	Shapeprobe_Line ("sweep_ok", s, 1, KP_ENTITY_OK, true);
+}
+
+// `shapeprobe ENT OTHER BSP`: the shape calls' checklist, one line for each check in the order of the header's rules
+// (a refused call changes nothing); ENT and OTHER are entities in use that are not SOLID_BSP, BSP a SOLID_BSP one, and
+// ENT ends with no shape
+static void Scene_ShapeProbe (int argc, char **argv)
+{
+	int		ent, other, bsp, unused;
+
+	Scene_Need (argc, 3, argv[2]);
+	ent = Scene_Int (argv[3], 1, ge.max_edicts - 1);
+	other = Scene_Int (argv[4], 1, ge.max_edicts - 1);
+	bsp = Scene_Int (argv[5], 1, ge.max_edicts - 1);
+	if (Scene_NoEntityTable (argv[2]))
+		return;
+	unused = Scene_Unused (argv[2]);
+	Shapeprobe_Set (ent, unused);
+	Shapeprobe_Query (ent, other, bsp, unused);
+}
+
+/*
+==============================================================================
+
+PART LAYOUTS
+
+The layout calls of the entity table (game/kp_entity.h), on a level whose enttable line looked it up. A scene's
+partlayout lines build the game's groups of a layout and define them (LayoutDefine is allowed only while the map spawns:
+frame-0 lines), its elayout lines set an entity's layout number, and a layoutprobe line runs the layout calls' probe
+checklist.
+
+==============================================================================
+*/
+
+// each layout's groups as the game holds them, with room for one past the most a layout has (a call that
+// LayoutDefine refuses), and their counts: emptied at each level
+static kp_entity_layout_group_t	layout_groups[KP_ENTITY_LAYOUT_MAX + 1][KP_ENTITY_LAYOUT_GROUPS + 1];
+static int						layout_counts[KP_ENTITY_LAYOUT_MAX + 1];
+
+// an unsigned 32-bit value: decimal, or hexadecimal after 0x
+static uint32_t Scene_Unsigned (const char *s)
+{
+	const int			hex = s[0] == '0' && (s[1] == 'x' || s[1] == 'X');
+	const char			*digits = s + (hex ? 2 : 0);
+	char				*end;
+	unsigned long long	v = strtoull (digits, &end, hex ? 16 : 10);
+
+	if (end == digits || *end || !strspn (digits, "0123456789abcdefABCDEF") || v > UINT32_MAX)
+		Scene_Error ("not an unsigned value:", s);
+	return (uint32_t)v;
+}
+
+// a group from the sixteen words of a layout line: PARTS TURN YF PF YMIN YMAX PMIN PMAX PX PY PZ OX OY OZ FRULE FRAME
+static void Layout_Group (char **w, kp_entity_layout_group_t *g)
+{
+	g->parts = Scene_Unsigned (w[0]);
+	g->turn = Scene_Unsigned (w[1]);
+	g->yaw_factor = Scene_Float (w[2]);
+	g->pitch_factor = Scene_Float (w[3]);
+	g->yaw_min = Scene_Float (w[4]);
+	g->yaw_max = Scene_Float (w[5]);
+	g->pitch_min = Scene_Float (w[6]);
+	g->pitch_max = Scene_Float (w[7]);
+	Scene_Vector (w + 8, g->pivot);
+	Scene_Vector (w + 11, g->offset);
+	g->frame_rule = Scene_Unsigned (w[14]);
+	g->frame = Scene_Unsigned (w[15]);
+}
+
+// `partlayout L PARTS TURN YF PF YMIN YMAX PMIN PMAX PX PY PZ OX OY OZ FRULE FRAME`: a group appended to the game's
+// list of layout L (PARTS decimal, or hexadecimal after 0x), then LayoutDefine (L, list, count); `partlayout L clear`:
+// LayoutDefine (L, NULL, 0), and the list emptied. Then `partlayout L STATUS`; a refused call leaves the list as it
+// was. `partlayout: no table` when the level has no table
+static void Scene_PartLayout (int argc, char **argv)
+{
+	int		layout, *count, status;
+
+	if (argc != 5 && argc != 20)
+		Scene_Error ("not the number of words for", argv[2]);
+	layout = Scene_Int (argv[3], 0, KP_ENTITY_LAYOUT_MAX);
+	if (argc == 5 && strcmp (argv[4], "clear"))
+		Scene_Error ("not a part layout:", argv[4]);
+	if (Scene_NoEntityTable (argv[2]))
+		return;
+	count = &layout_counts[layout];
+	if (argc == 5)
+	{
+		status = entity_table->LayoutDefine (layout, NULL, 0);
+		if (status == KP_ENTITY_OK)
+			*count = 0;
 	}
 	else
-		Scene_Error ("not a verb:", verb);
-	return true;
+	{
+		Layout_Group (argv + 4, &layout_groups[layout][*count]);
+		status = entity_table->LayoutDefine (layout, layout_groups[layout], *count + 1);
+		if (status == KP_ENTITY_OK)
+			(*count)++;
+	}
+	(gi.dprintf) ("partlayout %d %d\n", layout, status);
+}
+
+// `elayout ENT L`: LayoutSet of entity ENT, a client or not (the call's own checks decide whether it may have a
+// number), then `elayout ENT STATUS`; `elayout: no table` when the level has no table
+static void Scene_EntityLayout (int argc, char **argv)
+{
+	int		ent, layout;
+
+	Scene_Need (argc, 2, argv[2]);
+	ent = Scene_Int (argv[3], 0, ge.max_edicts - 1);
+	layout = Scene_Int (argv[4], -65536, 65536);
+	if (Scene_NoEntityTable (argv[2]))
+		return;
+	(gi.dprintf) ("elayout %d %d\n", ent, entity_table->LayoutSet (ent, layout));
+}
+
+// the same as Dirprobe_Line for a check of layoutprobe
+static void Layoutprobe_Line (const char *check, int status, int expect)
+{
+	Probe_Result ("layoutprobe", check, status, status == expect);
+}
+
+// the probe's group: parts 0 and the model, turned by the direction within clamps, at fixed frame 1
+static void Layoutprobe_Group (kp_entity_layout_group_t *g)
+{
+	memset (g, 0, sizeof(*g));
+	g->parts = KP_ENTITY_LAYOUT_PART (0) | KP_ENTITY_LAYOUT_MODEL;
+	g->turn = KP_ENTITY_LAYOUT_TURN_DIRECTION;
+	g->yaw_factor = g->pitch_factor = 1;
+	g->yaw_min = -60;
+	g->yaw_max = 60;
+	g->pitch_min = -45;
+	g->pitch_max = 45;
+	g->frame_rule = KP_ENTITY_LAYOUT_FRAME_FIXED;
+	g->frame = 1;
+}
+
+// the KPNP table entries the level has left for its layouts: the bound less the configuration strings' and the four
+// resource tables' at their sizes now (kp_tables.h's sum: 1952 and twice the models with the sounds and images)
+static int Layoutprobe_Room (void)
+{
+	kp_tables_info_t	info;
+
+	info.models = KP_TABLES_CLASSIC_MODELS;
+	info.sounds = KP_TABLES_CLASSIC_SOUNDS;
+	info.images = KP_TABLES_CLASSIC_IMAGES;
+	if (wtab)
+		wtab->SizesGet (&info);
+	return KP_TABLES_MAX_ENTRIES - 1952 - 2 * info.models - info.sounds - info.images;
+}
+
+// the values LayoutDefine refuses with BAD_VALUE, a check each: a member of the probe's group set to a value its rules
+// refuse
+static const struct
+{
+	const char	*check;
+	size_t		offset;
+	float		value;
+} layoutprobe_reals[] =
+{
+	{ "factor_nan", offsetof (kp_entity_layout_group_t, yaw_factor), NAN },
+	{ "factor_past", offsetof (kp_entity_layout_group_t, pitch_factor), 16.5f },
+	{ "clamp_inf", offsetof (kp_entity_layout_group_t, yaw_min), -INFINITY },
+	{ "yaw_past", offsetof (kp_entity_layout_group_t, yaw_max), 181 },
+	{ "pitch_past", offsetof (kp_entity_layout_group_t, pitch_min), -91 },
+	{ "min_above_max", offsetof (kp_entity_layout_group_t, yaw_min), 61 },
+	{ "pivot_past", offsetof (kp_entity_layout_group_t, pivot) + 2 * sizeof(float), 4097 },
+	{ "offset_nan", offsetof (kp_entity_layout_group_t, offset), NAN }
+};
+static const struct
+{
+	const char	*check;
+	size_t		offset;
+	uint32_t	value;
+} layoutprobe_words[] =
+{
+	{ "parts_zero", offsetof (kp_entity_layout_group_t, parts), 0 },
+	{ "parts_past", offsetof (kp_entity_layout_group_t, parts), 0x400 },
+	{ "turn_past", offsetof (kp_entity_layout_group_t, turn), 2 },
+	{ "frame_rule_past", offsetof (kp_entity_layout_group_t, frame_rule), 2 },
+	{ "frame_past", offsetof (kp_entity_layout_group_t, frame), 65536 }
+};
+
+// LayoutDefine's refusals of the count, the groups and their values, of layout KP_ENTITY_LAYOUT_MAX (whose entries
+// would not fit a level at the bound: the values come before the room)
+static void Layoutprobe_Values (void)
+{
+	kp_entity_layout_group_t	g[KP_ENTITY_LAYOUT_GROUPS + 1];
+	size_t						i;
+
+	for (i = 0; i < KP_ENTITY_LAYOUT_GROUPS + 1; i++)
+		Layoutprobe_Group (&g[i]);
+	Layoutprobe_Line ("count_past",
+		entity_table->LayoutDefine (KP_ENTITY_LAYOUT_MAX, g, KP_ENTITY_LAYOUT_GROUPS + 1), KP_ENTITY_BAD_VALUE);
+	Layoutprobe_Line ("count_negative", entity_table->LayoutDefine (KP_ENTITY_LAYOUT_MAX, g, -1), KP_ENTITY_BAD_VALUE);
+	Layoutprobe_Line ("groups_null", entity_table->LayoutDefine (KP_ENTITY_LAYOUT_MAX, NULL, 1), KP_ENTITY_BAD_VALUE);
+	g[1].parts = KP_ENTITY_LAYOUT_PART (0);
+	Layoutprobe_Line ("parts_shared", entity_table->LayoutDefine (KP_ENTITY_LAYOUT_MAX, g, 2), KP_ENTITY_BAD_VALUE);
+	for (i = 0; i < sizeof(layoutprobe_words) / sizeof(layoutprobe_words[0]); i++)
+	{
+		Layoutprobe_Group (&g[0]);
+		memcpy ((byte *)&g[0] + layoutprobe_words[i].offset, &layoutprobe_words[i].value, sizeof(uint32_t));
+		Layoutprobe_Line (layoutprobe_words[i].check, entity_table->LayoutDefine (KP_ENTITY_LAYOUT_MAX, g, 1),
+			KP_ENTITY_BAD_VALUE);
+	}
+	for (i = 0; i < sizeof(layoutprobe_reals) / sizeof(layoutprobe_reals[0]); i++)
+	{
+		Layoutprobe_Group (&g[0]);
+		memcpy ((byte *)&g[0] + layoutprobe_reals[i].offset, &layoutprobe_reals[i].value, sizeof(float));
+		Layoutprobe_Line (layoutprobe_reals[i].check, entity_table->LayoutDefine (KP_ENTITY_LAYOUT_MAX, g, 1),
+			KP_ENTITY_BAD_VALUE);
+	}
+}
+
+// LayoutSet's checks: the entity first (the world, -1, num_edicts, one not in use, and the world with a bad layout),
+// then the layout (256, -1), then a layout not defined and none, OK
+static void Layoutprobe_Entity (int ent, int unused)
+{
+	Layoutprobe_Line ("entity_world", entity_table->LayoutSet (0, 1), KP_ENTITY_BAD_ENTITY);
+	Layoutprobe_Line ("entity_negative", entity_table->LayoutSet (-1, 1), KP_ENTITY_BAD_ENTITY);
+	Layoutprobe_Line ("entity_past", entity_table->LayoutSet (ge.num_edicts, 1), KP_ENTITY_BAD_ENTITY);
+	Layoutprobe_Line ("entity_unused", entity_table->LayoutSet (unused, 1), KP_ENTITY_BAD_ENTITY);
+	Layoutprobe_Line ("entity_first", entity_table->LayoutSet (0, KP_ENTITY_LAYOUT_MAX + 1), KP_ENTITY_BAD_ENTITY);
+	Layoutprobe_Line ("entity_layout_past", entity_table->LayoutSet (ent, KP_ENTITY_LAYOUT_MAX + 1),
+		KP_ENTITY_BAD_LAYOUT);
+	Layoutprobe_Line ("entity_layout_negative", entity_table->LayoutSet (ent, -1), KP_ENTITY_BAD_LAYOUT);
+	Layoutprobe_Line ("entity_not_set", entity_table->LayoutSet (ent, KP_ENTITY_LAYOUT_MAX), KP_ENTITY_OK);
+	Layoutprobe_Line ("entity_none", entity_table->LayoutSet (ent, 0), KP_ENTITY_OK);
+}
+
+// `layoutprobe ENT late`, of a frame after 0: LayoutDefine refused with BAD_TIME, before its other checks (late,
+// late_first); LayoutSet of ENT still answers OK, set and then removed (entity_late)
+static void Layoutprobe_Late (int ent)
+{
+	kp_entity_layout_group_t	g;
+	int							set;
+
+	Layoutprobe_Group (&g);
+	Layoutprobe_Line ("late", entity_table->LayoutDefine (1, &g, 1), KP_ENTITY_BAD_TIME);
+	Layoutprobe_Line ("late_first", entity_table->LayoutDefine (0, NULL, KP_ENTITY_LAYOUT_GROUPS + 1),
+		KP_ENTITY_BAD_TIME);
+	set = entity_table->LayoutSet (ent, 1);
+	Probe_Result ("layoutprobe", "entity_late", set,
+		set == KP_ENTITY_OK && entity_table->LayoutSet (ent, 0) == KP_ENTITY_OK);
+}
+
+// `layoutprobe ENT` (frame 0, before any layout is defined): the layout calls' checklist, one line for each check in
+// the order of the header's rules; ENT ends with no number and the level with no layout. `layoutprobe ENT late`:
+// Layoutprobe_Late. `layoutprobe: no table` without the table
+static void Scene_LayoutProbe (int argc, char **argv)
+{
+	kp_entity_layout_group_t	g;
+	int							ent, room;
+
+	if (argc != 4 && (argc != 5 || strcmp (argv[4], "late")))
+		Scene_Error ("not the words for", argv[2]);
+	ent = Scene_Int (argv[3], 1, ge.max_edicts - 1);
+	if (Scene_NoEntityTable (argv[2]))
+		return;
+	if (argc == 5)
+	{
+		Layoutprobe_Late (ent);
+		return;
+	}
+	Layoutprobe_Group (&g);
+	room = Layoutprobe_Room ();
+	Layoutprobe_Line ("layout_zero", entity_table->LayoutDefine (0, &g, 1), KP_ENTITY_BAD_LAYOUT);
+	Layoutprobe_Line ("layout_past", entity_table->LayoutDefine (KP_ENTITY_LAYOUT_MAX + 1, &g, 1),
+		KP_ENTITY_BAD_LAYOUT);
+	Layoutprobe_Line ("layout_negative", entity_table->LayoutDefine (-1, &g, 1), KP_ENTITY_BAD_LAYOUT);
+	Layoutprobe_Line ("layout_first", entity_table->LayoutDefine (0, NULL, KP_ENTITY_LAYOUT_GROUPS + 1),
+		KP_ENTITY_BAD_LAYOUT);
+	Layoutprobe_Values ();
+	Layoutprobe_Line ("room", entity_table->LayoutDefine (KP_ENTITY_LAYOUT_MAX, &g, 1),
+		room > KP_ENTITY_LAYOUT_MAX ? KP_ENTITY_OK : KP_ENTITY_NO_ROOM);
+	Layoutprobe_Line ("empty", entity_table->LayoutDefine (KP_ENTITY_LAYOUT_MAX, NULL, 0), KP_ENTITY_OK);
+	Layoutprobe_Line ("set_ok", entity_table->LayoutDefine (1, &g, 1), room > 1 ? KP_ENTITY_OK : KP_ENTITY_NO_ROOM);
+	Layoutprobe_Line ("clear_ok", entity_table->LayoutDefine (1, NULL, 0), KP_ENTITY_OK);
+	Layoutprobe_Entity (ent, Scene_Unused (argv[2]));
+}
+
+#define MAX_WATCHED		4
+
+// the triggers the level's trigger lines watch: for each player, whether the last frame found the trigger in the
+// player's box (bit 0) and touching the player (bit 1)
+static struct
+{
+	int		entity;
+	byte	in[64];
+} watched[MAX_WATCHED];
+static int	numwatched;
+
+// `trigger ENT`: from the next frame on the game tests trigger ENT against every player in the game as a game finds its
+// triggers' touches (Scene_Triggers)
+static void Scene_Trigger (int argc, char **argv)
+{
+	Scene_Need (argc, 1, argv[2]);
+	if (numwatched == MAX_WATCHED)
+		Scene_Error ("too many triggers for", argv[2]);
+	memset (&watched[numwatched], 0, sizeof(watched[0]));
+	watched[numwatched++].entity = Scene_Int (argv[3], maxclients + 1, ge.max_edicts - 1);
+}
+
+// whether gi.BoxEdicts finds trigger among the triggers in the bounds of ent
+static qboolean Trigger_InBox (edict_t *ent, const edict_t *trigger)
+{
+	static edict_t	*list[MAX_EDICTS];
+	int				i, n = gi.BoxEdicts (ent->absmin, ent->absmax, list, MAX_EDICTS, AREA_TRIGGERS);
+
+	for (i = 0; i < n; i++)
+		if (list[i] == trigger)
+			return true;
+	return false;
+}
+
+// `VERB TRIGGER PLAYER` when a test's answer became true, `unVERB TRIGGER PLAYER` when it became false
+static void Trigger_Say (const char *verb, int trigger, int player, int was, int now)
+{
+	if (was != now)
+		(gi.dprintf) ("%s%s %d %d\n", now ? "" : "un", verb, trigger, player);
+}
+
+// each frame, each watched trigger against each player: gi.BoxEdicts of the player's bounds (`touchbox`), then, when it
+// finds the trigger and the level has the entity table, ShapeTouching of the player and the trigger (`touch`)
+static void Scene_Triggers (void)
+{
+	int		w, p, now, t;
+	int32_t	touching;
+
+	for (w = 0; w < numwatched; w++)
+	{
+		t = watched[w].entity;
+		for (p = 1; p <= maxclients && p < 64; p++)
+		{
+			if (!edicts[p].inuse)
+				continue;
+			now = Trigger_InBox (&edicts[p], &edicts[t]);
+			if (now && entity_table && entity_table->ShapeTouching (p, t, &touching) == KP_ENTITY_OK && touching)
+				now |= 2;
+			Trigger_Say ("touchbox", t, p, watched[w].in[p] & 1, now & 1);
+			Trigger_Say ("touch", t, p, watched[w].in[p] >> 1, now >> 1);
+			watched[w].in[p] = (byte)now;
+		}
+	}
+}
+
+static void Scene_Spawn (int argc, char **argv)
+{
+	edict_t	*ent;
+
+	Scene_Need (argc, 5, argv[2]);
+	ent = Scene_Entity (argv[3]);
+	ent->inuse = true;
+	ent->s.modelindex = Scene_Model (argv[4]);
+	Scene_Vector (argv + 5, ent->s.origin);
+	VectorCopy (ent->s.origin, ent->s.old_origin);
+	gi.linkentity (ent);
+}
+
+static void Scene_Remove (int argc, char **argv)
+{
+	edict_t	*ent;
+
+	Scene_Need (argc, 1, argv[2]);
+	ent = Scene_Entity (argv[3]);
+	gi.unlinkentity (ent);
+	ent->inuse = false;
+	memset (&ent->s, 0, sizeof(ent->s));
+	memset (&glides[ent - edicts], 0, sizeof(glide_t));
+}
+
+static void Scene_Glide (int argc, char **argv)
+{
+	glide_t	*g;
+
+	Scene_Need (argc, 8, argv[2]);
+	g = &glides[Scene_Entity (argv[3]) - edicts];
+	Scene_Vector (argv + 4, g->move);
+	Scene_Vector (argv + 7, g->turn);
+	g->frames = Scene_Int (argv[10], 1, 1000);
+}
+
+static void Scene_Precache (int argc, char **argv)
+{
+	Scene_Need (argc, 1, argv[2]);
+	Scene_Model (argv[3]);
+}
+
+static void Scene_Image (int argc, char **argv)
+{
+	Scene_Need (argc, 1, argv[2]);
+	if (strlen (argv[3]) >= MAX_QPATH)
+		Scene_Error ("not a picture name:", argv[3]);
+	gi.imageindex (argv[3]);
+}
+
+static void Scene_Print (int argc, char **argv)
+{
+	Scene_Need (argc, 2, argv[2]);
+	gi.bprintf (Scene_Int (argv[3], PRINT_LOW, PRINT_CHAT), "%.200s\n", argv[4]);
+}
+
+static void Scene_ClientPrint (int argc, char **argv)
+{
+	Scene_Need (argc, 1, argv[2]);
+	gi.cprintf (Scene_Player (argv[2]), PRINT_HIGH, "%.200s\n", argv[3]);
+}
+
+static void Scene_Flood (int argc, char **argv)
+{
+	edict_t	*ent;
+	int		i, count;
+
+	Scene_Need (argc, 3, argv[2]);
+	ent = Scene_Slot (argv[3]);
+	count = Scene_Int (argv[4], 1, 200);
+	for (i = 0; i < count; i++)
+		gi.cprintf (ent, PRINT_HIGH, "%.200s\n", argv[5]);
+}
+
+static void Scene_Center (int argc, char **argv)
+{
+	Scene_Need (argc, 1, argv[2]);
+	gi.centerprintf (Scene_Player (argv[2]), "%.200s", argv[3]);
+}
+
+// layout, or layout_u: the same sent unreliable
+static void Scene_Layout (int argc, char **argv)
+{
+	Scene_Need (argc, 1, argv[2]);
+	gi.WriteByte (SVC_LAYOUT);
+	gi.WriteString (argv[3]);
+	gi.unicast (Scene_Player (argv[2]), !strcmp (argv[2], "layout"));
+}
+
+// cprint_u: a print to the player sent unreliable, its text as given (the scene ends it with a new line)
+static void Scene_ClientPrintUnreliable (int argc, char **argv)
+{
+	Scene_Need (argc, 1, argv[2]);
+	gi.WriteByte (SVC_PRINT);
+	gi.WriteByte (PRINT_HIGH);
+	gi.WriteString (argv[3]);
+	gi.unicast (Scene_Player (argv[2]), false);
+}
+
+static void Scene_PlayerStuff (int argc, char **argv)
+{
+	Scene_Need (argc, 1, argv[2]);
+	Scene_Stuff (Scene_Player (argv[2]), argv[3]);
+}
+
+static void Scene_SetPlayer (int argc, char **argv)
+{
+	Scene_Need (argc, 1, argv[2]);
+	scene_player = Scene_Int (argv[3], 1, maxclients);
+}
+
+static void Scene_EntitySound (int argc, char **argv)
+{
+	edict_t	*ent;
+
+	Scene_Need (argc, 6, argv[2]);
+	ent = Scene_Any (argv[3]);
+	gi.sound (ent, Scene_Int (argv[4], 0, 255), Scene_Sound (argv[5]), Scene_Range (argv[6], 0, 1),
+		Scene_Range (argv[7], 0, 4), Scene_Range (argv[8], 0, 0.255f));
+}
+
+static void Scene_PositionedSound (int argc, char **argv)
+{
+	vec3_t	origin;
+
+	Scene_Need (argc, 7, argv[2]);
+	Scene_Vector (argv + 3, origin);
+	gi.positioned_sound (origin, &edicts[0], Scene_Int (argv[6], 0, 255), Scene_Sound (argv[7]),
+		Scene_Range (argv[8], 0, 1), Scene_Range (argv[9], 0, 4), 0);
+}
+
+static void Scene_TempEntityMessage (int argc, char **argv)
+{
+	Scene_Message (argc, argv, SVC_TEMP_ENTITY);
+}
+
+static void Scene_AnyMessage (int argc, char **argv)
+{
+	Scene_Message (argc, argv, -1);
+}
+
+static void Scene_CommandLog (int argc, char **argv)
+{
+	Scene_Need (argc, 1, argv[2]);
+	cmdlog = Scene_Int (argv[3], 0, 1);
+}
+
+static void Scene_Guns (int argc, char **argv)
+{
+	Scene_Need (argc, 1, argv[2]);
+	guns = Scene_Int (argv[3], 0, 1);
+}
+
+static void Scene_Teleport (int argc, char **argv)
+{
+	edict_t	*ent;
+
+	Scene_Need (argc, 3, argv[2]);
+	ent = Scene_Player (argv[2]);
+	Scene_Origin (ent, argv + 3);
+	ent->s.event = EV_PLAYER_TELEPORT;
+}
+
+static void Scene_Event (int argc, char **argv)
+{
+	edict_t	*ent;
+
+	Scene_Need (argc, 2, argv[2]);
+	ent = Scene_Entity (argv[3]);
+	ent->inuse = true;
+	ent->s.event = Scene_Int (argv[4], EV_ITEM_RESPAWN, EV_OTHER_TELEPORT);
+	gi.linkentity (ent);
+}
+
+static void Scene_Rates (int argc, char **argv)
+{
+	int		i;
+
+	Scene_Need (argc, 0, argv[2]);
+	for (i = 1; i <= maxclients; i++)
+		if (edicts[i].inuse)
+			PrintRate (&edicts[i]);
+}
+
+static void Scene_Idle (int argc, char **argv)
+{
+	Scene_Need (argc, 0, argv[2]);
+	gi.cvar_forceset ("g_idle", "1");
+}
+
+static void Scene_TablesProbe (int argc, char **argv)
+{
+	Scene_Need (argc, 0, argv[2]);
+	Tables_Probe ();
+}
+
+static void Scene_Portal (int argc, char **argv)
+{
+	Scene_Need (argc, 2, argv[2]);
+	gi.SetAreaPortalState (Scene_Int (argv[3], 1, 1), !strcmp (argv[4], "open"));
+}
+
+static void Scene_BoundsClear (int argc, char **argv)
+{
+	Scene_Need (argc, 0, argv[2]);
+	gi.ClearObjectBoundsCached ();
+	numbounds = 0;
+}
+
+static void Scene_Dead (int argc, char **argv)
+{
+	edict_t	*ent;
+
+	Scene_Need (argc, 1, argv[2]);
+	ent = Scene_Entity (argv[3]);
+	ent->svflags |= SVF_DEADMONSTER;
+	gi.linkentity (ent);
+}
+
+// the solid changes and the entity is not linked again, as a game may do
+static void Scene_Solid (int argc, char **argv)
+{
+	Scene_Need (argc, 2, argv[2]);
+	Scene_Entity (argv[3])->solid = (solid_t)Scene_Int (argv[4], SOLID_NOT, SOLID_BSP);
+}
+
+static void Scene_Unlink (int argc, char **argv)
+{
+	Scene_Need (argc, 1, argv[2]);
+	gi.unlinkentity (Scene_Entity (argv[3]));
+}
+
+// ends the map, changemap MAP by the command gamemap MAP and load NAME by the command load NAME (the save's level is the
+// next map): nothing more runs until the next
+static void Scene_ChangeMap (int argc, char **argv)
+{
+	char	text[MAX_QPATH + 16];
+
+	Scene_Need (argc, 1, argv[2]);
+	if (strlen (argv[3]) >= MAX_QPATH)
+		Scene_Error ("not a map or save name:", argv[3]);
+	snprintf (text, sizeof(text), "%s %s\n", strcmp (argv[2], "load") ? "gamemap" : "load", argv[3]);
+	gi.AddCommandString (text);
+	scene_halted = true;
+}
+
+// the sv verbs (tests/README.md, "The client scenes", lists them with their words): each runs its line, argv[2] the verb
+static const struct
+{
+	const char	*name;
+	void		(*run) (int argc, char **argv);
+} scene_verbs[] =
+{
+	{ "spawn", Scene_Spawn },
+	{ "remove", Scene_Remove },
+	{ "set", Scene_Set },
+	{ "glide", Scene_Glide },
+	{ "cs", Scene_Configstring },
+	{ "model", Scene_Precache },
+	{ "image", Scene_Image },
+	{ "print", Scene_Print },
+	{ "cprint", Scene_ClientPrint },
+	{ "flood", Scene_Flood },
+	{ "center", Scene_Center },
+	{ "layout", Scene_Layout },
+	{ "layout_u", Scene_Layout },
+	{ "cprint_u", Scene_ClientPrintUnreliable },
+	{ "inventory", Scene_Inventory },
+	{ "stuff", Scene_PlayerStuff },
+	{ "beginstuff", Scene_BeginStuff },
+	{ "player", Scene_SetPlayer },
+	{ "sound", Scene_EntitySound },
+	{ "psound", Scene_PositionedSound },
+	{ "tent", Scene_TempEntity },
+	{ "te", Scene_TempEntityMessage },
+	{ "msg", Scene_AnyMessage },
+	{ "mflash", Scene_MuzzleFlash },
+	{ "damage", Scene_Damage },
+	{ "respawn", Scene_Respawn },
+	{ "cmdlog", Scene_CommandLog },
+	{ "guns", Scene_Guns },
+	{ "teleport", Scene_Teleport },
+	{ "event", Scene_Event },
+	{ "rates", Scene_Rates },
+	{ "idle", Scene_Idle },
+	{ "ps", Scene_Ps },
+	{ "wide", Scene_Wide },
+	{ "wideprobe", Scene_WideProbe },
+	{ "moverun", Scene_MoveRun },
+	{ "tables", Scene_Tables },
+	{ "register", Tables_Register },
+	{ "tablesprobe", Scene_TablesProbe },
+	{ "portal", Scene_Portal },
+	{ "bounds", Scene_Bounds },
+	{ "boundsframes", Scene_BoundsFrames },
+	{ "boundsclear", Scene_BoundsClear },
+	{ "shape", Scene_Shape },
+	{ "dead", Scene_Dead },
+	{ "solid", Scene_Solid },
+	{ "unlink", Scene_Unlink },
+	{ "traceent", Scene_TraceEntity },
+	{ "trace", Scene_Trace },
+	{ "tracebad", Scene_TraceBad },
+	{ "fileload", Scene_FileLoad },
+	{ "filekeep", Scene_FileKeep },
+	{ "filesource", Scene_FileSource },
+	{ "filebad", Scene_FileBad },
+	{ "enttable", Scene_EntityTable },
+	{ "dir", Scene_Direction },
+	{ "dirprobe", Scene_DirectionProbe },
+	{ "eshape", Scene_EntityShape },
+	{ "touching", Scene_Touching },
+	{ "sweepent", Scene_SweepEntity },
+	{ "pangles", Scene_PlayerAngles },
+	{ "shapeprobe", Scene_ShapeProbe },
+	{ "partlayout", Scene_PartLayout },
+	{ "elayout", Scene_EntityLayout },
+	{ "layoutprobe", Scene_LayoutProbe },
+	{ "trigger", Scene_Trigger },
+	{ "declaretables", Scene_DeclareTables },
+	{ "changemap", Scene_ChangeMap },
+	{ "load", Scene_ChangeMap }
+};
+
+// runs one sv line
+static void Scene_Run (int argc, char **argv)
+{
+	int		i;
+
+	for (i = 0; i < (int)(sizeof(scene_verbs) / sizeof(scene_verbs[0])); i++)
+		if (!strcmp (argv[2], scene_verbs[i].name))
+		{
+			scene_verbs[i].run (argc, argv);
+			return;
+		}
+	Scene_Error ("not a verb:", argv[2]);
 }
 
 // runs the lines of the map up to this frame
@@ -1874,8 +2618,7 @@ static void Scene_Frame (void)
 		if (Scene_Int (scene_argv[1], 0, 100000) > framenum)
 			return;
 		scene_line = scene_lines[scene_next++].number;
-		if (!Scene_Run (argc, scene_argv))
-			scene_halted = true;
+		Scene_Run (argc, scene_argv);
 	}
 }
 
@@ -1968,7 +2711,7 @@ static void Scene_Load (void)
 			scene_edicts = Scene_Int (scene_argv[3], 1, 0x10000);
 			continue;
 		}
-		last = strcmp (scene_argv[2], "changemap") ? frame : 0;
+		last = Scene_EndsMap (scene_argv[2]) ? 0 : frame;
 		scene_lines[scene_count].text = s;
 		scene_lines[scene_count++].number = n;
 	}
@@ -2229,6 +2972,8 @@ static void Game_SpawnEntities (char *mapname, char *entities, char *spawnpoint)
 	char	text[16], name[MAX_QPATH];
 	int		i;
 
+	entity_table = NULL;	// until the level's enttable line
+	memset (layout_counts, 0, sizeof(layout_counts));
 	gi.FreeTags (TAG_LEVEL);
 	numbounds = 0;		// the server's blocks were level memory
 	level_wide = false;		// every level starts classic
@@ -2272,6 +3017,7 @@ static void Game_SpawnEntities (char *mapname, char *entities, char *spawnpoint)
 		Game_SpawnBrush (&edicts[maxclients + 2], name);
 
 	memset (glides, 0, sizeof(glides));
+	numwatched = 0;
 	scene_halted = false;
 	scene_player = 1;
 	if (scene_on)
@@ -2304,6 +3050,7 @@ static void Game_RunFrame (void)
 	if (scene_on)
 	{
 		Scene_Move ();
+		Scene_Triggers ();
 		Scene_Frame ();
 		return;
 	}
@@ -2356,6 +3103,7 @@ static void Game_Shutdown (void)
 	gi.FreeTags (TAG_GAME);
 	move_table = NULL;		// the table is not used from here (KP-RFC 0002, Section 5)
 	wtab = NULL;
+	entity_table = NULL;
 	level_wide = false;
 	level_tables = false;
 }

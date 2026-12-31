@@ -65,6 +65,38 @@ void CMO_Body (const cmobox_t *box, cmobody_t *body)
 	}
 }
 
+/*
+==================
+CMO_Upright
+==================
+*/
+void CMO_Upright (cmobox_t *box, const vec3_t mins, const vec3_t maxs)
+{
+	int		j;
+
+	for (j=0 ; j<3 ; j++)
+	{
+		VectorClear (box->axis[j]);
+		box->axis[j][j] = 1;
+	}
+	VectorCopy (mins, box->mins);
+	VectorCopy (maxs, box->maxs);
+}
+
+/*
+==================
+CMO_EntityAxes
+==================
+*/
+void CMO_EntityAxes (const vec3_t angles, vec3_t axis[3])
+{
+	vec3_t	turn, right;
+
+	VectorSet (turn, angles[PITCH], angles[YAW], -angles[ROLL]);
+	AngleVectors (turn, axis[0], right, axis[2]);
+	VectorNegate (right, axis[1]);
+}
+
 #define	CMO_PARALLEL	(1.0 / 65536)	// unit directions whose cross product is shorter are parallel
 
 // a brush's hull and its edge directions, found in the scratch of CMO_Separate

@@ -29,7 +29,6 @@ sent. cl_kpnp_null.c stands in for this file in a build without libkpnp.
 #include "../qcommon/movelevel.h"
 #include "kpnp/codec/negotiate.h"
 
-#define	CLK_MAX_TABLE_BYTES	(4 * 1024 * 1024)	// the table values a level may hold (KP-RFC 0003 4.5's default)
 #define	CLK_MAX_MANIFEST	(1024 * 1024)		// a level's manifest
 #define	CLK_VERSION			1					// the KPNP version the connect word offers
 #define	CLK_RESUME_PIECE	(16 * 1024)			// a resumed fetch's held bytes are given back in pieces of this size,
@@ -118,7 +117,7 @@ static void CLK_Limits (kpnp_limits *l)
 	l->rate = kpnp_rate_of (CLK_PlayRate ());
 	l->window = NETKPNP_WINDOW;
 	l->max_message = CLK_MAX_MESSAGE;
-	l->max_table_bytes = CLK_MAX_TABLE_BYTES;
+	l->max_table_bytes = KPNP_TABLE_BYTES;
 	l->max_manifest = CLK_MAX_MANIFEST;
 	l->ack_delay = kpnp_dur_of_ms (CLK_ACK_DELAY_MS);
 	l->max_entities = MAX_EDICTS;

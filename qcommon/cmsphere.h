@@ -46,4 +46,9 @@ qboolean	CMS_Inside (const float *planes, int numsides, int skip, const vec3_t p
 // holds CMH_ScratchDoubles (numsides) doubles. false: the brush's corners cannot be found, or no side has a winding
 qboolean	CMS_Clip (const cmsweep_t *sweep, const float *planes, int numsides, double *scratch, cmsclip_t *out);
 
+// the sweep against a ball about centre whose radius is sweep->radius (the moving sphere's and the ball's together):
+// out as CMS_Clip gives it, face -1, the plane through the contact with the normal from the centre to the sweep's
+// centre there and dist the centre's distance along it plus sweep->radius; start and end inside by distance
+void		CMS_ClipBall (const cmsweep_t *sweep, const vec3_t centre, cmsclip_t *out);
+
 #endif

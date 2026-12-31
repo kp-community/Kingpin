@@ -15,11 +15,12 @@ scenes"). The stub game plays a scene's sv lines on the server, the client runs 
 writes the stream the client reads. Each scene sends well-formed messages only, on the generated content."""
 
 import math
+import re
 import struct
 import sys
 import textwrap
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "movecode"))
@@ -98,6 +99,8 @@ class Scene:
     log_count: dict[str, int] = field(default_factory=dict)  # regular expression -> the number of lines that match it
     once: list[str] = field(default_factory=list)  # console lines that appear exactly once
     last_frame_text: str = ""  # text the last frame line of the client-state log must hold
+    state: list[str] = field(default_factory=list)  # text some line of the client-state log must hold, each
+    state_never: list[str] = field(default_factory=list)  # text no line of the client-state log may hold
     gap_ticks: int = 0  # the longest run of ticks between two frame lines is this long at least, all in the game
     # regular expression -> the number of the client-state log's lines that match it
     state_count: dict[str, int] = field(default_factory=dict)
@@ -5187,6 +5190,110 @@ def kpnp_vehicle_oriented() -> Scene:
     return s
 
 
+# ---- an entity's direction over KPNP (game/kp_entity.h) ----
+# The stub game looks the extension up from a scene line as the level spawns (sv 0 enttable), so that the level declares
+# every group's fields, the direction's among them, and sets a direction with its dir line. The client lists the scene's
+# entries of an entity with host_parts (tests/host/client.c). A custom player's own parts turn by the direction: its
+# yaw, and a third of its pitch; a part that holds a server model (7) keeps the entity's angles. The generated data has
+# no player model, so the own parts draw nothing here; the money bag (RF2_MONEYBAG), an entry of its own (part -3) drawn
+# at the own parts' angles pitched 30 degrees more, shows them.
+
+SERVER_ANGLES = "0.0,45.0,0.0"  # the entity's angles in the scenes below
+BAG = 30  # the money bag's pitch above the own parts'
+
+
+def parts_lines(entity: int, own: tuple[float, float], server: str = SERVER_ANGLES) -> list[str]:
+    """what host_parts prints for a custom player's entity with a money bag: the bag at the own parts' angles own
+    (pitch, yaw) pitched BAG degrees more, part 7 (a server model) at the angles server, both at frame 0, then the
+    end"""
+    bag = f"{own[0] + BAG:.1f},{own[1]:.1f},0.0"
+    return [
+        f"host_parts {entity} part -3 angles {bag} frame 0",
+        f"host_parts {entity} part 7 angles {server} frame 0",
+        f"host_parts {entity} end",
+    ]
+
+
+def direction_level(s: Scene, k: int, *, clear: bool, yaw: int = 90, pitch: int = 30) -> None:
+    """the lines of a level of the direction scenes: the level looks the extension up, entity k is drawn as a custom
+    player (model 255) with a money bag and a server model in part 7, turned to 45 degrees; entity k + 1 is a plain
+    model turned the same way. At server frame 12 both are given the direction yaw, pitch; with clear, entity k loses
+    it at frame 18"""
+    s.sv(0, "enttable")
+    s.sv(0, "spawn", k, BOX, 160, 96, 0)
+    s.sv(0, "set", k, "model", 255)
+    s.sv(0, "set", k, "angles", 0, 45, 0)
+    s.sv(0, "set", k, "renderfx2", 256)
+    s.sv(0, "set", k, "part", 7, TWOBOX, 0)
+    s.sv(0, "spawn", k + 1, BOX, 200, 160, 0)
+    s.sv(0, "set", k + 1, "angles", 0, 45, 0)
+    s.sv(12, "dir", k, yaw, pitch)
+    s.sv(12, "dir", k + 1, yaw, pitch)
+    if clear:
+        s.sv(18, "dir", k, "clear")
+
+
+@scene
+def kpnp_direction() -> Scene:
+    """An entity's direction over KPNP (the stub game looks the extension up as the level spawns, so that the level
+    declares the direction's fields): a second player entity, drawn as a custom player (model 255) with a money bag
+    and a server model in part 7 and turned to 45 degrees, is given the direction yaw 90, pitch 30 with dir and turned
+    to 50 degrees in the same frame. host_parts lists its entries of the scene: before the direction, the money bag
+    (at the own parts' angles, pitched 30 degrees more) and part 7 are at the entity's angles (30, 45, 0 and 0, 45, 0);
+    with it, the own parts take the direction's yaw and a third of its pitch (the bag 40, 90, 0) and part 7, the server
+    model, keeps the entity's angles (0, 50, 0); after dir clear both are at the entity's angles again (30, 50, 0 and
+    0, 50, 0). A plain model given the same direction is listed with the entity's angles throughout (the direction
+    turns a player's own parts only). No twin: protocol 32 sends no direction."""
+    k = KPNP_FIRST
+    s = new_kpnp(kpnp_direction, twin=False)
+    direction_level(s, k, clear=True)
+    s.sv(12, "set", k, "angles", 0, 50, 0)  # with the direction, so that each sample's lines are its own
+    turned = "0.0,50.0,0.0"
+    plain = f"host_parts {k + 1} part -1 angles {SERVER_ANGLES} frame 0"
+    samples = ((70, (0, 45), SERVER_ANGLES), (120, (10, 90), turned), (190, (0, 50), turned))
+    for frame, own, server in samples:
+        s.cl(frame, f"host_parts {k}")
+        s.cl(frame, f"host_parts {k + 1}")
+        s.prints += parts_lines(k, own, server)
+    s.prints += [plain, f"host_parts {k + 1} end"]
+    s.never.append(f"host_parts {k + 1} part -1 angles 10.0")  # the plain model never takes the direction
+    s.log_never += CLOSED_NORMAL
+    return s
+
+
+@scene
+def kpnp_direction_hostile() -> Scene:
+    """kpnp_direction's first level, then a second level whose server declares KP_direction.y and .x as reals
+    (host_kpnp_dirreal, a setting of the host read when a level's classes are declared, as host_kpnp_part is) and stages
+    1e30, 400 and -400 in turn in every snapshot, with the direction set: no angle holds them (a real is read as a
+    direction only from -360 to 360), libkpnp's server refuses NaN and infinities, and a client takes them as no
+    direction. On the first level, which declares angles, the own parts show the direction (the money bag at 40, 90,
+    0). On the second the direction the game sets, yaw 60, pitch 20, never reaches a drawn part: host_parts lists the
+    own parts at the entity's angles (the bag at 30, 45, 0) in every snapshot of the rotation (never at 40 or -40
+    degrees, which 400 and -400 would give if they were taken a turn away), and the connection stays (a print of the
+    last frames arrives and the client is in the game at the end). No twin: protocol 32 sends no direction."""
+    k = KPNP_FIRST
+    s = new_kpnp(kpnp_direction_hostile, frames=560, twin=False)
+    s.cl(5, "set host_kpnp_dirreal 1")
+    direction_level(s, k, clear=False)
+    s.cl(150, f"host_parts {k}")
+    s.prints += parts_lines(k, (10, 90))
+    s.sv(ENTER + 10, "changemap", MAP)
+    direction_level(s, k, clear=False, yaw=60, pitch=20)  # (the second level's lines)
+    for frame in (440, 460, 480, 500):
+        s.cl(frame, f"host_parts {k}")
+    s.prints += parts_lines(k, (0, 45))
+    # the bag had the server sent the game's direction (only if host_kpnp_dirreal did not take hold), and had the
+    # client taken 400 or -400 a turn away
+    s.never += [
+        f"host_parts {k} part -3 angles 36.7,60.0",
+        f"host_parts {k} part -3 angles 43.3,40.0",
+        f"host_parts {k} part -3 angles 16.7,-40.0",
+    ]
+    s.log_never += CLOSED_NORMAL
+    return s
+
+
 # a floor, a kerb 6 units high across the path at x 320, a deck 6 high from x 400 to a ledge at 720, a beam across the
 # path at x 1,024 (its underside 80 above the floor, its top 96) and the end wall at 1,280; y 0 to 256: kerb.py of
 # tests/replay/gen
@@ -5228,4 +5335,674 @@ def kpnp_vehicle_sphere() -> Scene:
     # the foot, the deck, past the ledge, the stop (12 short of the beam at x 1,024; in the hold too), reversed
     s.prints += ["(64 128 64) : 0", "(464 128 70) : 0", "(829 128 64) : 0", "(1012 128 64) : 0", "(993 128 64) : 0"]
     s.never.append("prediction miss")
+    return s
+
+
+# ---- an entity's own shape over KPNP (game/kp_entity.h) ----
+# The stub game looks the extension up from a scene line as the level spawns (sv 0 enttable), so that the level declares
+# every group's fields, the shape's among them, and gives an entity a shape with its eshape line. The entities are made
+# with the stub game's shape verb (a solid box: the upright box the entity collides as without a shape, and the one a
+# protocol 32 client predicts with), set with a model and angles, and then given the shape. The engine's own Pmove walks
+# the player into them from the room's west end, one trip for each lane: the player is put at x 48 and walks forward for
+# 1.6 seconds (the end wall of the room is at x 256). A turned or off-centre shape stops the player where the upright
+# box would not, or lets it by where the upright box would stop it. Every figure below is the shape's geometry worked
+# out by hand (the player's box is 32 wide and 72 high, its view 36 above its origin, which rests at z 24; a stop is a
+# hair short of the face, and the position is truncated to an eighth, so a face at 144 gives an origin of 127.875 and
+# viewpos 127).
+
+SHAPE_TRIP = 24  # the server frames from the start of a trip to the next (a server frame is 10 host frames)
+SHAPE_START = 48  # the x the player is put at
+
+
+def shape_entity(s: Scene, k: int, origin: tuple[int, int, int], model: str, upright: tuple[int, ...]) -> None:
+    """entity k, a solid box (upright: its six mins and maxs) at origin and drawn with model, from server frame 0"""
+    s.sv(0, "shape", k, "bbox", *origin, 0, *upright)
+    s.sv(0, "set", k, "model", model)
+
+
+def shape_level(s: Scene) -> None:
+    """the level of the shape scenes: the level looks the extension up, and four entities in the first room, each in
+    its own strip of y so that no lane passes another's:
+    - 4: a box turned about its forward axis, rolled 30.1 degrees (positive roll raises the right side, so the left side
+      is lowered), whose shape is off-centre, y 0 to 32 in its own frame, 84 above the floor; drawn as the two-box
+      model rolled the same way. Rolled, the box's left end comes down to 68: past the player's head (72) except in a
+      strip of y 20.8 to 30 left of the origin, which only the lowered end reaches. Unrolled, centred or rolled the
+      other way, no part of it comes below 84
+    - 5: a ball of radius 24 centred 94 above the floor: its lowest point is 70, and it reaches below the head (72) only
+      within 9.6 of its axis; its box (24 each way) reaches the head within the box's 24
+    - 6: a ball of radius 24 centred at 36, which the player's front meets at its extreme point
+    - 7: a box 32 square turned 45 degrees about the vertical, whose upright box is 32 square: the player's corner
+      slides along its face"""
+    s.sv(0, "enttable")
+    shape_entity(s, KPNP_FIRST, (160, 120, 84), TWOBOX, (-16, -16, 0, 16, 16, 24))
+    s.sv(0, "set", KPNP_FIRST, "angles", 0, 0, 30.1)
+    s.sv(0, "eshape", KPNP_FIRST, "box", -16, 0, 0, 16, 32, 24)
+    shape_entity(s, KPNP_FIRST + 1, (160, 200, 94), BALL, (-24, -24, -24, 24, 24, 24))
+    s.sv(0, "eshape", KPNP_FIRST + 1, "ball", 0, 0, 0, 24)
+    shape_entity(s, KPNP_FIRST + 2, (100, 188, 36), BALL, (-24, -24, -24, 24, 24, 24))
+    s.sv(0, "eshape", KPNP_FIRST + 2, "ball", 0, 0, 0, 24)
+    shape_entity(s, KPNP_FIRST + 3, (160, 52, 8), TWOBOX, (-16, -16, -8, 16, 16, 40))
+    s.sv(0, "set", KPNP_FIRST + 3, "angles", 0, 45, 0)
+    s.sv(0, "eshape", KPNP_FIRST + 3, "box", -16, -16, -8, 16, 16, 40)
+    s.sv(ENTER, "ps", "pm_type", "normal")
+    s.sv(ENTER, "ps", "gravity", 800)
+
+
+def shape_trip(s: Scene, n: int, y: int, view: str | None) -> None:
+    """trip n of a shape scene (from 0): the player is put at x 48, y y, on its feet by 0.3 seconds, with cl_showmiss on
+    from then (a placement is not a miss), walks forward from 0.5 seconds for 1.6 seconds, and viewpos (view, when
+    given, is the line it prints) is read while it still walks, as it stands against what stopped it"""
+    start = ENTER + SHAPE_TRIP * n
+    host = 10 * start
+    s.sv(start, "ps", "origin", SHAPE_START, y, 40)
+    s.cl(host + 30, "set cl_showmiss 1")
+    s.cl(host + 50, "+forward")
+    s.cl(host + 210, "viewpos")
+    s.cl(host + 215, "-forward")
+    s.cl(host + 225, "set cl_showmiss 0")
+    if view:
+        s.prints.append(view)
+
+
+# the trips of kpnp_entity_shape: the lane's y and what the view reads there (x, y, 60: view 36 above the origin at 24)
+SHAPE_TRIPS = (
+    (145, "(127 145 60) : 0"),  # 4's lowered end: stopped by its end face at 144 (the upright box is 84 up: free)
+    (95, "(231 95 60) : 0"),  # beside it on the raised side: free past it, to the door's face at x 248
+    (232, "(282 232 60) : 0"),  # under 5's rounded bottom, past its axis by 32: free (its box reaches the head)
+    (188, "(59 188 60) : 0"),  # head on to 6: stopped by its extreme point at 76 (a hair short of 60)
+    (28, "(273 -2 60) : 0"),  # 7: slides along its face to the right and walks on past it; its box stops it at x 127
+)
+
+
+@scene
+def kpnp_entity_shape() -> Scene:
+    """An entity's own shape over KPNP (the stub game looks the extension up as the level spawns, so that the level
+    declares the shape's fields, and gives four entities a shape with eshape): the client walks the engine's Pmove into
+    each, and predicts with the shape the snapshot carries. The first entity is a box rolled 30.1 degrees (a visible
+    model, drawn rolled the same way) whose shape is off-centre, y 0 to 32 in its own frame, 84 above the floor, so that
+    its raised side and its lowered side differ: rolled, its lowered left end comes down to 68 and meets the head of a
+    player who walks into it on that side (the view stops at the end face, x 127); on the raised side, where an unrolled
+    or centred box, or one rolled the other way, would block, or where nothing holds it, the player walks by to the
+    door's face (x 231; gen_rooms' walls have no brushes, only its floor and door do). A ball whose lowest point is 70
+    lets the player by under its rounded side where its box (24 each way) would stop the head, and stops it head on at
+    its extreme point; a box turned 45 degrees about the vertical (an angle 16 bits hold exactly, where 30.1 is not)
+    slides the player along its face to the right and lets it walk on past, where its upright box stops it at x 127.
+    Every trip's view is pinned (viewpos), the client predicts without a miss on every trip, and no line of the log
+    shows one (cl_showmiss is on while the player walks). The prints are worked out from the shapes; the picture shows
+    the first entity's model rolled and the client against it. No twin: protocol 32 predicts the upright box."""
+    s = new_kpnp(kpnp_entity_shape, frames=10 * (ENTER + SHAPE_TRIP * len(SHAPE_TRIPS)) + 40, twin=False)
+    shape_level(s)
+    for n, (y, view) in enumerate(SHAPE_TRIPS):
+        shape_trip(s, n, y, view)
+    # the client holds each shape as the game set it (a ball as its cube)
+    s.state += [" shape=1,-16,0,0,16,32,24", " shape=2,-24,-24,-24,24,24,24", " shape=1,-16,-16,-8,16,16,40"]
+    s.never.append("prediction miss")
+    s.log_never += CLOSED_NORMAL
+    return s
+
+
+@scene
+def p32_entity_shape() -> Scene:
+    """A protocol 32 client on kpnp_entity_shape's level: it is sent the upright box (the entity's packed solid) of each
+    entity, and predicts with it. It walks into the first entity's lowered end, where the server's shape stops its head
+    and the upright box, 84 up, does not, and along the turned box's face: the server's snapshots correct it, and
+    the structured log holds the prediction misses cl_showmiss prints (the expected behaviour: the shape is the server's
+    and the KPNP clients'). The protocol 32 client is sent no more than it was before shapes."""
+    s = new(p32_entity_shape, frames=10 * (ENTER + SHAPE_TRIP * 2) + 40)
+    s.localtwin = False  # over KPNP the client predicts with the shape and misses nothing
+    shape_level(s)
+    shape_trip(s, 0, SHAPE_TRIPS[0][0], None)
+    shape_trip(s, 1, SHAPE_TRIPS[4][0], None)
+    s.log.append(PREDICTION_MISSED)
+    return s
+
+
+@scene
+def kpnp_vehicle_shape() -> Scene:
+    """The example vehicle module against shapes. On the first level the bike rides at full throttle along the room, in
+    the lane 30 to the left of a box rolled 30 degrees that hangs 92 above the floor, whose shape is off-centre (y 0 to
+    32 in its own frame; the entity's own upright box is 8 each way and 24 high, and lies beside the lane): the shape's
+    lowered left end comes down to 76, above the body's top (72) and into the rider's head (a sphere of 12 centred 64
+    above the origin, so from 76 to 100). The body passes under; the head meets the end face at x 220 and the bike stops
+    with its origin 12 short of it (viewpos 208, twice: the module crashes the bike there and holds it, and it is still
+    there while the throttle stays down). The upright box would not have been in the head's way. On the second level
+    the bike rides at a plate lying on its side, 256 long, 32 high and 16 thick, turned 30 degrees about the vertical
+    and rolled 90, hanging 56 above the floor, whose 16 of thickness lie on the lane's side and whose near end reaches
+    into the lane: the body's front corner meets the plate's face near that end and the module crashes the bike there,
+    its origin at x 94 (viewpos 94, twice), where the plate's upright box (8 each way and 32 high about its middle)
+    would have let it ride on to x 198. Both prints are worked out from the shapes. The client predicts with the module
+    through the shapes of its own world and misses nothing on either level (cl_showmiss is on from each placement to
+    the end of its drive). No twin: protocol 32 sends the upright box."""
+    s = new_kpnp(kpnp_vehicle_shape, frames=900, twin=False)
+    with_vehicle(s)
+    s.sv(0, "enttable")
+    shape_entity(s, KPNP_FIRST, (236, 98, 92), TWOBOX, (-8, -8, 0, 8, 8, 24))
+    s.sv(0, "set", KPNP_FIRST, "angles", 0, 0, 30)
+    s.sv(0, "eshape", KPNP_FIRST, "box", -16, 0, 0, 16, 32, 24)
+    in_vehicle(s, PM_BIKE, VEHICLE_START)
+    s.cl(130, "set cl_showmiss 1")
+    for frame, command in ((140, "+forward"), (300, "viewpos"), (340, "viewpos"), (345, "-forward")):
+        s.cl(frame, command)
+    s.cl(350, "set cl_showmiss 0")  # the next placement is not a miss
+    s.sv(40, "changemap", MAP)
+    s.sv(0, "enttable")  # (the second level's lines)
+    shape_entity(s, KPNP_FIRST, (230, 150, 56), TWOBOX, (-8, -8, -16, 8, 8, 16))
+    s.sv(0, "set", KPNP_FIRST, "angles", 0, 30, 90)
+    s.sv(0, "eshape", KPNP_FIRST, "box", -128, -16, 0, 128, 16, 16)
+    in_vehicle(s, PM_BIKE, VEHICLE_START)
+    s.cl(550, "set cl_showmiss 1")
+    for frame, command in ((560, "+forward"), (800, "viewpos"), (840, "viewpos"), (845, "-forward")):
+        s.cl(frame, command)
+    s.prints += ["(208 128 64) : 0", "(94 128 64) : 0"]
+    s.never.append("prediction miss")
+    return s
+
+
+def shape_hostile(f: Callable[[], Scene], setting: int) -> Scene:
+    """a scene f whose level the server declares with host_kpnp_shapereal set to setting before the game starts (a
+    setting of the host, read when a level's classes are declared and as each shape is staged): a box 48 square whose
+    shape is the same box (so that the server stops the player where the client's packed box does) at x 160"""
+    s = new_kpnp(f, frames=560, twin=False)
+    s.settings = (f"host_kpnp_shapereal {setting}",)
+    s.sv(0, "enttable")
+    shape_entity(s, KPNP_FIRST, (160, 60, 8), TWOBOX, (-24, -24, -8, 24, 24, 40))
+    s.sv(0, "eshape", KPNP_FIRST, "box", -24, -24, -8, 24, 24, 40)
+    return s
+
+
+@scene
+def kpnp_shape_hostile() -> Scene:
+    """A server that declares the shape's six lengths as reals (host_kpnp_shapereal 1, wrapping MSG_KpnpShapeRow as
+    kpnp_direction_hostile does the direction's row) and stages in turn, in every snapshot, a box of 1e30 each way, a
+    box of 5000 each way, a ball whose cube has unequal sides, a box with no thickness in z and a shape of kind 9
+    (libkpnp's server refuses NaN and infinities: those are unit and fuzz cases). The entity's own shape is a box the
+    size of its upright box. The client takes none of them as a shape: it predicts the packed box, the player walks at
+    it and stops 16 short of its face (x 119: a shape of 5000, 1e30 or a ball's cube would stop it elsewhere or leave
+    it inside), with no prediction miss, and the connection stays (the client is in the game at the end). No twin:
+    protocol 32 sends no shape."""
+    s = shape_hostile(kpnp_shape_hostile, 1)
+    s.sv(ENTER, "ps", "pm_type", "normal")  # the player walks at the box from x 48 along its middle
+    s.sv(ENTER, "ps", "gravity", 800)
+    s.sv(ENTER, "ps", "origin", SHAPE_START, 60, 40)
+    s.cl(130, "set cl_showmiss 1")
+    for frame, command in ((140, "+forward"), (300, "viewpos"), (305, "-forward")):
+        s.cl(frame, command)
+    s.prints.append("(119 60 60) : 0")
+    s.state_never += [" shape=1,", " shape=2,"]  # none of the rows is taken as a shape
+    s.never.append("prediction miss")
+    s.log_never += CLOSED_NORMAL
+    return s
+
+
+@scene
+def kpnp_shape_hostile_kind() -> Scene:
+    """A server that declares KP_shape.kind as a real (host_kpnp_shapereal 2) and stages 300 in it: no byte holds
+    it, so libkpnp's client cannot hold the snapshot and the client closes the connection with reason 7 (cannot hold),
+    never reason 1 (protocol), with the line the client prints for a value it cannot hold. The setting is changed back
+    after the close, the entity's own kind (a whole value, which the byte holds) is staged from then on, and the client,
+    which joins its own server again, is in the game at the end (no twin)."""
+    s = shape_hostile(kpnp_shape_hostile_kind, 2)
+    s.cl(60, "set host_kpnp_shapereal 0")  # after the first close
+    s.prints.append("a snapshot holds a value this client cannot")
+    s.log += [CLIENT_CLOSED + r".* reason=cannot_hold "]
+    s.log_never += [r"ev=kpnp\.closed .*reason=protocol"]
+    s.state.append(" shape=1,-24,-24,-8,24,24,40")  # after the rejoin, the entity's own box (300 was never held)
+    return s
+
+
+# ---- an entity's part layout over KPNP (game/kp_entity.h) ----
+# The stub game looks the extension up from a scene line as the level spawns (sv 0 enttable), defines the level's
+# layouts with partlayout lines (sv 0 partlayout L PARTS TURN YF PF YMIN YMAX PMIN PMAX PX PY PZ OX OY OZ FRULE FRAME, a
+# group appended to layout L) and gives an entity its layout number with elayout. The client lists the scene's entries
+# of an entity with host_parts N origin (tests/host/client.c): the part's number as KP_SceneEntity gives it (the
+# entity's own model -1, the attached money bag -3), its origin and angles in tenths and the frame it is drawn at. The
+# generated data has no player model, so a custom player (model 255) draws only its attached model and the server models
+# in its parts.
+#
+# The expected lines come from the pose game/kp_entity.h defines ("The pose"), worked out below by Body.draw
+# from the same groups the scene lines send. For an entity drawn at origin O with angles A and the frame E of
+# AngleVectors (pitch, yaw, -roll) (x forward, y left, z up), scale 0 (the model neither grown nor lifted):
+# - the local turn of a group that turns by the direction: the direction's forward vector, along E's axes as (f, l, u):
+#   y = atan2 (l, f), p = -atan2 (u, sqrt (f * f + l * l)); then y = clamp (yaw factor * y) and
+#   p = clamp (pitch factor * p) within the group's clamps.
+#   A group that turns as the entity, or has no direction to turn by, has no turn
+# - the group's frame G: the axes of the model angles (p, y, 0) taken along E's axes; its angles are G's model angles
+# - the group's origin: O + E (pivot + offset) - G pivot; with no turn O + E offset, and the angles are A
+# - the frame: the entity's, or the group's fixed frame; the attached model is always drawn at frame 0
+# The client's own drawing of a custom player: its attached model turns by the direction with a factor of 1 on the yaw
+# and a third on the pitch (no pivot, no offset) and is pitched 30 degrees more; its server models keep the entity's
+# angles at frame 0. The attached model's offset (-18 forward, 14 up, -4 right, along the angles of the group when the
+# group turned by a direction, else the entity's own) lies on top of its group's origin.
+
+Vec = tuple[float, float, float]
+Axes = tuple[Vec, Vec, Vec]  # forward, left, up
+PART_WHOLE, PART_BAG = -1, -3  # the part numbers host_parts prints for an entity's own model and its attached model
+BIT_MODEL, BIT_ATTACHED = 1 << 8, 1 << 9  # a group's part mask: the entity's own model, the attached models
+BAG_PITCH = 30  # the attached model's pitch above its group's
+PITCH_SHARE = 1 / 3  # the share of the direction's pitch the client's own drawing gives a custom player's parts
+LEVEL_EPSILON = 1e-6  # the square of a forward axis's level length below which the axis is vertical
+HALF_TURN, FULL_TURN = 180, 360
+TENTH_MARGIN = 0.03  # how near a rounding tie (in tenths) a printed value may lie: the client works in float
+
+
+def vadd(a: Vec, b: Vec, scale: float = 1.0) -> Vec:
+    return (a[0] + scale * b[0], a[1] + scale * b[1], a[2] + scale * b[2])
+
+
+def combine(axes: Axes, v: Vec) -> Vec:
+    """the vector v given along axes, in the frame the axes are given in"""
+    out: Vec = (0.0, 0.0, 0.0)
+    for axis, part in zip(axes, v, strict=True):
+        out = vadd(out, axis, part)
+    return out
+
+
+def angle_vectors(angles: Vec) -> Axes:
+    """q_shared.c's AngleVectors: forward, right and up of a pitch, yaw and roll in degrees"""
+    p, y, r = (math.radians(a) for a in angles)
+    sp, cp, sy, cy, sr, cr = math.sin(p), math.cos(p), math.sin(y), math.cos(y), math.sin(r), math.cos(r)
+    return (
+        (cp * cy, cp * sy, -sp),
+        (-sr * sp * cy + cr * sy, -sr * sp * sy - cr * cy, -sr * cp),
+        (cr * sp * cy + sr * sy, cr * sp * sy - sr * cy, cr * cp),
+    )
+
+
+def model_axes(angles: Vec) -> Axes:
+    """the axes (forward, left, up) a model with these angles is drawn along: the roll is the other way to a view's"""
+    f, right, u = angle_vectors((angles[0], angles[1], -angles[2]))
+    return f, (-right[0], -right[1], -right[2]), u
+
+
+def model_angles(axes: Axes) -> Vec:
+    """the model angles of the axes: the pitch from -90 to 90 from the forward axis's fall against its level length"""
+    f, left, u = axes
+    level = f[0] * f[0] + f[1] * f[1]
+    pitch = math.degrees(math.atan2(-f[2], math.sqrt(level)))
+    if level < LEVEL_EPSILON:
+        return (pitch, math.degrees(math.atan2(-left[0], left[1])), 0.0)
+    return (pitch, math.degrees(math.atan2(f[1], f[0])), math.degrees(math.atan2(-left[2], u[2])))
+
+
+def wrap180(a: float) -> float:
+    a = math.fmod(a, FULL_TURN)
+    return a - FULL_TURN if a > HALF_TURN else a + FULL_TURN if a <= -HALF_TURN else a
+
+
+def tenths(v: float) -> float:
+    """v as host_parts prints it: in tenths, rounded as the client does. A value this near a tie is refused (the client
+    works in float, so it could print the other tenth)"""
+    x = v * 10 + 0.5
+    if abs(x - round(x)) < TENTH_MARGIN:
+        msg = f"{v} lies at a rounding tie of the printed tenths"
+        raise ValueError(msg)
+    return math.floor(x) / 10
+
+
+@dataclass(frozen=True)
+class Group:
+    """one group of a layout (kp_entity_layout_group_t): the parts it holds (a mask), how it turns, its pivot and
+    offset, and the frame its model parts and the entity's own model are drawn at (the entity's, or fixed)"""
+
+    parts: int
+    turn: int = 0  # 0 as the entity, 1 by the direction
+    yaw_factor: float = 1.0
+    pitch_factor: float = 1.0
+    yaw: tuple[float, float] = (-180.0, 180.0)
+    pitch: tuple[float, float] = (-90.0, 90.0)
+    pivot: Vec = (0.0, 0.0, 0.0)
+    offset: Vec = (0.0, 0.0, 0.0)
+    fixed: int | None = None
+
+    def words(self) -> list[object]:
+        """the words of a partlayout line after the layout's number"""
+        rule = 0 if self.fixed is None else 1
+        return [self.parts, self.turn, self.yaw_factor, self.pitch_factor, *self.yaw, *self.pitch, *self.pivot,
+                *self.offset, rule, self.fixed or 0]  # fmt: skip
+
+
+# the client's own drawing of a custom player's attached model, as a group
+OWN_TURN = Group(BIT_ATTACHED, turn=1, pitch_factor=PITCH_SHARE)
+
+
+@dataclass(frozen=True)
+class Pose:
+    origin: Vec
+    angles: Vec
+    turned: bool  # the group turned by a direction
+
+
+def group_pose(origin: Vec, angles: Vec, direction: tuple[float, float] | None, g: Group) -> Pose:
+    """the pose of group g on an entity drawn at origin with angles and the direction (pitch, yaw), or none"""
+    e = model_axes(angles)
+    turned = g.turn == 1 and direction is not None
+    y = p = 0.0
+    if turned and direction:
+        d = angle_vectors((direction[0], direction[1], 0))[0]
+        f, left, u = (sum(a * b for a, b in zip(d, axis, strict=True)) for axis in e)
+        level = f * f + left * left
+        y = math.degrees(math.atan2(left, f)) if level >= LEVEL_EPSILON else wrap180(direction[1] - angles[1])
+        p = -math.degrees(math.atan2(u, math.sqrt(level)))
+        y = min(max(g.yaw_factor * y, g.yaw[0]), g.yaw[1])
+        p = min(max(g.pitch_factor * p, g.pitch[0]), g.pitch[1])
+    if y == 0 and p == 0:
+        return Pose(vadd(origin, combine(e, g.offset)), angles, turned)
+    turn = model_axes((p, y, 0.0))
+    axes: Axes = (combine(e, turn[0]), combine(e, turn[1]), combine(e, turn[2]))  # G, in the world's frame
+    shift = vadd(combine(e, vadd(g.pivot, g.offset)), combine(axes, g.pivot), -1)
+    return Pose(vadd(origin, shift), model_angles(axes), turned)
+
+
+@dataclass(frozen=True)
+class Entry:
+    """a line of host_parts: a part's number, origin, angles and frame"""
+
+    part: int
+    origin: Vec
+    angles: Vec
+    frame: int
+
+    def where(self) -> str:
+        return ",".join(f"{tenths(v):.1f}" for v in self.origin)
+
+    def line(self, number: int, *, origin: bool) -> str:
+        where = f" origin {self.where()}" if origin else ""
+        angles = ",".join(f"{tenths(wrap180(a)):.1f}" for a in self.angles)
+        return f"host_parts {number} part {self.part}{where} angles {angles} frame {self.frame}"
+
+
+@dataclass(frozen=True)
+class Body:
+    """an entity as the scene sees it: where it is drawn, what it holds and the layout and direction it has"""
+
+    number: int
+    origin: Vec
+    angles: Vec
+    frame: int = 0
+    custom: bool = False  # drawn as a custom player (model 255), with its attached model when bag is set
+    bag: bool = False
+    parts: tuple[int, ...] = ()  # the parts that hold a server model
+    layout: tuple[Group, ...] = ()  # the groups of the entity's layout; none: no layout
+    direction: tuple[float, float] | None = None  # pitch, yaw
+
+    def group_of(self, bit: int) -> Group | None:
+        return next((g for g in self.layout if g.parts & bit), None)
+
+    def attached(self) -> Entry:
+        """the attached model: at its group's origin and angles pitched BAG_PITCH more, at frame 0, its offset along the
+        group's angles when the group turned by a direction (else the entity's)"""
+        pose = group_pose(self.origin, self.angles, self.direction, self.group_of(BIT_ATTACHED) or OWN_TURN)
+        f, right, u = angle_vectors(pose.angles if pose.turned else self.angles)
+        v = vadd(vadd((0.0, 0.0, 0.0), f, -18), u, 14)
+        origin = vadd(vadd(pose.origin, v), right, -4)
+        return Entry(PART_BAG, origin, (pose.angles[0] + BAG_PITCH, pose.angles[1], pose.angles[2]), 0)
+
+    def model(self, part: int, bit: int) -> Entry:
+        """a model of the entity: in its group when it has one, else as the client draws it without (a custom player's
+        server model at the entity's angles and frame 0, any other model at the entity's pose and frame)"""
+        g = self.group_of(bit)
+        if g is None:
+            return Entry(part, self.origin, self.angles, 0 if self.custom else self.frame)
+        pose = group_pose(self.origin, self.angles, self.direction, g)
+        return Entry(part, pose.origin, pose.angles, self.frame if g.fixed is None else g.fixed)
+
+    def draw(self) -> list[Entry]:
+        """the entity's entries in the scene's order"""
+        out = [self.attached()] if self.custom and self.bag else []
+        out += [] if self.custom else [self.model(PART_WHOLE, BIT_MODEL)]
+        return out + [self.model(part, 1 << part) for part in self.parts]
+
+    def lines(self, *, origin: bool = True) -> list[str]:
+        """what host_parts prints for the entity"""
+        return [e.line(self.number, origin=origin) for e in self.draw()] + [f"host_parts {self.number} end"]
+
+
+def spawn_body(s: Scene, b: Body, model: str = BOX) -> None:
+    """the lines that make the entity at frame 0 (a custom player has the money bag when it has bag, a server model
+    in each of its parts, and the frame and angles); its layout number comes in a line of its own"""
+    s.sv(0, "spawn", b.number, model, *b.origin)
+    if b.custom:
+        s.sv(0, "set", b.number, "model", 255)
+    s.sv(0, "set", b.number, "angles", *b.angles)
+    if b.frame:
+        s.sv(0, "set", b.number, "frame", b.frame)
+    if b.bag:
+        s.sv(0, "set", b.number, "renderfx2", 256)
+    for part in b.parts:
+        s.sv(0, "set", b.number, "part", part, TWOBOX, 0)
+
+
+def layout_lines(s: Scene, layouts: dict[int, tuple[Group, ...]]) -> None:
+    """the level's frame-0 lines that look the extension up (so that the level declares the layouts' table and the
+    layout field) and define each layout"""
+    s.sv(0, "enttable")
+    for number, groups in layouts.items():
+        for g in groups:
+            s.sv(0, "partlayout", number, *g.words())
+
+
+def sample(s: Scene, frame: int, *bodies: Body, origin: bool = True) -> None:
+    """host_parts of each entity at host frame frame, and the lines it must print"""
+    for b in bodies:
+        s.cl(frame, f"host_parts {b.number}" + (" origin" if origin else ""))
+        s.prints += b.lines(origin=origin)
+
+
+# the layouts of the scenes. 1: a custom player's, three groups (the entity's lower parts and a server model in part 7
+# moved 8 ahead and 4 down, and the parts that follow the direction about a point 16 up); 2: a plain model's own model
+# as the entity and its part 0 by the direction about a point 8 ahead; 3: a custom player's part 7 alone
+OFFSET = (8.0, 0.0, -4.0)
+PLAYER_LAYOUT = (
+    Group(1 << 2, offset=OFFSET),
+    Group(1 << 7, offset=OFFSET, fixed=1),
+    # parts 0, 1, 3 and the attached models
+    Group(0x20B, turn=1, pitch_factor=0.5, yaw=(-60.0, 60.0), pivot=(0.0, 0.0, 16.0), offset=OFFSET),
+)
+PLAIN_LAYOUT = (Group(BIT_MODEL), Group(1 << 0, turn=1, pivot=(8.0, 0.0, 0.0)))
+SEVEN_LAYOUT = (Group(1 << 7, offset=OFFSET, fixed=1),)
+CUSTOM_PARTS = (0, 2, 7)  # the custom players' parts that hold a server model
+
+
+@scene
+def kpnp_part_layout() -> Scene:
+    """An entity's part layout over KPNP (the stub game looks the extension up as the level spawns, so that the level
+    declares the layout table and the entity field, sets three layouts and gives three entities their numbers).
+    Entity 4 is a custom player (model 255) at (160, 96.125, 0), turned to 45 degrees, at frame 3, with a money bag
+    and a server model in parts 0, 2 and 7; its layout holds part 2 (turns as the entity, the entity's frame, offset
+    8 ahead and 4 down), part 7 (as the entity, fixed frame 1, the same offset) and parts 0, 1, 3 and the attached
+    model (turn by the direction: yaw factor 1 within 60 degrees either way, pitch factor 0.5, pivot 16 up, the same
+    offset, the entity's frame). Entity 5 is a plain model at (200, 160, 0) at frame 2 with a server model in part
+    0; its layout holds the model (as the entity) and part 0 (turn by the direction, factors 1 and 1, pivot 8
+    ahead). Entity 6 is a custom player like entity 4 whose layout holds part 7 alone (as the entity, fixed frame 1,
+    offset 8 ahead and 4 down), so that its other parts and its money bag are drawn as the client draws a custom
+    player without a layout. The prints are the pose of game/kp_entity.h worked out by Body.draw above. Sampled
+    at host frames 70 (no direction: the groups that turn by it do not turn, so the parts of entity 4 sit at the
+    entity's angles, 8 ahead and 4 down of the origin, parts 0 and 2 and the model at the entity's frame, 3 and 2,
+    part 7 at frame 1 and the money bag at frame 0), 150 (the direction yaw 90, pitch 30 given at frame 12: entity
+    4's turn group takes 45 degrees of yaw, 15 of pitch, about the pivot, and its bag follows it; entity 5's part 0
+    turns 45 and 30 about the point ahead; entity 6's bag and server models in parts 0 and 2 keep the client's own
+    drawing, the bag turned to yaw 90 and a third of the pitch, the server models at the entity's angles and frame
+    0, while its part 7 draws as the group), 220 (entity 4 given yaw 150, pitch -20 at frame 18: 105 degrees of
+    turn, held at 60, and -10 of pitch) and 300 (entity 4's layout number taken away at frame 26: every model of it
+    is drawn as the client's own, the bag turned to yaw 150, pitch -6.7 and 30 more). Then a second level, whose
+    lines look nothing up (no direction, no layout): the custom player at (96, 64, 0) has its yaw changed every 2
+    frames between 135 and 45 degrees. While the angles lerp, the money bag's origin is the offset along the
+    entity's state angles (the client's own offset, as before layouts), at the end of one of the two turns, never
+    the offset along the lerped angles it is drawn at (a line with the bag's yaw between 135 and 45 degrees holds
+    one of the two origins); the server model in part 7 is at the entity's origin, with no offset and at frame 0,
+    and when the angles have settled (45) every line is the client's own drawing. No twin: protocol 32 sends no
+    layout."""
+    k = KPNP_FIRST
+    player = Body(k, (160, 96.125, 0), (0, 45, 0), 3, custom=True, bag=True, parts=CUSTOM_PARTS, layout=PLAYER_LAYOUT)
+    plain = Body(k + 1, (200, 160, 0), (0, 45, 0), 2, parts=(0,), layout=PLAIN_LAYOUT)
+    seven = Body(k + 2, (120, 160, 0), (0, 45, 0), 3, custom=True, bag=True, parts=CUSTOM_PARTS, layout=SEVEN_LAYOUT)
+    s = new_kpnp(kpnp_part_layout, frames=960, twin=False)
+    layout_lines(s, {1: PLAYER_LAYOUT, 2: PLAIN_LAYOUT, 3: SEVEN_LAYOUT})
+    for b in (player, plain, seven):
+        spawn_body(s, b)
+    for b, layout in ((player, 1), (plain, 2), (seven, 3)):
+        s.sv(0, "elayout", b.number, layout)
+        s.sv(12, "dir", b.number, 90, 30)
+    s.sv(18, "dir", k, 150, -20)
+    s.sv(26, "elayout", k, 0)
+    s.state.append(" partlayout=1")  # the client-state log holds the number the client was sent
+    bodies = (player, plain, seven)
+    sample(s, 70, *bodies)
+    turned = [replace(b, direction=(30, 90)) for b in bodies]
+    sample(s, 150, *turned)
+    sample(s, 220, replace(player, direction=(-20, 150)))
+    sample(s, 300, replace(player, direction=(-20, 150), layout=()))
+    # the second level: the money bag mid-lerp, then settled
+    s.sv(36, "changemap", MAP)
+    bag = Body(k, (96, 64, 0), (0, 45, 0), custom=True, bag=True, parts=(7,))
+    s.sv(0, "spawn", k, BOX, *bag.origin)
+    s.sv(0, "set", k, "model", 255)
+    s.sv(0, "set", k, "angles", *bag.angles)
+    s.sv(0, "set", k, "renderfx2", 256)
+    s.sv(0, "set", k, "part", 7, TWOBOX, 0)
+    for i, frame in enumerate(range(14, 41, 2)):
+        s.sv(frame, "set", k, "angles", 0, 135 if i % 2 == 0 else 45, 0)
+    origins = "|".join(re.escape(replace(bag, angles=(0, yaw, 0)).attached().where()) for yaw in (135, 45))
+    for frame in range(590, 711, 7):
+        s.cl(frame, f"host_parts {k} origin")
+    s.log.append(rf"host_parts {k} part -3 origin (?:{origins}) angles 30\.0,(?!135\.0,|45\.0,)\S+,0\.0 frame 0")
+    s.cl(900, f"host_parts {k} origin")
+    s.prints += replace(bag).lines()
+    s.never += [f"host_parts {k} part 7 origin 101.7,69.7,-4.0", f"host_parts {k} part 7 origin 90.3,69.7,-4.0"]
+    s.log_never += CLOSED_NORMAL
+    return s
+
+
+@scene
+def kpnp_part_layout_tilt() -> Scene:
+    """What a turn by the direction is on a tilted entity: the direction is taken along the entity's own axes (its
+    local turn), so the group's forward axis lies along the direction whatever the entity's tilt, and the group's
+    roll is what that turn leaves. Entity 4 is a plain model pitched 20, turned to 55 and rolled 30, with a server
+    model in part 0, whose layout holds part 0 alone (turn by the direction, factors 1 and 1, open clamps, no pivot
+    or offset); entity 5 is a custom player tilted the same way, with a money bag and a server model in part 7, that
+    has a direction and no layout, so that the client draws it as it does without one. Before the direction (host
+    frame 70) every model is at the entity's angles (20, 55, 30), the bag pitched 30 more (50, 55, 30). With the
+    direction yaw 90, pitch 30 (given at frame 12), sampled at 150: part 0 of entity 4 is drawn with pitch 30 and
+    yaw 90, the direction's own, and the roll its local turn leaves, and its own model, which no group holds, stays
+    at the entity's angles; entity 5's server model stays at the entity's angles at frame 0, and its bag follows the
+    client's own turn (yaw factor 1, pitch factor a third, in the entity's frame), pitched 30 more. The prints are
+    worked out by Body.draw above (no origins: the angles are the pin). No twin: protocol 32 sends no layout."""
+    k = KPNP_FIRST
+    tilt = (20.0, 55.0, 30.0)
+    plain = Body(k, (160, 96, 0), tilt, parts=(0,), layout=(Group(1 << 0, turn=1),))
+    custom = Body(k + 1, (200, 160, 0), tilt, custom=True, bag=True, parts=(7,))
+    s = new_kpnp(kpnp_part_layout_tilt, twin=False)
+    layout_lines(s, {1: plain.layout})
+    spawn_body(s, plain)
+    spawn_body(s, custom)
+    s.sv(0, "elayout", plain.number, 1)
+    sample(s, 70, plain, custom, origin=False)
+    s.sv(12, "dir", plain.number, 90, 30)
+    s.sv(12, "dir", custom.number, 90, 30)
+    sample(s, 150, replace(plain, direction=(30, 90)), replace(custom, direction=(30, 90)), origin=False)
+    s.log_never += CLOSED_NORMAL
+    return s
+
+
+@scene
+def kpnp_part_layout_own() -> Scene:
+    """The client's own entity drawn by a layout, in the chase camera of the example movement module's second type (as
+    kpnp_vehicle_camera, on gen_ramp: the camera follows the predicted origin and the module's heading, and the
+    entity is tilted with the ground), with server models in parts 0 and 7 of the player's entity. Its layout is
+    layout 1 of kpnp_part_layout (part 2: as the entity; part 7: as the entity, fixed frame 1; parts 0, 1, 3 and the
+    attached model: turn by the direction about a point 16 up, yaw factor 1 within 60 degrees, pitch factor 0.5,
+    offset 8 ahead and 4 down). The game gives the entity a direction at frame 10, which the client does not take
+    for its own entity: its own direction is the view as tilted (the predicted view's pitch and yaw plus the
+    module's pitch for the ground), so with the view level and the entity straight ahead the direction lies along
+    the entity's forward axis. At rest on the floor (host frame 135, before the throttle) the entity is level at yaw
+    0 and the origin is the placement's (64, 128): part 0 and part 7 are 8 ahead of it at angles 0, 0, 0, part 7 at
+    frame 1 and part 0 at the entity's (0). On the ramp (frames 272 to 314, at full throttle on the straight, the whole
+    model on the 64 over 256 slope: pitched up by atan (64 / 256) = 14.0 degrees, pitch -14.0), the direction
+    group's angles equal the entity's: part 0 at angles -14.0, 0.0, 0.0, and part 7 the same (the lines are searched
+    in the log: where the ramp is under the model is a matter of the module). The prediction misses nothing. The
+    test game cannot give the player's entity a money bag, so the group's attached model is not listed; part 0
+    stands for the group. No twin: protocol 32 sends no layout."""
+    s = new_kpnp(kpnp_part_layout_own, frames=400, twin=False)
+    s.map = MAP_RAMP
+    with_vehicle(s)
+    layout_lines(s, {1: PLAYER_LAYOUT})
+    in_vehicle(s, PM_BIKE, VEHICLE_START)
+    s.sv(ENTER, "ps", "pm_flags", PMF_CHASECAM)
+    s.sv(ENTER, "ps", "entpart", 0, TWOBOX, 0)
+    s.sv(ENTER, "ps", "entpart", 7, TWOBOX, 0)
+    s.sv(ENTER, "elayout", 1, 1)
+    s.sv(ENTER, "dir", 1, 0, 0)
+    s.cl(130, "set cl_showmiss 1")
+    s.cl(130, "set cam_aim 1")
+    s.cl(135, "host_parts 1 origin")
+    s.cl(140, "+forward")
+    for frame in range(272, 315, 3):
+        s.cl(frame, "host_parts 1 origin")
+    s.cl(330, "-forward")
+    rest = r"origin 72\.0,128\.0,\S+ angles 0\.0,0\.0,0\.0"
+    ramp = r"angles -14\.0,0\.0,0\.0"
+    s.log += [
+        rf"host_parts 1 part 0 {rest} frame 0",
+        rf"host_parts 1 part 7 {rest} frame 1",
+        rf"host_parts 1 part 0 origin \S+ {ramp} frame 0",
+        rf"host_parts 1 part 7 origin \S+ {ramp} frame 1",
+    ]
+    s.never.append("prediction miss")
+    s.log_never += CLOSED_NORMAL
+    return s
+
+
+@scene
+def kpnp_part_layout_hostile() -> Scene:
+    """A server whose layout texts no client may take (host_kpnp_layout, a setting of the host read when the server
+    sets the table's entries, as host_kpnp_dirreal is read when classes are declared) and a table too wide for the
+    client. On the first level layouts 1 to 8 hold the same group (part 7: as the entity, fixed frame N for layout
+    N, offset 8 ahead and 4 down), and the host sends each as a text that is not a layout: in turn an upper case
+    text, a text of 127 bytes, a factor that is not a number, two groups that hold one part, turn 2, frame rule 2, a
+    factor of 17 and a minimum above its maximum; layout 9 is the same group sent as it is. Entities 4 to 12 are
+    custom players (model 255) at (70 + 16 i, 40, 0) for i from 0, turned to 45 degrees, with a money bag and a
+    server model in part 7, entity 4 + i having layout 1 + i and the direction yaw 90, pitch 30 (given at frame 12).
+    The client takes none of the eight texts: each of entities 4 to 11 is drawn as the client draws a custom player
+    without a layout (part 7 at the entity's origin, angles and frame 0, the bag turned to yaw 90 and a third of the
+    pitch, pitched 30 more), where an accepted layout would put part 7 8 ahead and 4 down at frame 1 + i. Entity 12,
+    whose layout is sent as it is, is drawn by it (part 7 offset, at frame 9; its bag is the client's own, as no
+    group holds it), so that the table is bound and it is each text that is refused. On the second level the server
+    declares KP_part_layouts with 300 entries (host_kpnp_widen, as kpnp_table_bound widens a table), more than the
+    client holds layouts for: the client leaves the table unbound, with a line, and entity 4, now at (100, 120, 0)
+    with layout 9 (the same layout, set again) and the same direction, is drawn as the client's own, with part 7 at
+    frame 0 and no offset. The connection stays: the lines of host_parts arrive after the table and the client is in
+    the game at the end. No twin: protocol 32 sends no layout."""
+    k = KPNP_FIRST
+
+    def level(number: int) -> tuple[Body, ...]:
+        """the custom players of the level as the client draws them: entity 4 + i has layout 1 + i, and the one whose
+        layout is number is drawn by it"""
+        return tuple(
+            Body(k + i, (70 + 16 * i, 40, 0), (0, 45, 0), custom=True, bag=True, parts=(7,), direction=(30, 90),
+                 layout=(Group(1 << 7, offset=OFFSET, fixed=i + 1),) if i + 1 == number else ())
+            for i in range(9)
+        )  # fmt: skip
+
+    layouts: dict[int, tuple[Group, ...]] = {n: (Group(1 << 7, offset=OFFSET, fixed=n),) for n in range(1, 10)}
+    s = new_kpnp(kpnp_part_layout_hostile, frames=560, twin=False)
+    s.settings = ("host_kpnp_layout 1",)
+    layout_lines(s, layouts)
+    for b in level(0):
+        spawn_body(s, b)
+        s.sv(0, "elayout", b.number, b.number - k + 1)
+        s.sv(12, "dir", b.number, 90, 30)
+    sample(s, 150, *level(9)[:8])
+    sample(s, 160, level(9)[8])  # (host_parts lists up to eight entities a scene)
+    s.cl(5, 'set host_kpnp_widen "KP_part_layouts 300"')
+    s.sv(20, "changemap", MAP)
+    layout_lines(s, {9: layouts[9]})  # (the second level's lines)
+    first = replace(level(9)[0], origin=(100, 120, 0))
+    spawn_body(s, first)
+    s.sv(0, "elayout", first.number, 9)
+    s.sv(12, "dir", first.number, 90, 30)
+    own = replace(first, layout=())
+    sample(s, 440, own)
+    sample(s, 500, own)
+    s.prints.append("KPNP: KP_part_layouts of 300 entries is not used: the level has no part layouts here")
+    s.log_never += CLOSED_NORMAL
     return s

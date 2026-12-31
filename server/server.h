@@ -25,6 +25,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "../qcommon/qcommon.h"
 #include "../game/game.h"
 #include "../qcommon/msg_kpnp.h"
+#include "../qcommon/partlayout.h"
 #include "../qcommon/movewatch.h"
 
 //=============================================================================
@@ -606,6 +607,9 @@ void SV_GameExtensionsInit (void);		// SetGameExtensions, after GetGameAPI and b
 // whether the loaded module has looked the extension up: until it has, the extension changes nothing it sees
 qboolean SV_ExtensionRequested (const char *name);
 void SV_GameExtensionsShutdown (void);	// from here the module's lookups give NULL and extensions can register
+// the edict of an entity number an extension's call names: from 1 to the library's num_edicts - 1, below MAX_EDICTS,
+// in use; NULL otherwise, and while no game is running
+edict_t *SV_LibraryEntity (int32_t entity);
 
 //
 // sv_move.c: player movement for game libraries, the extension KP_DRAFT_MOVE_1 (game/kp_move.h)
@@ -639,6 +643,10 @@ qboolean SV_WideTablesBegin (qboolean can_serve, int brush_models);
 void SV_WideTablesSpawned (void);						// SpawnEntities has returned: SizesDeclare is refused from here
 qboolean SV_WideTablesLevel (void);						// the game declared wide tables for this level
 qboolean SV_WideTablesAsked (void);						// the loaded module has looked the extension up
+// whether the level's KPNP tables fit the protocol's default budget: the four resource tables at sizes (NULL: as they
+// are now) plus layout_entries more entries within KPNP_TABLE_ENTRIES, and the bytes of every table value set now plus
+// layout_bytes within KPNP_TABLE_BYTES. The one test of both, for wide tables and part layouts
+qboolean SV_TablesFit (const int sizes[RT_NUM], int64_t layout_entries, int64_t layout_bytes);
 // the C library's realloc, for the level's tables and the object bounds cache (sv_game.c; a unit test's own makes it fail)
 void *SV_LevelRealloc (void *block, size_t bytes);
 int SV_TableSize (restable_t t);						// how many entries table t has
@@ -675,6 +683,35 @@ void SV_CollisionRegister (void);	// offers KP_DRAFT_COLLISION_1 (sv_collision.c
 int *SV_ClientMoveValues (int client);
 // slot client's movement state record under SV_ClientMoveValues' rule, else NULL (sv_user.c)
 pmstate_t *SV_ClientMoveState (int client);
+// sv_entity.c: a game library's entities (game/kp_entity.h)
+void SV_EntityRegister (void);			// offers KP_DRAFT_ENTITY_1; at start-up
+qboolean SV_EntityUsed (void);			// the loaded game library has looked the extension up
+// sv_entdir.c: an entity's direction (the direction calls of game/kp_entity.h)
+// a level starts: no entity has a direction (SV_SpawnEntities, before the library's)
+void SV_EntityDirectionBegin (void);
+void SV_EntityDirectionSweep (void);		// after the game's frame: an entity not in use has no direction
+// entity number's direction, [PITCH] and [YAW] from -180 to 180; false, with angles 0, for none or a number outside
+// 0 to MAX_EDICTS - 1
+qboolean SV_EntityDirection (int number, float angles[2]);
+// sv_partlayout.c: the level's part layouts and each entity's layout number (the layout calls of game/kp_entity.h)
+// a level starts with no layout and no entity's number; LayoutDefine is allowed until SV_PartLayoutSpawned (a
+// SpawnEntities that ends in an error leaves it allowed until the next level starts)
+void SV_PartLayoutBegin (void);
+void SV_PartLayoutSpawned (void);		// SpawnEntities has returned: LayoutDefine answers BAD_TIME
+void SV_PartLayoutSweep (void);			// after the game's frame: an entity not in use has no number
+// the three below answer for the running level only: none once the next level's server is set up, before its Begin
+// layout's groups and their count; NULL, with count 0, for a layout not defined, empty, or outside 1 to 255
+const partgroup_t *SV_PartLayout (int layout, int *count);
+int SV_PartLayoutEntries (void);		// KP_part_layouts' entries: the highest layout defined plus one; 0 for none
+// entity number's layout number: 0 for none or a number outside 0 to MAX_EDICTS - 1
+int SV_EntityPartLayout (int number);
+// sv_collision.c: KP_DRAFT_COLLISION_1, whose result record the shape calls (sv_entshape.c) fill as well
+struct kp_trace_draft1_s;
+// a trace as the collision extensions' result, into out as SV_CollisionClear left it: entity the number to name when it
+// hit or started inside (-1: none)
+void SV_CollisionResult (struct kp_trace_draft1_s *out, const trace_t *trace, const vec3_t start, int entity);
+// a clear trace as the collision extensions' result: nothing hit, the sweep ended at end, entity -1
+void SV_CollisionClear (struct kp_trace_draft1_s *out, const vec3_t end);
 // sv_gamefile.c: the file service of game libraries (game/kp_file.h)
 void SV_GameFileRegister (void);		// offers KP_DRAFT_FILE_1; at start-up
 void SV_GameFileRelease (void);		// releases the buffers a library still holds, once its Shutdown has returned
@@ -744,4 +781,20 @@ trace_t SV_Trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, edict_t *p
 // sees them, with mover's entity (client slot mover, from 0) as the pass entity; mover -1 clips no entity box but still
 // the brush models
 trace_t SV_MoveShapeTrace (const vec3_t start, const vec3_t end, const cmshape_t *shape, int mask, int mover);
+
+// each entity's own shape (the shape calls of game/kp_entity.h): the store (sv_shapes.c) and what collides with it
+// (sv_world.c)
+void SV_EntityShapesClear (void);		// no entity has a shape (SV_ClearWorld: a level starts, a game is loaded)
+void SV_EntityShapeExpire (void);		// after the game's frame: an entity not in use has no shape
+void SV_SetEntityShape (int number, const cmentshape_t *shape);	// a checked record; kind NONE clears; no relink
+// the stored record (kind NONE for none, and outside 0 to MAX_EDICTS - 1)
+const cmentshape_t *SV_EntityShapeRecord (int number);
+// what ent collides as when hit: its shape when it has one, is SOLID_BBOX or SOLID_TRIGGER and its angles are finite;
+// NULL for its box or model
+const cmentshape_t *SV_EntityShape (const edict_t *ent);
+// the hull ent is touched as: a SOLID_TRIGGER entity's inline model when its model index names one, else its box;
+// any other entity's SV_HullForEntity hull. False when it has none
+qboolean SV_TouchHullForEntity (edict_t *ent, int *headnode);
+qboolean SV_EntitiesTouch (edict_t *ent, edict_t *other);	// ent's volume and other's overlap now
+trace_t SV_SweepEntity (edict_t *ent, const vec3_t end, int contentmask);	// ent's volume swept, gi.trace's rules
 

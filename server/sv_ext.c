@@ -179,6 +179,24 @@ qboolean SV_ExtensionRequested (const char *name)
 
 /*
 ===============
+SV_LibraryEntity
+
+The edict of entity when it is a good entity as game/kp_entity.h defines one ("Terms"), else NULL (also while no game
+is running). Each call of the entity extension that names an entity checks it with this first.
+===============
+*/
+edict_t *SV_LibraryEntity (int32_t entity)
+{
+	edict_t	*ent;
+
+	if (!SV_GameLoaded () || !ge->edicts || entity < 1 || entity >= ge->num_edicts || entity >= MAX_EDICTS)
+		return NULL;
+	ent = EDICT_NUM (entity);
+	return ent->inuse ? ent : NULL;
+}
+
+/*
+===============
 SV_GameExtensionsInit
 
 KP-RFC 0002, Section 3.3: a module that exports SetGameExtensions gets the server's GetExtension, once for each load,

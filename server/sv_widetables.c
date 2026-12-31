@@ -109,7 +109,7 @@ static qboolean WT_Grow (const int want[RT_NUM])
 		if (to[t] < WT_Size ((restable_t)t))
 			to[t] = WT_Size ((restable_t)t);
 	}
-	if (RT_LevelEntries (to) > KPNP_TABLE_ENTRIES)
+	if (!SV_TablesFit (to, SV_PartLayoutEntries (), 0))
 		return false;
 	if (to[RT_MODELS] > WT_Size (RT_MODELS))
 	{
@@ -166,7 +166,7 @@ static int WT_DeclareStatus (const int want[RT_NUM])
 	for (t = RT_MODELS; t <= RT_IMAGES; t++)
 		if (want[t] < RT_ClassicSize ((restable_t)t) || (wt.declared && want[t] < wt.size[t]))
 			return KP_TABLES_BAD_VALUE;
-	if (want[RT_MODELS] < wt.brush_models + 3 || RT_LevelEntries (want) > KPNP_TABLE_ENTRIES)
+	if (want[RT_MODELS] < wt.brush_models + 3 || !SV_TablesFit (want, SV_PartLayoutEntries (), 0))
 		return KP_TABLES_BAD_VALUE;
 	return wt.can_serve ? KP_TABLES_OK : KP_TABLES_UNAVAILABLE;
 }
@@ -298,6 +298,40 @@ qboolean SV_WideTablesLevel (void)
 qboolean SV_WideTablesAsked (void)
 {
 	return SV_ExtensionRequested (KP_TABLES_DRAFT1);
+}
+
+// the bytes of every table value the level holds now: each configuration string (the status bar's run on through the
+// strings after it) and each entry past the classic sizes
+static int64_t WT_ValueBytes (void)
+{
+	const char	*end;
+	int64_t		bytes = 0;
+	int			i, t;
+
+	for (i = 0; i < MAX_CONFIGSTRINGS; i++)
+	{
+		end = memchr (sv.configstrings[i], 0, MAX_QPATH);
+		bytes += end ? end - sv.configstrings[i] : MAX_QPATH;
+	}
+	for (t = RT_MODELS; t <= RT_MODELSKINS; t++)
+		for (i = 0; i < WT_Past ((restable_t)t, wt.size[t]); i++)
+			bytes += (int64_t)strlen (wt.names[t][i]);
+	return bytes;
+}
+
+qboolean SV_TablesFit (const int sizes[RT_NUM], int64_t layout_entries, int64_t layout_bytes)
+{
+	int		now[RT_NUM] = { 0 };
+	int		t;
+
+	if (!sizes)
+	{
+		for (t = RT_MODELS; t <= RT_MODELSKINS; t++)
+			now[t] = WT_Size ((restable_t)t);
+		sizes = now;
+	}
+	return RT_LevelEntries (sizes) + layout_entries <= KPNP_TABLE_ENTRIES
+		&& WT_ValueBytes () + layout_bytes <= KPNP_TABLE_BYTES;
 }
 
 // a table that is full ends the level, with the words that say why: a map whose brush models alone fill a classic model
@@ -437,7 +471,7 @@ static qboolean WT_ReadSizes (FILE *f, int sizes[RT_NUM])
 	for (t = RT_MODELS; t <= RT_MODELSKINS; t++)
 		if (!WT_GetInt (f, &sizes[t]) || sizes[t] < RT_ClassicSize ((restable_t)t))
 			return false;
-	return sizes[RT_MODELSKINS] == sizes[RT_MODELS] && RT_LevelEntries (sizes) <= KPNP_TABLE_ENTRIES;
+	return sizes[RT_MODELSKINS] == sizes[RT_MODELS] && SV_TablesFit (sizes, SV_PartLayoutEntries (), 0);
 }
 
 // reads the trailer's entries, each cut at MAX_QPATH - 1 characters, and empties the level's entries past the file's
