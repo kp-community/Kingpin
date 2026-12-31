@@ -175,13 +175,13 @@ static void RM_RigidApply (const ranim_req_t *rq)
 	rm_rg_on = 0;
 	if (!rq || !rq->has_rigid)
 		return;
-	qglTranslatef (rq->offset[0], rq->offset[1], rq->offset[2]);
+	GLM_FixedTranslate (GLM_MODEL, rq->offset[0], rq->offset[1], rq->offset[2]);
 	if (rq->angles[0] != 0 || rq->angles[1] != 0 || rq->angles[2] != 0)
 	{
 		// the sequence R_RotateForEntity ends up with (net of the pitch sign flip of its call site): yaw about z, pitch about y, minus roll about x
-		qglRotatef (rq->angles[YAW], 0, 0, 1);
-		qglRotatef (rq->angles[PITCH], 0, 1, 0);
-		qglRotatef (-rq->angles[ROLL], 1, 0, 0);
+		GLM_FixedRotate (GLM_MODEL, rq->angles[YAW], 0, 0, 1);
+		GLM_FixedRotate (GLM_MODEL, rq->angles[PITCH], 0, 1, 0);
+		GLM_FixedRotate (GLM_MODEL, -rq->angles[ROLL], 1, 0, 0);
 	}
 	yaw = rq->angles[YAW] * (float)(M_PI / 180.0);
 	pitch = rq->angles[PITCH] * (float)(M_PI / 180.0);
@@ -1946,6 +1946,137 @@ static void RM_ModelLights (const rmodel_t *rm, entity_t *ent, int pass, const f
 	EnvMap_EntityTransform (ent->origin, ent->angles);
 }
 
+// Whether the entity casts a planar shadow: the model has one, a light spot lies under the entity (a shell entity has none, as in
+// Kingpin 1.21) and the style allows it. The blended style's darkness comes back in *alpha.
+static qboolean RM_CastsShadow (const rmodel_t *rm, const entity_t *ent, qboolean blend, const float *light_point, float *alpha)
+{
+	if (rm->props.shadow == RMP_SHADOW_NONE)
+		return false;
+	if (rm_warm)
+		return true;
+	if ((ent->renderfx2 & RF2_NOSHADOW) || !(lightspot[0] || lightspot[1] || lightspot[2]) || gl_shadows->value < 1)
+		return false;
+	if (ent->flags & (RF_WEAPONMODEL | (blend ? 0 : RF_TRANSLUCENT)))
+		return false;
+	if (!blend)
+		return true;
+	*alpha = RM_ShadowAlpha (ent, light_point);
+	return *alpha > 0;
+}
+
+// quality 2 draws shadows only while the frame rate allows
+static qboolean RM_ShadowQualityAllows (void)
+{
+	if (gl_shadows->value == 1 || rm_warm)
+		return true;
+	if (!ml_shadows_ok)
+	{
+		if (framerate > 40)
+			ml_shadows_ok = 1;
+	}
+	else if (framerate <= 20)
+		ml_shadows_ok = 0;
+	return ml_shadows_ok != 0;
+}
+
+// Draws the entity's planar shadow, after its model: the community patch's blended one (gl_shadowstyle), else the opaque one of
+// Kingpin 1.21.
+static void RM_DrawShadow (rmodel_t *rm, entity_t *ent, const float *light_point)
+{
+	const qboolean	blend = gl_shadowstyle->value != 0;
+	float			alpha = 1;
+	GLboolean		depth_write = GL_TRUE;
+	glvtarget_t		target;
+
+	if (!RM_CastsShadow (rm, ent, blend, light_point, &alpha) || !RM_ShadowQualityAllows ())
+		return;
+	if (blend)
+	{
+		// the shadow is projected in the frame of the model's position and yaw alone
+		GLM_Push (GLM_MODEL);
+		GLM_FixedTranslate (GLM_MODEL, ent->origin[0], ent->origin[1], ent->origin[2]);
+		GLM_FixedRotate (GLM_MODEL, ent->angles[1], 0, 0, 1);
+		// blended, without depth writes, and drawn once per pixel through the stencil buffer (cleared each frame in R_Clear), so
+		// overlapping triangles and shadows do not darken a pixel twice
+		qglBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+		qglEnable (GL_BLEND);
+		qglGetBooleanv (GL_DEPTH_WRITEMASK, &depth_write);
+		qglDepthMask (GL_FALSE);
+		RM_FrameTarget (&target);
+		target.stencil_once = true;
+		GLV_SetTarget (&target);
+	}
+	else
+	{
+		if (!ml_directional)
+		{
+			GLM_Push (GLM_MODEL);
+			R_RotateForEntity (ent);
+		}
+		qglDisable (GL_BLEND);
+	}
+	if (!rm_warm)
+		PROF_FEATURE (PROFF_SHADOW);
+	RM_SubmitShadow (rm, rm->has_objects ? ent->invisible_objects : 0, rm_warm ? 1 : alpha, blend, light_point);
+	if (blend)
+	{
+		GLV_SetTarget (NULL);
+		qglDepthMask (depth_write);
+	}
+	qglDisable (GL_BLEND);
+	if (blend || !ml_directional)
+		GLM_Pop (GLM_MODEL);
+}
+
+// the view weapon's own projection (its field of view and near plane), mirrored for the left hand
+static void RM_WeaponProjectionBegin (qboolean left_handed)
+{
+	double	frustum[16];
+
+	GLM_Push (GLM_PROJECTION);
+	GLM_Identity (GLM_PROJECTION);
+	if (left_handed)
+		GLM_Scale (GLM_PROJECTION, -1, 1, 1);
+	R_GunPerspective (frustum, R_GunNear ());
+	GLM_MulTop (GLM_PROJECTION, frustum);
+	if (left_handed)
+		qglCullFace (GL_BACK);
+}
+
+static void RM_WeaponProjectionEnd (qboolean left_handed)
+{
+	GLM_Pop (GLM_PROJECTION);
+	if (left_handed)
+		qglCullFace (GL_FRONT);
+}
+
+// Sets an entity's frame for its model draw: its draw target, the view weapon's projection, and its placement and rigid
+// offset on a pushed model matrix.
+static void RM_EntityFrameBegin (entity_t *ent, qboolean posed)
+{
+	glvtarget_t	target;
+
+	RM_EntityTarget (ent, &target);
+	GLV_SetTarget (&target);
+	if (ent->flags & RF_WEAPONMODEL)
+		RM_WeaponProjectionBegin (r_lefthand->value == 1);
+	GLM_Push (GLM_MODEL);
+	ent->angles[PITCH] = -ent->angles[PITCH];
+	R_RotateForEntity (ent);
+	ent->angles[PITCH] = -ent->angles[PITCH];
+	RM_RigidApply (posed ? NULL : RM_AnimRequest (ent));
+}
+
+// Undoes RM_EntityFrameBegin: the projection first, so GL's matrix mode ends on the modelview, then the model matrix and
+// the target.
+static void RM_EntityFrameEnd (const entity_t *ent)
+{
+	if (ent->flags & RF_WEAPONMODEL)
+		RM_WeaponProjectionEnd (r_lefthand->value == 1);
+	GLM_Pop (GLM_MODEL);
+	GLV_SetTarget (NULL);
+}
+
 static void RM_DrawEntity_ (entity_t *ent, int pass)
 {
 	rmodel_t			*rm = currentmodel->rm;
@@ -1957,12 +2088,9 @@ static void RM_DrawEntity_ (entity_t *ent, int pass)
 	GLenum				saved_src, saved_dst;
 	float				yaw_rad;
 	float				glow[2] = {0, 0.2f};		// the pulse of an RF_GLOW entity, the fraction of the colour it never goes below
-	float				shadow_alpha = 1;
 	const rm_posed_t	*posed;
 	float				scale;
-	glvtarget_t			target;
 	vec3_t				light_point;
-	const int			shadow_blend = gl_shadowstyle->value != 0;		// the community patch's shadow (blended); else the opaque one of Kingpin 1.21
 	int					c;
 
 	if (ent->renderfx2 & RF2_PASSALPHA)
@@ -2114,31 +2242,7 @@ static void RM_DrawEntity_ (entity_t *ent, int pass)
 
 	c_alias_polys += rm->num_tris;
 
-	// GL set-up
-	RM_EntityTarget (ent, &target);
-	GLV_SetTarget (&target);
-	if (is_weapon)
-	{
-		double	frustum[16];
-
-		// the weapon's own projection (its field of view and near plane)
-		qglMatrixMode (GL_PROJECTION);
-		qglPushMatrix ();
-		qglLoadIdentity ();
-		if (left_handed)
-			qglScalef (-1, 1, 1);
-		R_GunPerspective (frustum, R_GunNear ());
-		GLM_MulTop (GLM_PROJECTION, frustum);
-		qglMatrixMode (GL_MODELVIEW);
-		if (left_handed)
-			qglCullFace (GL_BACK);
-	}
-
-	qglPushMatrix ();
-	ent->angles[PITCH] = -ent->angles[PITCH];
-	R_RotateForEntity (ent);
-	ent->angles[PITCH] = -ent->angles[PITCH];
-	RM_RigidApply (posed ? NULL : RM_AnimRequest (ent));
+	RM_EntityFrameBegin (ent, posed != NULL);
 
 	// skin
 	if (pass)
@@ -2157,6 +2261,7 @@ static void RM_DrawEntity_ (entity_t *ent, int pass)
 	rm_ent_skinidx = ent->skin ? -1 : (ent->skinnum >= MAX_MD2SKINS || ent->skinnum < 0) ? 0 : ent->skinnum;
 	if (!skin)
 		skin = r_notexture;
+	GL_SelectTexture (GL_TEXTURE0_SGIS);
 	GL_Bind (skin->texnum);
 	rm_base_skin = skin;
 
@@ -2185,9 +2290,9 @@ static void RM_DrawEntity_ (entity_t *ent, int pass)
 	{
 		float	grow = scale + 1;
 
-		qglPushMatrix ();
-		qglScalef (grow, grow, grow);
-		qglTranslatef (0, 0, scale * 24);
+		GLM_Push (GLM_MODEL);
+		GLM_FixedScale (GLM_MODEL, grow, grow, grow);
+		GLM_FixedTranslate (GLM_MODEL, 0, 0, scale * 24);
 	}
 
 	if (!rm_warm)
@@ -2195,83 +2300,10 @@ static void RM_DrawEntity_ (entity_t *ent, int pass)
 	RM_SubmitMesh (rm, ent, pass, posed);
 
 	if (scale)
-		qglPopMatrix ();
-	qglPopMatrix ();
+		GLM_Pop (GLM_MODEL);
+	RM_EntityFrameEnd (ent);
 
-	if (is_weapon)
-	{
-		qglMatrixMode (GL_PROJECTION);
-		qglPopMatrix ();
-		qglMatrixMode (GL_MODELVIEW);
-		if (left_handed)
-			qglCullFace (GL_FRONT);
-	}
-	GLV_SetTarget (NULL);
-
-	// the planar shadow
-	if (props->shadow != RMP_SHADOW_NONE && (rm_warm || (!(ent->renderfx2 & RF2_NOSHADOW) && (lightspot[0] || lightspot[1] || lightspot[2])
-		&& gl_shadows->value >= 1 && !(ent->flags & (RF_WEAPONMODEL | (shadow_blend ? 0 : RF_TRANSLUCENT)))
-		&& (!shadow_blend || (shadow_alpha = RM_ShadowAlpha (ent, light_point)) > 0))))
-	{
-		int		draw_shadow = 1;
-
-		if (gl_shadows->value != 1 && !rm_warm)
-		{
-			// quality 2: only while the frame rate allows
-			if (!ml_shadows_ok)
-			{
-				if (framerate > 40)
-					ml_shadows_ok = 1;
-			}
-			else if (framerate <= 20)
-				ml_shadows_ok = 0;
-			draw_shadow = ml_shadows_ok;
-		}
-		if (draw_shadow)
-		{
-			GLboolean	depth_write = GL_TRUE;
-
-			if (shadow_blend)
-			{
-				// the shadow is projected in the frame of the model's position and yaw alone
-				qglPushMatrix ();
-				qglTranslatef (ent->origin[0], ent->origin[1], ent->origin[2]);
-				qglRotatef (ent->angles[1], 0, 0, 1);
-			}
-			else if (!ml_directional)
-			{
-				qglPushMatrix ();
-				R_RotateForEntity (ent);
-			}
-			RMG_SetAlphaMask (-1);
-			if (shadow_blend)
-			{
-				// blended, without depth writes, and through the stencil buffer (cleared each frame in R_Clear): a pixel of the floor is darkened by
-				// the first shadow triangle drawn on it and by no other, so overlapping triangles and shadows do not darken it twice. Without a
-				// stencil buffer the test always passes.
-				qglBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-				qglEnable (GL_BLEND);
-				qglGetBooleanv (GL_DEPTH_WRITEMASK, &depth_write);
-				qglDepthMask (GL_FALSE);
-				RM_FrameTarget (&target);
-				target.stencil_once = true;
-				GLV_SetTarget (&target);
-			}
-			else
-				qglDisable (GL_BLEND);
-			if (!rm_warm)
-				PROF_FEATURE (PROFF_SHADOW);
-			RM_SubmitShadow (rm, rm->has_objects ? ent->invisible_objects : 0, rm_warm ? 1 : shadow_alpha, shadow_blend, light_point);
-			if (shadow_blend)
-			{
-				GLV_SetTarget (NULL);
-				qglDepthMask (depth_write);
-			}
-			qglDisable (GL_BLEND);
-			if (shadow_blend || !ml_directional)
-				qglPopMatrix ();
-		}
-	}
+	RM_DrawShadow (rm, ent, light_point);
 
 	qglDisable (GL_BLEND);
 	qglBlendFunc (saved_src, saved_dst);
@@ -2281,12 +2313,9 @@ static void RM_DrawEntity_ (entity_t *ent, int pass)
 =================
 RM_WarmModel
 
-At the end of a model's load, every program its resolved materials can select is built, by dry
-draws through the real draw path (RM_DrawEntity_ with rm_warm: the runs build their program instead of drawing): pass 0 and the reflection pass
-(when the model reflects), table and directional lighting, a shell, the frame lerp and the same frame, an entity near and far (the reflection's line
-of sight per vertex or per entity), the shadow styles of the model; the third frame stream (BLEND3) for a model with an animation declaration.
-Nothing is drawn, no emitter spawns (Q_rand () is untouched), the cull and the frame-rate rule of the shadows are skipped, the profile counters are not
-fed. A program this does not build is built the first time a draw needs it.
+Builds, at the end of a model's load, the programs its materials can select, by dry draws through the real draw path
+(rm_warm): both passes, both lighting modes, a shell, a frame lerp, near and far entities, the shadow styles and the
+three-frame pose. Nothing is drawn, no emitter spawns, and a program not built here is built at its first draw.
 =================
 */
 void RM_WarmModel (model_t *mod)

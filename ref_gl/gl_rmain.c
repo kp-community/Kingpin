@@ -242,11 +242,11 @@ qboolean R_CullBox (vec3_t mins, vec3_t maxs)
 
 void R_RotateForEntity (entity_t *e)
 {
-    qglTranslatef (e->origin[0],  e->origin[1],  e->origin[2]);
+    GLM_FixedTranslate (GLM_MODEL, e->origin[0],  e->origin[1],  e->origin[2]);
 
-    qglRotatef (e->angles[1],  0, 0, 1);
-    qglRotatef (-e->angles[0],  0, 1, 0);
-    qglRotatef (-e->angles[2],  1, 0, 0);
+    GLM_FixedRotate (GLM_MODEL, e->angles[1],  0, 0, 1);
+    GLM_FixedRotate (GLM_MODEL, -e->angles[0],  0, 1, 0);
+    GLM_FixedRotate (GLM_MODEL, -e->angles[2],  1, 0, 0);
 }
 
 
@@ -416,7 +416,7 @@ void R_DrawNullModel (void)
 	else
 		R_LightPoint (currententity->origin, shadelight);
 
-	qglPushMatrix ();
+	GLM_Push (GLM_MODEL);
 	R_RotateForEntity (currententity);
 
 	qglGetBooleanv (GL_DEPTH_WRITEMASK, &depth_write);
@@ -428,7 +428,7 @@ void R_DrawNullModel (void)
 		R_NullTriangle (v + (4 + tri) * 3, 16, 4 - tri, 3 - tri, shadelight);
 	}
 	RM_QueueEnd (depth_write);
-	qglPopMatrix ();
+	GLM_Pop (GLM_MODEL);
 }
 
 //==================================================================================
@@ -472,8 +472,8 @@ static int R_TransEntCompare (const void *a, const void *b)
 =============
 R_DrawTranslucentEntity
 
-One entity of the translucent pass (not a beam): a model, a sprite or the null model. All but a brush model are
-fixed function, drawn in a legacy bracket.
+One entity of the translucent pass (not a beam): a brush model, a model, a sprite or the null model. Only the sprite is
+fixed function, drawn in its own legacy bracket.
 =============
 */
 void R_DrawTranslucentEntity (entity_t *ent)
@@ -487,16 +487,18 @@ void R_DrawTranslucentEntity (entity_t *ent)
 		R_DrawBrushModel (ent);
 		return;
 	}
-	GLV_LegacyBegin ("R_DrawTranslucentEntity");
 	if (!currentmodel)
 		R_DrawNullModel ();
 	else if (currentmodel->type == mod_alias)
 		R_DrawMeshModel (ent, 0);
 	else if (currentmodel->type == mod_sprite)
+	{
+		GLV_LegacyBegin ("R_DrawTranslucentEntity");
 		R_DrawSpriteModel (ent);
+		GLV_LegacyEnd ();
+	}
 	else
 		ri.Sys_Error (ERR_DROP, "Bad modeltype");
-	GLV_LegacyEnd ();
 }
 
 /*
@@ -679,11 +681,11 @@ static void R_DrawBeams (void)
 	qglBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 }
 
-// one legacy bracket over each run of entities drawn with fixed function: opened before such an entity, closed before a
-// brush model and at the end of the list (ent NULL); *open says whether it is open
+// one legacy bracket over each run of beams: opened before a beam, closed before any other entity and at the end of the
+// list (ent NULL); *open says whether it is open
 static void R_EntityBracket (qboolean *open, const entity_t *ent)
 {
-	qboolean	fixed = ent && ((ent->flags & RF_BEAM) || !ent->model || ((const model_t *)ent->model)->type != mod_brush);
+	qboolean	fixed = ent && (ent->flags & RF_BEAM);
 
 	if (*open == fixed)
 		return;
@@ -698,9 +700,9 @@ static void R_EntityBracket (qboolean *open, const entity_t *ent)
 =============
 R_DrawEntitiesOnList
 
-Opaque (and reflective) entities first, with depth writes, each but a brush model inside a legacy bracket. The beams that
-are not opaque wait for R_DrawBeams; the translucent and blended models and sprites are only listed here, far to near,
-for R_DrawAlphaSurfaces to draw between the map's translucent faces.
+Opaque (and reflective) entities first, with depth writes; the beams among them are drawn in a legacy bracket. The beams
+that are not opaque wait for R_DrawBeams; the translucent and blended models and sprites are only listed here, far to
+near, for R_DrawAlphaSurfaces to draw between the map's translucent faces.
 =============
 */
 void R_DrawEntitiesOnList (void)
