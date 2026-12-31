@@ -645,6 +645,7 @@ void R_SetGL2D (void);
 void LP_ApplyFrame (void);
 // effects and helpers drawn with the view
 void R_DrawNullModel (void);
+void RM_QueueEnd (qboolean depth_write);	// draws gl's queue, then puts back the depth test and this depth mask, which the queue leaves as 2D wants them
 void R_DrawParticles (void);
 void REFL_DrawWindows (void);
 void REFL_Shutdown (void);		// R_Shutdown: frees the reflections' coordinate buffer

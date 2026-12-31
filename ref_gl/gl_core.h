@@ -478,6 +478,17 @@ void GLV_Invalidate (void);													// forget what is bound (after code chan
 unsigned GLV_BoundBuffer (GLenum target);									// cached id, (unsigned)-1 if unknown
 
 /*
+ * What a converted draw writes beyond the blend: the depth range, whether colour is written, and the planar shadows'
+ * test that lets each pixel be drawn once (stencil equal to 0, then incremented). The audit compares GL with it.
+ */
+typedef struct {
+	float		depth_near, depth_far;
+	qboolean	color_write;
+	qboolean	stencil_once;
+} glvtarget_t;
+void GLV_SetTarget (const glvtarget_t *t);		// NULL: the frame's own (gldepthmin to gldepthmax, colour, no stencil test)
+
+/*
  * Fixed-function code (immediate mode, GL's matrix stack, texture environments, fixed fog and alpha test, client arrays,
  * the 1.20 programs) runs only between GLV_LegacyBegin and GLV_LegacyEnd; brackets nest. The outermost Begin flushes the
  * queue, unbinds the program, the vertex array and the buffers, and makes texture unit 0 active. The outermost End makes
