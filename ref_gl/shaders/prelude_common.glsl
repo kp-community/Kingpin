@@ -1,9 +1,10 @@
 // The start of every GLSL 3.30 program in both profiles, after the version line and the stage's define (gl_program.c):
 // the frame block, kp_Model, the vertex inputs and the fragment's fog. prelude_core.glsl or prelude_compat.glsl follows,
-// by the context's profile. A program that replaces fixed-function draws uses the kp_Fixed functions: fused products, a
-// projective lookup and exp2 fog, the forms that keep those draws' pictures on llvmpipe. A program converted from a
-// GLSL 1.20 one keeps kp_Transform and kp_Fog. A pass drawn over a face at equal depth calls the position function of
-// the draw under it.
+// by the context's profile. A program whose position carries more than xyz (a model's packed normal index) reads
+// kp_Vertex; the others read kp_Position. A program that replaces fixed-function draws uses the kp_Fixed functions:
+// fused products, a projective lookup and exp2 fog, the forms that keep those draws' pictures on llvmpipe. A program
+// converted from a GLSL 1.20 one keeps kp_Transform and kp_Fog. A pass drawn over a face at equal depth calls the
+// position function of the draw under it.
 layout(std140) uniform KpFrame {
 	mat4 kp_Projection;
 	mat4 kp_View;
