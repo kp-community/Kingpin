@@ -28,7 +28,6 @@ import sys
 import tempfile
 import time
 from collections.abc import Callable, Iterable, Mapping
-from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -42,6 +41,7 @@ from loaders.cases import BESIDE, ERR_FATAL, Answers, Case, Drop, Ok, Query, Ref
 from loaders.formats import alias, bsp, bspx, cmquery, pak, pcx, sidecar, sp2, tga  # noqa: E402
 from loaders.formats.alias import quote  # noqa: E402
 from loaders.formats.common import FormatError, Layout, block_checksum, md4  # noqa: E402
+from loaders.pool import WorkerPool  # noqa: E402
 from loaders.seeds import write_seeds  # noqa: E402
 from loaders.tags import VOCABULARY, describe  # noqa: E402
 
@@ -691,7 +691,7 @@ def selftest(cases: Path | None) -> int:
     seconds each, so the checks of the maps run in worker processes: the maps at the limits start first, in one worker,
     beside the rest"""
     maps = generated_maps()  # made once here: the workers are given the files, not the generator
-    with ProcessPoolExecutor(WORKERS) as pool:
+    with WorkerPool(WORKERS) as pool:
         limits = pool.submit(
             check_limit_twins, {f"{n}.bsp": maps[f"{n}.bsp"] for n in {**content.LIMIT_MAPS, **content.SCENE_MAPS}}
         )

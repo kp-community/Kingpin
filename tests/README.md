@@ -1808,7 +1808,10 @@ loader takes) up to 16 KiB are lossless (`selftest --cases DIR` reads them from 
 CTest test does; without it they are made for the run). `loaders/run.py twins DIR` writes the twin of every valid map case, of any
 size, as `DIR/<case>.qbsp.bsp`, and checks each (a few minutes: the larger cases are the maps at the count limits). The
 selftest checks the maps of `LIMIT_MAPS` in up to four worker processes (`WORKERS`), each against its builder's QBSP
-form, and leaves them out of the twin round trip.
+form, and leaves them out of the twin round trip. The workers come from `WorkerPool` (`loaders/pool.py`), which ends
+them when the program that started them ends, even when it is killed (a CTest timeout, a stopped run). `loader.pool`
+(`loaders/test_pool.py`, labels `loader` and `selftest`) kills a program in the middle of a worker's job and checks that
+the worker stops.
 
 **`loader.qbsp_twins`** (`run.py twins-compare --dir DIR --ref-exe kploader --cm-exe kpcmodel`; labels `loader`, `unit`
 and `generated`) loads each valid map case up to 16 KiB and its QBSP twin in both loaders, the collision query cases with
@@ -2462,7 +2465,7 @@ so the engine's build without it is compiled too. The four Linux jobs
 (`linux-gcc`, `linux-clang`, `linux-asan`, `linux-tsan`) configure with `-DKP_BUILD_TESTS=ON` and run `ctest` after the
 build (the retail demos show as skipped). Every job runs `ctest -j 4` (the runner's four cores) on the suites that can
 find something there, chosen by label. Label `selftest` marks the test scripts' own tests (`loader.selftest`,
-`loader.coverage`, `host.cldiff`, `server.diff`): Python only, no engine code. Label `prerelease` marks the slow tests of
+`loader.coverage`, `loader.pool`, `host.cldiff`, `server.diff`): Python only, no engine code. Label `prerelease` marks the slow tests of
 rare regressions, which a quicker test covers on every pull request (`loader.qbsp_twins_all`: the twins of the large
 maps, beside `loader.qbsp_twins` on the small ones): the pull requests and `main` leave them out, and a version tag (a
 release) or a run started by hand (`workflow_dispatch`, to try a release candidate first) runs them in a step of their
