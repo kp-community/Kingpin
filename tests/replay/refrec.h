@@ -19,10 +19,10 @@ See the GNU General Public License for more details.
  *                                      right after the host line
  *   x <Export> args... [-> result]     a call from the engine to the renderer
  *   i <Import> args... [-> result]     a call from the renderer to the engine, made during the next x call
- *   refdef / ent / dl / p / wp / fl / lp / ls / anim / pp / pose / pref lines   data of the next RenderFrame /
- *                                      SetEntityAnims / SetEntityPoses, by field name (a refdef line's areabytes, the
- *                                      length of its areabits, only with REFEX_HOST_AREABYTES in the host line's caps;
- *                                      RR_AREABITS bytes without it)
+ *   refdef / ent / dl / p / wp / fl / lp / ls / anim / pp / pose / pref / light / lkey lines   data of the next
+ *                                      RenderFrame / SetEntityAnims / SetEntityPoses / SetLights, by field name (a
+ *                                      refdef line's areabytes, the length of its areabits, only with
+ *                                      REFEX_HOST_AREABYTES in the host line's caps; RR_AREABITS bytes without it)
  *   cvar <name> "string" value= mod=   a cvar the renderer holds, changed by the engine since the last call
  *   fpu cw= mxcsr=                     the floating-point state the engine calls the renderer with (x86)
  *   frame <n>, load                    a BeginFrame; the engine unloaded the renderer library and loaded it again
@@ -49,5 +49,13 @@ extern const rr_field_t	rr_anim_fields[];
 extern const rr_field_t	rr_pose_piece_fields[];
 extern const rr_field_t	rr_pose_fields[];
 extern const rr_field_t	rr_pose_ref_fields[];
+extern const rr_field_t	rr_light_fields[];
+extern const rr_field_t	rr_light_key_fields[];
+
+// one key of a SetLights set (rlights_t.keys), as an lkey line holds it
+typedef struct
+{
+	int		key;
+} rr_light_key_t;
 
 #endif

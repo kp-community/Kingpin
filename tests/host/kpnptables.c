@@ -54,13 +54,16 @@ See the GNU General Public License for more details.
 #include "../../qcommon/msg_kpnp.h"
 #include "../../server/server.h"
 
-const kpnp_table_desc *__real_MSG_KpnpTableDescs (const int sizes[RT_NUM], int layouts, size_t *count);
-const kpnp_table_desc *__wrap_MSG_KpnpTableDescs (const int sizes[RT_NUM], int layouts, size_t *count);
+const kpnp_table_desc *__real_MSG_KpnpTableDescs (const int sizes[RT_NUM], const msgk_extra_tables_t *extra,
+	size_t *count);
+const kpnp_table_desc *__wrap_MSG_KpnpTableDescs (const int sizes[RT_NUM], const msgk_extra_tables_t *extra,
+	size_t *count);
 
-const kpnp_table_desc *__wrap_MSG_KpnpTableDescs (const int sizes[RT_NUM], int layouts, size_t *count)
+const kpnp_table_desc *__wrap_MSG_KpnpTableDescs (const int sizes[RT_NUM], const msgk_extra_tables_t *extra,
+	size_t *count)
 {
 	static kpnp_table_desc	wide[32];
-	const kpnp_table_desc	*descs = __real_MSG_KpnpTableDescs (sizes, layouts, count);
+	const kpnp_table_desc	*descs = __real_MSG_KpnpTableDescs (sizes, extra, count);
 	char					name[64];
 	unsigned long long		entries;
 	size_t					i;

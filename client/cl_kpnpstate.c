@@ -36,10 +36,16 @@ typedef struct
 static ks_table_t	ks_tables[CLK_MAX_TABLES];
 static int			ks_num_tables;
 
-// the level's part layouts, by number, from KP_part_layouts' entries (count 0: none), and whether the level has
-// already declared a table of that name (only the first is considered)
+// the level's part layouts, by number, from KP_part_layouts' entries (count 0: none)
 static partlayout_t	ks_layouts[PL_TABLE_ENTRIES];
-static qboolean		ks_layouts_seen;
+// whether the level has already declared each of the entity extension's tables, by its number from
+// MSGK_T_PART_LAYOUTS: only the first of a name is considered
+static qboolean		ks_extra_seen[MSGK_T_LIGHTS - MSGK_T_PART_LAYOUTS + 1];
+
+// the level's light numbers have no lights
+static void KS_LightsClear (void)
+{
+}
 
 // a snapshot read whole: its entities and their rows (the library fills the rows it holds), and the player; the
 // classes are written by the read and not used (a class this engine has no binding for gives an empty row)
@@ -137,7 +143,8 @@ qboolean CL_KpnpLevel (const kpnp_client_event *ev, clk_close_t *why)
 
 	ks_num_tables = 0;
 	memset (ks_layouts, 0, sizeof(ks_layouts));
-	ks_layouts_seen = false;
+	memset (ks_extra_seen, 0, sizeof(ks_extra_seen));
+	KS_LightsClear ();
 	ks_snap_no = 1;
 	memset (ks_seen, 0, sizeof(ks_seen));
 	memset (ks_snap_ticks, 0, sizeof(ks_snap_ticks));
@@ -201,19 +208,23 @@ static qboolean KS_TableHeld (const msgk_table_t *t, uint64_t entries, clk_close
 	return true;
 }
 
-// true when t is KP_part_layouts and is not bound: any table after the first of that name in a level, or a first one
-// with more entries than this client holds layouts for (for which the client prints why; the connection stays)
-static qboolean KS_LayoutsUnbound (const msgk_table_t *t, uint64_t entries)
+// true when t is one of the entity extension's tables and is not bound: any table after the first of its name in a
+// level, or a first one with more entries than this client holds (for which the client prints why; the connection
+// stays)
+static qboolean KS_ExtraTableUnbound (const msgk_table_t *t, uint64_t entries)
 {
-	if (t->table != MSGK_T_PART_LAYOUTS)
+	qboolean	*seen;
+
+	if (t->first >= 0)
 		return false;
-	if (ks_layouts_seen)
+	seen = &ks_extra_seen[t->table - MSGK_T_PART_LAYOUTS];
+	if (*seen)
 		return true;
-	ks_layouts_seen = true;
-	if (entries <= PL_TABLE_ENTRIES)
+	*seen = true;
+	if (entries <= (uint64_t)t->count)
 		return false;
-	Com_Printf ("KPNP: %s of %llu entries is not used: the level has no part layouts here\n", t->name,
-		(unsigned long long)entries);
+	Com_Printf ("KPNP: %s of %llu entries is not used: this client holds %d\n", t->name, (unsigned long long)entries,
+		t->count);
 	return true;
 }
 
@@ -225,7 +236,7 @@ qboolean CL_KpnpTable (const kpnp_client_event *ev, clk_close_t *why)
 	int					i;
 
 	t = MSG_KpnpTableNamed (ev->u.table.name.text);
-	if (!t || KS_LayoutsUnbound (t, ev->u.table.entries))
+	if (!t || KS_ExtraTableUnbound (t, ev->u.table.entries))
 		return true;
 	if (!KS_TableHeld (t, ev->u.table.entries, why))
 		return false;
@@ -288,7 +299,23 @@ static void KS_SetLayout (uint32_t index, kpnp_span value)
 	ks_layouts[index].count = PL_ParseLayout ((const char *)value.p, value.n, ks_layouts[index].groups);
 }
 
-// TABLE_SET: one entry of a table the level declared; an entry of KP_part_layouts is parsed as its groups
+// parses entry index of KP_lights into that light number's lights
+static void KS_SetLights (uint32_t index, kpnp_span value)
+{
+}
+
+// an entry of one of the entity extension's tables, parsed as a layout's groups or a light number's lights. No entry
+// of these tables closes the connection
+static qboolean KS_SetExtraEntry (const msgk_table_t *t, uint32_t index, kpnp_span value)
+{
+	if (t->table == MSGK_T_PART_LAYOUTS)
+		KS_SetLayout (index, value);
+	else
+		KS_SetLights (index, value);
+	return true;
+}
+
+// TABLE_SET: one entry of a table the level declared
 qboolean CL_KpnpTableSet (const kpnp_client_event *ev, clk_close_t *why)
 {
 	const msgk_table_t	*t;
@@ -307,11 +334,8 @@ qboolean CL_KpnpTableSet (const kpnp_client_event *ev, clk_close_t *why)
 	if (index >= (uint32_t)KS_TableSize (t))
 		return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "entry %u of %s: the table has %i", (unsigned)index, t->name,
 			KS_TableSize (t));
-	if (t->table == MSGK_T_PART_LAYOUTS)
-	{
-		KS_SetLayout (index, ev->u.table_set.value);
-		return true;		// no entry of this table closes the connection
-	}
+	if (t->first < 0)
+		return KS_SetExtraEntry (t, index, ev->u.table_set.value);
 	if (ev->u.table_set.value.n > (size_t)t->length || !KS_CopySpan (value, sizeof(value), ev->u.table_set.value))
 		return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "entry %u of %s: a value of %llu bytes, the most held is %i",
 			(unsigned)index, t->name, (unsigned long long)ev->u.table_set.value.n, t->length);
@@ -327,6 +351,12 @@ const partgroup_t *CL_PartLayout (int layout, int *count)
 	}
 	*count = ks_layouts[layout].count;
 	return ks_layouts[layout].groups;
+}
+
+const kplight_t *CL_LightNumber (int number, int *count)
+{
+	*count = 0;
+	return NULL;
 }
 
 /*
@@ -391,13 +421,14 @@ static qboolean KS_Continued (unsigned number, msgk_counts_t *counts)
 	return continued;
 }
 
-// a row's direction, shape and part layout number; one the row does not carry, or whose value its reader refuses, is
-// none
+// a row's direction, shape, part layout number and light number; one the row does not carry, or whose value its
+// reader refuses, is none
 static void KS_EntityExtras (const msgk_entity_t *row, entextras_t *extras)
 {
 	extras->dir.set = MSG_KpnpRowDirection (row, extras->dir.angles);
 	MSG_KpnpRowShape (row, &extras->shape.kind, extras->shape.mins, extras->shape.maxs);
 	extras->layout = row->part_layout;
+	extras->light = row->light;
 }
 
 // entity i of the rows read, into the frame, with its direction, its shape and its part layout number

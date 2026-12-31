@@ -21,6 +21,7 @@ where both sides keep it; the fields are in the order section 16 recommends. Com
 #include "qcommon.h"
 #include "msg_kpnp.h"
 #include "partlayout.h"
+#include "kplight.h"
 #include "kpnp/kpnp.h"
 #include "kpnp/codec/gamebytes.h"
 
@@ -60,11 +61,16 @@ static const kpnp_table_desc msgk_table_descs[] = {MSGK_TABLES (MSGK_TABLE_DESC)
 
 #define	MSGK_NUM_TABLES	((int)MSGK_COUNT (msgk_tables))
 
-// KP_part_layouts (game/kp_entity.h): the level's part layouts, entry L layout L's text. It is no configuration
-// string table (first -1), so it is not one of msgk_tables; a level declares it with the entries its layouts take
+// the entity extension's tables (game/kp_entity.h): KP_part_layouts, entry L layout L's text, and KP_lights, entry L
+// light number L's lights, whose longest value the level gives. They are no configuration string tables (first -1), so
+// they are not among msgk_tables; a level declares each with the entries it takes
 static const msgk_table_t msgk_layout_table =
 	{MSGK_T_PART_LAYOUTS, "KP_part_layouts", -1, PL_TABLE_ENTRIES, PL_TEXT_MAX, 0};
+static const msgk_table_t msgk_light_table =
+	{MSGK_T_LIGHTS, "KP_lights", -1, KL_TABLE_ENTRIES, 0, 0};
+static const msgk_table_t *const msgk_extra_tables[] = {&msgk_layout_table, &msgk_light_table};
 _Static_assert (MSGK_T_PART_LAYOUTS == MSGK_NUM_TABLES + 1, "KP_part_layouts' number follows the strings' tables");
+_Static_assert (MSGK_T_LIGHTS == MSGK_T_PART_LAYOUTS + 1, "KP_lights' number follows KP_part_layouts'");
 
 /*
 ==============================================================================
@@ -276,9 +282,9 @@ enum
 
 // kp.entity: each field at the step protocol 32 sends it, except the angles, which have 16 bits instead of 8. The
 // origins are sent as differences from the record's start. alpha is not sent, as in protocol 32. The entity
-// extension's groups of fields (game/kp_entity.h: direction, shape, part layout) come last, each declared only on a
-// level whose game library looked the extension up, so every other field keeps its number whichever groups a level
-// declares.
+// extension's groups of fields (game/kp_entity.h: direction, shape, part layout, light) come last, each declared only
+// on a level whose game library looked the extension up, so every other field keeps its number whichever groups a
+// level declares.
 #define MSGK_ENTITY_FIELDS(X, R) \
 	X (R, frame, "frame", KPNP_CT_I32, s.frame, MSGK_SINT, 0, 0) \
 	X (R, angles_y, "angles.y", KPNP_CT_F32_DEG, s.angles[1], MSGK_ANGLE, 16, 0) \
@@ -312,7 +318,8 @@ enum
 	X (R, shape_maxs_x, "KP_shape.maxs.x", KPNP_CT_F32, shape_maxs[0], MSGK_SINT, 8, 0) \
 	X (R, shape_maxs_y, "KP_shape.maxs.y", KPNP_CT_F32, shape_maxs[1], MSGK_SINT, 8, 0) \
 	X (R, shape_maxs_z, "KP_shape.maxs.z", KPNP_CT_F32, shape_maxs[2], MSGK_SINT, 8, 0) \
-	X (R, part_layout, "KP_part_layout", KPNP_CT_U8, part_layout, MSGK_UINT, 0, 0)
+	X (R, part_layout, "KP_part_layout", KPNP_CT_U8, part_layout, MSGK_UINT, 0, 0) \
+	X (R, light, "KP_light", KPNP_CT_U8, light, MSGK_UINT, 0, 0)
 
 // kp.sound: protocol 32's sound message, its delays as one offset (16): the volume and the attenuation at protocol 32's
 // steps, the offset in 64000ths of a second (both its thousandths and Kingpin's sixty-fourths), all signed, since the
@@ -394,8 +401,10 @@ _Static_assert (MSGK_F_player_wparts == MSGK_F_player_parts + 1 && MSGK_F_entity
 #define	MSGK_DIRECTION_FIELDS	3		// KP_direction.y, .x and .set
 #define	MSGK_SHAPE_FIELDS		7		// KP_shape.kind, .mins.x to .z, .maxs.x to .z
 #define	MSGK_LAYOUT_FIELDS		1		// KP_part_layout
+#define	MSGK_LIGHT_FIELDS		1		// KP_light
 _Static_assert (MSGK_F_entity_direction_y
 	== MSGK_COUNT (msgk_entity_descs) - MSGK_DIRECTION_FIELDS - MSGK_SHAPE_FIELDS - MSGK_LAYOUT_FIELDS
+		- MSGK_LIGHT_FIELDS
 	&& MSGK_F_entity_direction_x == MSGK_F_entity_direction_y + 1
 	&& MSGK_F_entity_direction_set == MSGK_F_entity_direction_x + 1
 	&& MSGK_F_entity_shape_kind == MSGK_F_entity_direction_set + 1
@@ -405,8 +414,9 @@ _Static_assert (MSGK_F_entity_direction_y
 	&& MSGK_F_entity_shape_maxs_x == MSGK_F_entity_shape_kind + 4
 	&& MSGK_F_entity_shape_maxs_y == MSGK_F_entity_shape_kind + 5
 	&& MSGK_F_entity_shape_maxs_z == MSGK_F_entity_shape_kind + 6
-	&& MSGK_F_entity_part_layout == MSGK_F_entity_shape_maxs_z + 1,
-	"the direction's three fields, the shape's seven, then the layout's one, are the entity's last");
+	&& MSGK_F_entity_part_layout == MSGK_F_entity_shape_maxs_z + 1
+	&& MSGK_F_entity_light == MSGK_F_entity_part_layout + 1,
+	"the direction's three fields, the shape's seven, the layout's one, then the light's one, are the entity's last");
 
 // the entity's groups a level may declare, each whole and after the other fields, in this order
 static const struct
@@ -417,7 +427,8 @@ static const struct
 {
 	{ MSGK_DECLARE_DIRECTION, MSGK_F_entity_direction_y, MSGK_DIRECTION_FIELDS },
 	{ MSGK_DECLARE_SHAPE, MSGK_F_entity_shape_kind, MSGK_SHAPE_FIELDS },
-	{ MSGK_DECLARE_LAYOUT, MSGK_F_entity_part_layout, MSGK_LAYOUT_FIELDS }
+	{ MSGK_DECLARE_LAYOUT, MSGK_F_entity_part_layout, MSGK_LAYOUT_FIELDS },
+	{ MSGK_DECLARE_LIGHT, MSGK_F_entity_light, MSGK_LIGHT_FIELDS }
 };
 
 // the classes MSG_KpnpClasses built last, and their entity and player fields
@@ -524,16 +535,25 @@ void MSG_KpnpClassText (const struct kpnp_class_desc *c, char *text, size_t size
 	}
 }
 
-// the descriptions MSG_KpnpTableDescs built last: the strings' tables, then room for KP_part_layouts
-static kpnp_table_desc msgk_table_sized[MSGK_COUNT (msgk_table_descs) + 1];
+// the descriptions MSG_KpnpTableDescs built last: the strings' tables, then room for the entity extension's
+static kpnp_table_desc msgk_table_sized[MSGK_COUNT (msgk_table_descs) + MSGK_COUNT (msgk_extra_tables)];
 
-const struct kpnp_table_desc *MSG_KpnpTableDescs (const int sizes[RT_NUM], int layouts, size_t *count)
+// appends table's description to msgk_table_sized when entries is above 0: its values at most length bytes
+static void MSGK_SizedExtra (const msgk_table_t *table, int entries, int length, size_t *count)
+{
+	if (entries > 0)
+		msgk_table_sized[(*count)++] = (kpnp_table_desc){sizeof(kpnp_table_desc), {table->table}, (uint64_t)entries,
+			(uint64_t)length, table->name};
+}
+
+const struct kpnp_table_desc *MSG_KpnpTableDescs (const int sizes[RT_NUM], const msgk_extra_tables_t *extra,
+	size_t *count)
 {
 	size_t	i;
 	int		size;
 
 	*count = MSGK_COUNT (msgk_table_descs);
-	if (!sizes && layouts <= 0)
+	if (!sizes && !extra)
 		return msgk_table_descs;
 	memcpy (msgk_table_sized, msgk_table_descs, sizeof(msgk_table_descs));
 	for (i = 0 ; sizes && i < MSGK_COUNT (msgk_table_descs) ; i++)
@@ -544,9 +564,11 @@ const struct kpnp_table_desc *MSG_KpnpTableDescs (const int sizes[RT_NUM], int l
 		if (size > msgk_tables[i].count)
 			msgk_table_sized[i].entries = (uint64_t)size;
 	}
-	if (layouts > 0)
-		msgk_table_sized[(*count)++] = (kpnp_table_desc){sizeof(kpnp_table_desc), {msgk_layout_table.table},
-			(uint64_t)layouts, (uint64_t)msgk_layout_table.length, msgk_layout_table.name};
+	if (extra)
+	{
+		MSGK_SizedExtra (&msgk_layout_table, extra->layout_entries, msgk_layout_table.length, count);
+		MSGK_SizedExtra (&msgk_light_table, extra->light_entries, extra->light_length, count);
+	}
 	return msgk_table_sized;
 }
 
@@ -581,11 +603,15 @@ int MSG_KpnpEntryOf (int cs)
 const msgk_table_t *MSG_KpnpTableNamed (const char *name)
 {
 	const msgk_table_t	*t;
+	size_t				i;
 
 	for (t = msgk_tables; t < msgk_tables + MSGK_NUM_TABLES; t++)
 		if (!strcmp (t->name, name))
 			return t;
-	return strcmp (msgk_layout_table.name, name) ? NULL : &msgk_layout_table;
+	for (i = 0; i < MSGK_COUNT (msgk_extra_tables); i++)
+		if (!strcmp (msgk_extra_tables[i]->name, name))
+			return msgk_extra_tables[i];
+	return NULL;
 }
 
 /*
@@ -711,6 +737,7 @@ void MSG_KpnpEntityRow (msgk_entity_t *row, const entity_state_t *s, qboolean wi
 	VectorClear (row->shape_mins);
 	VectorClear (row->shape_maxs);
 	row->part_layout = 0;
+	row->light = 0;
 }
 
 void MSG_KpnpDirectionRow (msgk_entity_t *row, qboolean set, const float angles[2])

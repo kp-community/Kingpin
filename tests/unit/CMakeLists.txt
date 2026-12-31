@@ -122,6 +122,12 @@ kp_unit_test(entshape ../../server/sv_entshape.c ../../server/sv_collision.c ../
 kp_unit_test(partlayout ../../qcommon/partlayout.c)
 kp_unit_test(svpartlayout ../../server/sv_partlayout.c ../../server/sv_ext.c ../../qcommon/partlayout.c
 	fakes_partlayout.c)
+# an entity's lights: the engine's record, its rule and its texts (kplight.c), and the light calls for game libraries
+# (sv_entlight.c) with the extensions' entity check (sv_ext.c) and the server's own services as fakes (fakes_entlight.c)
+kp_unit_test(kplight ../../qcommon/kplight.c)
+kp_unit_test(sventlight ../../server/sv_entlight.c ../../server/sv_ext.c ../../qcommon/kplight.c fakes_entlight.c)
+# a light placed as the scene draws it, and a map's kp_light entities read (client/cl_lightcore.c)
+kp_unit_test(cllightcore ../../client/cl_lightcore.c ../../qcommon/kplight.c)
 foreach(_t movecode movecode_tape movelevel svmove movecode_vehicle)
 	target_link_libraries(test_${_t} PRIVATE kp_wamr)
 endforeach()
@@ -132,6 +138,8 @@ set_tests_properties(unit.movecode_module PROPERTIES LABELS unit SKIP_RETURN_COD
 # the entity pose data's pure renderer files (rposecore: the checks and the posing; rposejoin: where the pieces join)
 kp_unit_test(rposecore ../../ref_gl/gl_rposecore.c)
 kp_unit_test(rposejoin ../../ref_gl/gl_rposejoin.c)
+# the checks of the scene's lights (ref_gl/gl_rlightcore.c)
+kp_unit_test(rlightcore ../../ref_gl/gl_rlightcore.c)
 # the renderer's matrix maths (ref_gl/gl_matcore.c)
 kp_unit_test(glmatrix ../../ref_gl/gl_matcore.c)
 # the rounds of the world's deferred draws (ref_gl/gl_rwround.c)

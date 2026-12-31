@@ -629,6 +629,32 @@ static void Null_SetEntityPoses (const rposes_t *poses)
 		StructLine (SEC_ANIMS, "pref", i, rr_pose_ref_fields, &poses->refs[i], NULL);
 }
 
+// SetLights: the scene's lights, each light and key as a line of its own fields. A NULL or empty set writes nothing,
+// so a scene without lights records as before; a set whose sizes are below this build's is refused (0)
+static int Null_SetLights (const rlights_t *lights)
+{
+	const rlight_t	*light;
+	int				i;
+
+	if (!lights || lights->count <= 0)
+		return 1;
+	if (lights->size < (int)sizeof (*lights) || lights->light_size < (int)sizeof (rlight_t) || !lights->lights
+		|| lights->num_keys < 0 || (lights->num_keys && !lights->keys))
+	{
+		RR_Printf (&sections[SEC_ANIMS], "SetLights refused\n");
+		return 0;
+	}
+	RR_Printf (&sections[SEC_ANIMS], "SetLights %d %d\n", lights->count, lights->num_keys);
+	for (i = 0; i < lights->count; i++)
+	{
+		light = (const rlight_t *)((const char *)lights->lights + (size_t)i * (size_t)lights->light_size);
+		StructLine (SEC_ANIMS, "light", i, rr_light_fields, light, NULL);
+	}
+	for (i = 0; i < lights->num_keys; i++)
+		RR_Printf (&sections[SEC_ANIMS], "lkey %d key=%d\n", i, lights->keys[i]);
+	return 1;
+}
+
 // the one model the null renderer can pose: four points on two pieces, two frames, and one join of the pieces
 #define POSE_POINTS		4
 #define POSE_FRAMES		2
@@ -782,6 +808,7 @@ static void Null_FillExports (refexport_t *re)
 	re->SetEntityPoses = Null_SetEntityPoses;
 	re->SetModelPoseBinding = Null_SetModelPoseBinding;
 	re->ModelPosePoints = Null_ModelPosePoints;
+	re->SetLights = Null_SetLights;
 }
 
 // the extended interface's entry point (ref_ex.h), as the engine loads a renderer; kphost calls it too

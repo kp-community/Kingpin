@@ -86,7 +86,7 @@ int32_t KP_EXT_CALL SV_LayoutDefine (int32_t layout, const kp_entity_layout_grou
 		if (!PL_GroupsValid (in, count))
 			return KP_ENTITY_BAD_VALUE;
 		SPL_TableNeed (layout, count, &entries, &bytes);
-		if (!SV_TablesFit (NULL, entries, bytes))
+		if (!SV_TablesFit (NULL, entries + SV_EntityLightEntries (), bytes + SV_EntityLightTableBytes ()))
 			return KP_ENTITY_NO_ROOM;
 	}
 	memset (&spl_layouts[layout], 0, sizeof(spl_layouts[layout]));
@@ -156,6 +156,17 @@ int SV_PartLayoutEntries (void)
 		return 0;
 	SPL_TableNeed (0, 0, &entries, &bytes);
 	return (int)entries;
+}
+
+// 0 also outside the level the layouts were set for (SPL_ThisLevel)
+int64_t SV_PartLayoutTableBytes (void)
+{
+	int64_t	entries, bytes;
+
+	if (!SPL_ThisLevel ())
+		return 0;
+	SPL_TableNeed (0, 0, &entries, &bytes);
+	return bytes;
 }
 
 int SV_EntityPartLayout (int number)

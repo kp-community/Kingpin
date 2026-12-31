@@ -6003,6 +6003,6 @@ def kpnp_part_layout_hostile() -> Scene:
     own = replace(first, layout=())
     sample(s, 440, own)
     sample(s, 500, own)
-    s.prints.append("KPNP: KP_part_layouts of 300 entries is not used: the level has no part layouts here")
+    s.prints.append("KPNP: KP_part_layouts of 300 entries is not used: this client holds 256")
     s.log_never += CLOSED_NORMAL
     return s

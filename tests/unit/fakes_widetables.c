@@ -13,7 +13,7 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 See the GNU General Public License for more details.
 */
 // the services server/sv_widetables.c calls, as the tests control them: the level's state, the extension registry, the
-// configuration strings sent to clients, the entries the level's part layouts take
+// configuration strings sent to clients, the entries the level's part layouts and lights take
 #include <stdlib.h>
 
 #include "fakes.h"
@@ -59,6 +59,13 @@ int		fake_layout_entries;	// what SV_PartLayoutEntries answers: the entries the 
 int SV_PartLayoutEntries (void)
 {
 	return fake_layout_entries;
+}
+
+int		fake_light_entries;		// what SV_EntityLightEntries answers: the entries the level's lights take
+
+int SV_EntityLightEntries (void)
+{
+	return fake_light_entries;
 }
 
 // the tables' allocator: the C library's, failing the call after fake_alloc_pass more that succeed (-1: none fails)

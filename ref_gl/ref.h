@@ -28,6 +28,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "../qcommon/kplog.h"	// log levels and areas; the renderer defines KPLOG_REF first (it logs through refimport_t)
 #include "ranim.h"
 #include "rpose.h"
+#include "rlights.h"
 
 #define	MAX_DLIGHTS		32
 #define	MAX_ENTITIES	256		// 128 in the original game; 256 as the community patch. The engine's r_entities; the renderer loops num_entities and sorts up to this many translucent ones

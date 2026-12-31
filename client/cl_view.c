@@ -52,6 +52,7 @@ dlight_t	r_dlights[MAX_DLIGHTS];
 
 int			r_numentities;
 entity_t	r_entities[MAX_ENTITIES];
+int			r_entity_keys[MAX_ENTITIES];
 
 // where each entry of r_entities came from, in the same order (the members of kpsceneentity_t that describe an entry;
 // its size and hidden mark do not belong in the record)
@@ -89,6 +90,7 @@ void V_ClearScene (void)
 
 	CL_AnimBeginScene ();
 	KP_ScenePosesClear ();
+	CL_LightsClear ();
 	lightpaints_held = CL_DemoSpeed () == 0 && CL_DemoFrames () == demo_frames;
 	demo_frames = CL_DemoFrames ();
 	r_numdlights = 0;
@@ -119,11 +121,22 @@ static void V_RecordSource (int kind, int number, int part, int owner)
 	src->owner = owner;
 }
 
+// the key an entry of kind and number has: a server entity's number + 1, the client's own for the view weapon, else 0
+static int V_EntityKey (int kind, int number)
+{
+	if (kind == KP_SCENE_SERVER)
+		return number + 1;
+	if (kind == KP_SCENE_VIEWWEAPON)
+		return cl.playernum + 2;
+	return 0;
+}
+
 void V_AddEntity (entity_t *ent, int kind, int number, int part)
 {
 	if (r_numentities >= MAX_ENTITIES)
 		return;
 	V_RecordSource (kind, number, part, 0);
+	r_entity_keys[r_numentities] = V_EntityKey (kind, number);
 	r_entities[r_numentities++] = *ent;
 }
 
@@ -142,6 +155,7 @@ int KP_SceneAddEntity (const entity_t *ent)
 	r_entities[r_numentities] = *ent;
 	r_entities[r_numentities].anim = 0;
 	r_entities[r_numentities].drawn = 0;
+	r_entity_keys[r_numentities] = 0;
 	r_numentities++;
 	return 1;
 }
@@ -186,7 +200,7 @@ void KP_SceneEntityHide (int index)
 	r_numhidden++;
 }
 
-// takes the hidden entries out of the list and of its sources (when recorded), keeping the order of the rest
+// takes the hidden entries out of the list, its keys and its sources (when recorded), keeping the order of the rest
 static void V_DropHidden (void)
 {
 	int		i, n;
@@ -198,6 +212,7 @@ static void V_DropHidden (void)
 		if (r_entity_hidden[i])
 			continue;
 		r_entities[n] = r_entities[i];
+		r_entity_keys[n] = r_entity_keys[i];
 		if (r_recording)
 			r_entity_sources[n] = r_entity_sources[i];
 		n++;
@@ -541,10 +556,14 @@ Call before entering a new level, or after changing dlls
 #define LOAD_MS(since)	((int)((KPLog_Time () - (since)) * 1000.0 + 0.5))	// CL_PrepRefresh's phase times
 
 // the map's file before the world is registered: a demo's collision map is loaded here (its server loads none); after a change
-// of the asset sources the file is checked against the server's checksum, or the connection ends
+// of the asset sources the file is checked against the server's checksum, or the connection ends. The map is given a
+// prep_serial no earlier preparation had (CL_ClearState empties cl at each map), so what was read from it is read again
 static void CL_PrepMap (void)
 {
+	static int	preparations;
 	unsigned	map_checksum;
+
+	cl.prep_serial = ++preparations;
 
 	if (cl.attractloop)
 		CM_LoadMap (cl.configstrings[CS_MODELS+1], true, &map_checksum);
@@ -567,6 +586,23 @@ static void CL_HandshakeText (qboolean hs, qboolean snd, char *out, int size)
 			(int)((cl_soundload.t0 - cl_soundload.t_serverdata) * 1000.0 + 0.5), trips, cl_soundload.count, cl_soundload.ms);
 	else if (snd)
 		Com_sprintf (out, size, " sounds=%d sounds_ms=%d", cl_soundload.count, cl_soundload.ms);
+}
+
+int CL_VideoSetLights (const rlights_t *lights)
+{
+	return re.SetLights ? re.SetLights (lights) : 0;
+}
+
+// a name of MAX_QPATH characters or more is refused; the renderer finds a picture by its name in the game folders when
+// the name starts with '/'
+struct image_s *CL_RegisterLightImage (const char *name)
+{
+	char	path[MAX_QPATH + 1];
+
+	if (strlen (name) >= MAX_QPATH || FS_NameLeavesGame (name))
+		return NULL;
+	Com_sprintf (path, sizeof(path), "/%s", name);
+	return re.RegisterPic (path);
 }
 
 // registers a skin of a model with the renderer, and its two picture variants ("p1", "p2")
@@ -1226,6 +1262,39 @@ static void V_PrintStats (void)
 	strcpy (last, line);
 }
 
+// the order of entries a and b of the scene's list (indexes into r_entities), as entitycmpfnc orders the entries
+static int V_EntryOrder (const void *a, const void *b)
+{
+	return entitycmpfnc (&r_entities[*(const int *)a], &r_entities[*(const int *)b]);
+}
+
+// sorts the scene's entities for better cache locality (entitycmpfnc: by model, then skin), and their keys with them
+static void V_SortScene (void)
+{
+	static entity_t	sorted[MAX_ENTITIES];
+	int				order[MAX_ENTITIES], keys[MAX_ENTITIES];
+	int				i;
+
+	for (i = 0; i < r_numentities; i++)
+		order[i] = i;
+	qsort (order, r_numentities, sizeof(order[0]), V_EntryOrder);
+	for (i = 0; i < r_numentities; i++)
+	{
+		sorted[i] = r_entities[order[i]];
+		keys[i] = r_entity_keys[order[i]];
+	}
+	memcpy (r_entities, sorted, r_numentities * sizeof(sorted[0]));
+	memcpy (r_entity_keys, keys, r_numentities * sizeof(keys[0]));
+}
+
+// what goes to the renderer with the scene before each RenderFrame: the animation requests, the poses and the lights
+static void V_SendSupplied (void)
+{
+	CL_AnimSend ();
+	KP_ScenePosesSend ();
+	CL_LightsSend ();
+}
+
 /*
 ==================
 V_RenderView
@@ -1580,12 +1649,10 @@ qboolean V_RenderView( float stereo_separation, int eye )
 		if (cl_paused->value)
 			cl.refdef.rdflags |= RDF_PAUSED;
 
-		// sort entities for better cache locality
-        qsort( cl.refdef.entities, cl.refdef.num_entities, sizeof( cl.refdef.entities[0] ), (int (*)(const void *, const void *))entitycmpfnc );
+		V_SortScene ();
 	}
 
-	CL_AnimSend ();
-	KP_ScenePosesSend ();
+	V_SendSupplied ();
 	re.RenderFrame (&cl.refdef);
 	if (cl_stats->value)
 		V_PrintStats ();

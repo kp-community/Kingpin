@@ -13,8 +13,8 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 See the GNU General Public License for more details.
 */
 // sv_entity.h: the calls of the entity extension KP_DRAFT_ENTITY_1 (game/kp_entity.h, whose comments are their
-// rules). sv_entdir.c, sv_entshape.c and sv_partlayout.c serve them and sv_entity.c puts them in the extension's
-// table.
+// rules). sv_entdir.c, sv_entshape.c, sv_partlayout.c and sv_entlight.c serve them and sv_entity.c puts them in the
+// extension's table.
 #ifndef SV_ENTITY_H
 #define SV_ENTITY_H
 
@@ -29,5 +29,7 @@ int32_t KP_EXT_CALL SV_ShapeTouching (int32_t entity, int32_t other, int32_t *to
 int32_t KP_EXT_CALL SV_ShapeSweep (int32_t entity, const float *end, int32_t contentmask, kp_trace_draft1_t *out);
 int32_t KP_EXT_CALL SV_LayoutDefine (int32_t layout, const kp_entity_layout_group_t *groups, int32_t count);
 int32_t KP_EXT_CALL SV_LayoutSet (int32_t entity, int32_t layout);
+int32_t KP_EXT_CALL SV_LightDefine (int32_t light, const char *text);
+int32_t KP_EXT_CALL SV_LightSet (int32_t entity, int32_t light);
 
 #endif

@@ -22,6 +22,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //   direction   a yaw and a pitch of the entity's own, sent to KPNP clients beside its angles
 //   shape       a collision shape of the entity's own, a box that turns with it or a ball, in place of its upright box
 //   layout      groups of an entity's parts, each drawn with its own turn, pivot, offset and frame
+//   light       lights an entity carries, drawn where the entity is drawn
 //
 // The file is written to be copied into a game library's sources unchanged, with kp_ext.h and kp_collision.h beside
 // it (kp_collision.h only for the record ShapeSweep fills: a library need not use KP_DRAFT_COLLISION_1). Its comments
@@ -56,12 +57,13 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //
 // Terms. A good entity: a number from 1 to the library's num_edicts - 1, below MAX_EDICTS, whose entity is in use.
 //
-// Lifetime. A direction, a shape or a layout number lasts until the library clears it (DirectionClear, ShapeClear,
-// LayoutSet (entity, 0)), until the entity is no longer in use at the end of a game frame (the server checks after the
-// library's RunFrame), or until a level starts or a saved game is loaded. Every level starts with none and nothing is
-// saved: after a load the library gives them again. The server checks only after the frames it runs as game frames, not
-// after the frames that settle a level as it starts or loads. So a library that frees an entity and uses its number
-// again before the next check clears or sets that number's direction, shape and layout number itself.
+// Lifetime. A direction, a shape, a layout number or a light number lasts until the library clears it (DirectionClear,
+// ShapeClear, LayoutSet (entity, 0), LightSet (entity, 0)), until the entity is no longer in use at the end of a game
+// frame (the server checks after the library's RunFrame), or until a level starts or a saved game is loaded. Every
+// level starts with none and nothing is saved: after a load the library gives them again. The server checks only after
+// the frames it runs as game frames, not after the frames that settle a level as it starts or loads. So a library that
+// frees an entity and uses its number again before the next check clears or sets that number's direction, shape,
+// layout number and light number itself.
 //
 // KPNP fields. Each group below names fields the server sends to KPNP clients. The server declares them on a level only
 // when the library has looked the extension's name up before the server declares that level's classes: at any time
@@ -290,9 +292,9 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //   NO_ROOM      with this layout the level's KPNP tables would hold more than 65536 entries in all, or more than
 //                4194304 bytes of values at the time of the call (KP-RFC 0003, Section 4.5's defaults, which this
 //                engine's client states). The layouts' table takes one entry more than the highest layout defined and
-//                128 bytes a group; the other tables' entries are as kp_tables.h counts them. Names registered
-//                after the call can still take the level past the bytes bound with the layouts; a layout that is then
-//                not sent is drawn by KPNP clients as none
+//                128 bytes a group; the lights' table takes what LightDefine says, and the other tables' entries are
+//                as kp_tables.h counts them. Names registered after the call can still take the level past the bytes
+//                bound with the layouts; a layout that is then not sent is drawn by KPNP clients as none
 //   OK           the layout holds the groups as given, no value rounded; count 0 empties it, and is never refused for
 //                room
 // Once a layout is defined, a later SizesDeclare (KP_DRAFT_TABLES_1) in the same SpawnEntities counts the layouts'
@@ -334,21 +336,157 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //
 // Without the calls: the library's entities are drawn whole, every model at the entity's origin, angles and frame.
 //
+// ---- Light ----
+//
+// A client lights what it draws with the map's lighting and its effects' lights. A library can define, for each level,
+// lights an entity carries, and give an entity a light number; the server sends both to KPNP clients, which draw each
+// light where the entity is drawn, every frame, with no further call. A light follows the entity, its direction, or
+// one of the entity's parts as the client draws it (with the part's layout group when a layout holds the part).
+//
+// What a light is: a point light, which shines every way, or a spot light, which shines in a cone; a colour and a
+// range; for a spot, its cone, how bright its cone shows in the air, and a picture shone through it; whether it casts
+// shadows; a glow at the light itself (a flare); a light style that animates it. How a client draws a light (how it
+// falls off across its range and cone, how soft its shadows are, what it lights besides the map and the models, and
+// what the player's own settings allow) is the client's own: the contract is the values below, not a picture.
+//
+// The text. LightDefine takes a light number's lights as text in the syntax of a map's entities: one or more blocks,
+// each "{", then pairs of a key and a value, then "}"; a key or a value is a word, or a string in double quotes, read
+// as COM_Parse (q_shared.c) reads a map's entities: "//" starts a comment that runs to the line's end, and a word or
+// string has at most 127 characters (a longer one is refused). Each block is one light. Every value given is checked
+// against its range whether the light uses it or not. The keys (a number is written as C writes a float, with a '.' as
+// its decimal point):
+//   kind         "point" or "spot". Default "point"
+//   color        three numbers, red, green and blue, each from 0 to 16. Default "1 1 1": a colour of 1 lights a
+//                surface as the map's brightest light does
+//   intensity    a number from 0 to 16, color is multiplied by it. Default 1. Each product lies within 16
+//   range        units, from 1 to 65536: the light reaches no further. Default 300
+//   cone         a spot's full angle in degrees, from 1 to 170. Default 60. Used only by a spot
+//   cone_inner   the full angle in degrees inside which a spot is at its brightest, from 0 to cone. Default 0. Used
+//                only by a spot
+//   shadows      0 or 1: what the light shines on casts shadows from it. Default 0
+//   nearclip     units, from 0 to range: nothing nearer the light than this casts a shadow from it. Default 4
+//   beam         a number from 0 to 16: how bright a spot's cone shows in the air (0, the default, not at all). Used
+//                only by a spot
+//   flare        a number from 0 to 16: how bright a glow shows at the light itself, as a lamp's lens does when
+//                looked at (0, the default, not at all). What a client draws in front of the glow hides it; a
+//                spot's fades as the eye leaves its cone
+//   flare_size   units, from 1 to 1024: the glow's width. Default 8. Used only with a flare above 0
+//   flare_offset three numbers, x forward, y left, z up along the light's own axes (its aim turned by angles), each
+//                from -4096 to 4096: where the glow is from the light's origin. Default "0 0 0". It grows with the
+//                entity's scale, as offset does. Used only with a flare above 0
+//   style        a light style, 0 to 255: the light's colour is multiplied by the style's value as the level's styles
+//                animate (the configuration strings gi.configstring sets at CS_LIGHTS). Default: none
+//   cookie       a picture's name, relative to the game folder, with its extension, at most 63 printable characters,
+//                with no "..", no ':' and no '\' anywhere and no leading '/': shone through a spot's cone, its colours
+//                multiplying the light, its middle on the spot's axis and the cone's circle touching its four sides.
+//                Default: none, a round spot with a soft edge. Used only by a spot. A client that lacks the file draws
+//                the round spot; a library that wants clients to download it names it with gi.imageindex as well
+//   attach       where the light's frame is: "entity" (the entity's origin and angles, the default), "direction" (the
+//                entity's origin, turned to its direction; as "entity" when it has none) or "part N" (the origin and
+//                angles the client draws the entity's part N with, N from 0 to 9 numbered as the bits of a layout
+//                group's parts: 0 to 7 the model parts, 8 the entity's own model, 9 the attached models; the pose of
+//                the layout group that holds the part, else as the client draws that part without a layout)
+//   offset       three numbers, x forward, y left, z up, each from -4096 to 4096: the light's origin in its frame.
+//                Default "0 0 0". It grows with the entity's scale, as the entity's model does
+//   aim          "attach" (the light points along its frame's forward axis, the default), "direction" (along the
+//                entity's direction) or "converge" (at the point the entity looks at: where the line from its
+//                origin along its direction first meets the map, held between converge's two distances; on the
+//                client whose view is from the entity's eye the line is the view's). Without a direction, both
+//                are as "attach"
+//   converge     two numbers, units, each from 1 to 65536, the first no greater than the second: the nearest and
+//                the furthest that point lies. Default "40 380". Used only with aim "converge"
+//   angles       three numbers, pitch, yaw and roll in degrees, each from -360 to 360: the light turned from its aim,
+//                as a model's angles turn it (positive pitch down). Default "0 0 0"
+//   view_offset  three numbers as offset: on the client whose view is from the entity's eye, the light's origin in the
+//                view's frame instead, and its aim the view's turned by angles. A client that draws the player's
+//                weapon on the other side (left-handed) takes y negated. Default: none, that client places the light
+//                as every other does
+// A spot's forward axis is its aim; its up axis, which is the top of the cookie, is its frame's up turned the same way.
+// A light is placed by the entity's pose, never by its model's frames: a part's frame is where the part's model is
+// placed, not a point that moves as the model animates. A client keeps a light on its entity's side of the map's
+// walls: when the map lies between the frame's origin and the light's origin, the light stops there. A client draws an
+// entity's lights only while the server sends it the entity: one with no model, effect or sound is sent to no client,
+// and one a client is not sent shows no light there, though its range would reach.
+// LightDefine refuses a text with a key named twice in one block, a key not listed, a value that is not a number where
+// one is wanted or lies outside its range, a block not closed, or anything outside the blocks but space.
+//
+// LightDefine (light, text): light number light holds the lights text describes.
+//   BAD_TIME     the call is not made within the level's SpawnEntities (a loaded game's included)
+//   BAD_LIGHT    light not from 1 to KP_ENTITY_LIGHT_MAX
+//   BAD_VALUE    text NULL, or a text LightDefine refuses (above). The server prints the block and the key at the
+//                developer level
+//   NO_ROOM      with these lights the level's KPNP tables would hold more than 65536 entries in all, or more than
+//                4194304 bytes of values at the time of the call (KP-RFC 0003, Section 4.5's defaults, which this
+//                engine's client states). The lights' table takes one entry more than the highest light number
+//                defined, and 256 bytes a light plus two a character of its cookie's name; the layouts' table takes
+//                what LayoutDefine says, and the other tables' entries are as kp_tables.h counts them. Names
+//                registered after the call can still take the level past the bytes bound with the lights; a light
+//                number whose entry is then not sent draws no lights on KPNP clients. Also NO_ROOM: the number's own
+//                entry (below) would be longer than KP_ENTITY_LIGHT_ENTRY_MAX bytes, so that one table entry always
+//                fits in one KPNP message of KP-RFC 0003 Section 4.5's default size
+//   OK           the number holds the lights, its values as given; a text with no block empties it, and is never
+//                refused for room
+// Once a light is defined, a later SizesDeclare (KP_DRAFT_TABLES_1) in the same SpawnEntities counts the lights'
+// table's entries too, and refuses tables that would take the level past the bound with them.
+// LightSet (entity, light): the entity carries light number light, at any time of the level.
+//   BAD_ENTITY   not a good entity
+//   BAD_LIGHT    light not from 0 to KP_ENTITY_LIGHT_MAX
+//   OK           done; 0 removes the number. A number with no lights defined draws none
+//
+// The light numbers' lights last for the level, as layouts do. Every level, a loaded game's too, starts with none, and
+// they can be defined only during its SpawnEntities, so a loaded game's SpawnEntities defines them again; the library
+// sets its entities' numbers after it reads the level. A number's lights are the same on every entity that carries it.
+// To switch or dim an entity's lights the library gives it another number or 0, or changes a light style.
+//
+// The level table and the field (KP-RFC 0003):
+//  - The level table "KP_lights": entries 0 to the highest light number defined, at most 256. This server declares it
+//    on a level where a light is defined, with as many entries as the highest needs, each value at most the length of
+//    the level's longest entry. Entry L is light number L's lights, one after another. A light is words of eight
+//    lowercase hexadecimal digits, most significant first: w, the number of the light's words, this one counted (32
+//    from this server); kind (1 point, 2 spot); flags (bit 0 shadows, bit 1 view_offset given); color red, green,
+//    blue (intensity applied); range; cone; cone_inner; nearclip; beam; style (0 none, else the style + 1); attach (0
+//    entity, 1 direction, 2 part); part; offset x, y, z; aim (0 attach, 1 direction, 2 converge); angles pitch, yaw,
+//    roll; view_offset x, y, z; converge nearest, furthest; flare; flare_size; flare_offset x, y, z; n, the cookie
+//    name's length (0 none, at most 63); then w - 32 words that a receiver built before them skips; then the name's
+//    n bytes as two hexadecimal digits each. An integer is the word's value, a real the IEEE 754 binary32 bits of its
+//    value. Entry 0 and every number not defined are empty. A receiver takes an entry only when it holds one or more
+//    whole lights, every byte is 0 to 9 or a to f, every w is 32 or more and no greater than the words left in the
+//    entry, and every light obeys LightDefine's rules (its cookie's name among them); any other entry is "no lights"
+//    for the entities that name it, never a protocol error. This server sends no entry longer than
+//    KP_ENTITY_LIGHT_ENTRY_MAX bytes.
+//  - The field "KP_light", in kp.entity: an integer from 0 to 255, the entity's light number, 0 none; a value above 255
+//    is one a receiver need not hold (KP-RFC 0003, Section 5.6). This server declares it as an unsigned integer of
+//    encoding 0 with no divisor, after KP_part_layout, whether or not the level defines a light. Baselines carry none.
+// An entity whose number's entry is empty, refused or not yet arrived draws no lights: neither side waits for a
+// TABLESET (KP-RFC 0003, Section 7.5). A KPNP client whose stated limits cannot hold the level's tables with
+// "KP_lights" (their entries, their values' bytes, or one entry in one message) is closed with reason 2 before the
+// level is sent to it (KP-RFC 0003, Section 7.6), as kp_tables.h says of its tables; a client that states Section 4.5's
+// defaults is never closed for the lights this server sends. This engine's client binds a table of that name only when
+// it has 256 entries or fewer, and only the first of that name in a level; it leaves any other unbound (no lights in
+// that level) and closes no connection for it. The table's name fixes its text's form and meaning: words are added to a
+// light only after n, and any other change takes a new name. Protocol 32 clients and KPNP clients that do not read the
+// table and the field draw no lights for the entities.
+//
+// Without the calls: the library's entities carry no lights. A map's own lights (the kp_light entities a client reads
+// from the map) are drawn either way.
+//
 // ---- Other rules ----
 //
 // KPNP. The name "KP_DRAFT_ENTITY_1" is not listed in a KPNP HELLO: it is a game-interface extension that defines field
 // and table names under the project's prefix, and KPNP needs no extension for such names (KP-RFC 0003, Section 4.7). A
 // server closes no connection for it.
 // A game host can carry the extension: the calls take integers, floats and pointers to the library's own floats,
-// records (LayoutDefine's groups, at most 640 bytes) and result, and hand the library no pointer into server memory.
-// The host answers them by forwarding each call to the server; a host that forwards some groups' calls and not others'
-// fills the others with calls that answer UNAVAILABLE, and a host that forwards none gives NULL for the name.
+// records (LayoutDefine's groups, at most 640 bytes), text (LightDefine's, a string the host copies whole, to its
+// terminating zero) and result, and hand the library no pointer into server memory. The host answers them by
+// forwarding each call to the server; a host that forwards some groups' calls and not others' fills the others with
+// calls that answer UNAVAILABLE, and a host that forwards none gives NULL for the name.
 // Depends on: KP-RFC 0002's entry point (kp_ext.h); kp_collision.h for ShapeSweep's result record.
 // Conformance: the engine's unit tests unit.sventity (the table's name, size and every call's presence, and each
-// member reaching its call), unit.sventdir, unit.entshape and unit.svpartlayout (every status of the direction,
-// shape and layout calls, in the order given); unit.partlayout (the group rule and a layout's text); the engine's
-// test game (tests/game/game.c: its dirprobe, shapeprobe and layoutprobe lines make each call with each value it
-// refuses), in the server scenarios kpnp_entity_direction, entity_shape and part_layout.
+// member reaching its call), unit.sventdir, unit.entshape, unit.svpartlayout and unit.sventlight (every status of the
+// direction, shape, layout and light calls, in the order given); unit.partlayout (the group rule and a layout's text);
+// unit.kplight (a light's rules, its text and its wire text); the engine's test game (tests/game/game.c: its dirprobe,
+// shapeprobe, layoutprobe and lightprobe lines make each call with each value it refuses), in the server scenarios
+// kpnp_entity_direction, entity_shape, part_layout and entity_light.
 
 #ifndef KP_ENTITY_H
 #define KP_ENTITY_H
@@ -371,9 +509,10 @@ extern "C" {
 #define KP_ENTITY_BAD_VALUE			2	// a NULL pointer, or a value outside its range
 #define KP_ENTITY_BAD_SOLID			3	// ShapeTouching, ShapeSweep: the entity is SOLID_BSP
 #define KP_ENTITY_UNAVAILABLE		4	// the server does not serve the call
-#define KP_ENTITY_NO_ROOM			5	// LayoutDefine: the level's KPNP tables would pass their bounds
+#define KP_ENTITY_NO_ROOM			5	// LayoutDefine, LightDefine: the level's KPNP tables would pass their bounds
 #define KP_ENTITY_BAD_LAYOUT		6	// a layout number out of range
-#define KP_ENTITY_BAD_TIME			7	// LayoutDefine outside the level's SpawnEntities
+#define KP_ENTITY_BAD_TIME			7	// LayoutDefine, LightDefine: outside the level's SpawnEntities
+#define KP_ENTITY_BAD_LIGHT			8	// a light number out of range
 
 #define KP_ENTITY_SHAPE_MAX			4096	// each length of a shape within this of 0, in units
 
@@ -382,6 +521,9 @@ extern "C" {
 #define KP_ENTITY_LAYOUT_MAX_FACTOR	16.0f	// a factor lies from -16 to 16
 #define KP_ENTITY_LAYOUT_MAX_LENGTH	4096.0f	// a pivot's or offset's coordinate lies from -4096 to 4096
 #define KP_ENTITY_LAYOUT_MAX_FRAME	65535u	// a fixed frame lies from 0 to 65535
+
+#define KP_ENTITY_LIGHT_MAX			255		// light numbers 1 to 255; 0 is "none"
+#define KP_ENTITY_LIGHT_ENTRY_MAX	65280	// a light number's KP_lights entry, in bytes, at most
 
 // the parts a group's mask names
 #define KP_ENTITY_LAYOUT_PART(n)	(1u << (n))	// model part n, 0 to 7 (for model index 255, part 3 is the weapon)
@@ -425,6 +567,8 @@ typedef struct kp_entity_draft1_s
 					kp_trace_draft1_t *out);
 	int32_t		(KP_EXT_CALL *LayoutDefine) (int32_t layout, const kp_entity_layout_group_t *groups, int32_t count);
 	int32_t		(KP_EXT_CALL *LayoutSet) (int32_t entity, int32_t layout);
+	int32_t		(KP_EXT_CALL *LightDefine) (int32_t light, const char *text);
+	int32_t		(KP_EXT_CALL *LightSet) (int32_t entity, int32_t light);
 } kp_entity_draft1_t;
 
 // whether the server's table has the call (a member's name): the table is not NULL and the call's pointer lies within
@@ -445,6 +589,8 @@ KP_ENTITY_CHECK (table_shape_touching, offsetof (kp_entity_draft1_t, ShapeTouchi
 KP_ENTITY_CHECK (table_shape_sweep, offsetof (kp_entity_draft1_t, ShapeSweep) == 7 * sizeof(void *));
 KP_ENTITY_CHECK (table_layout_define, offsetof (kp_entity_draft1_t, LayoutDefine) == 8 * sizeof(void *));
 KP_ENTITY_CHECK (table_layout_set, offsetof (kp_entity_draft1_t, LayoutSet) == 9 * sizeof(void *));
+KP_ENTITY_CHECK (table_light_define, offsetof (kp_entity_draft1_t, LightDefine) == 10 * sizeof(void *));
+KP_ENTITY_CHECK (table_light_set, offsetof (kp_entity_draft1_t, LightSet) == 11 * sizeof(void *));
 
 // and of where the layout group's members lie: 64 bytes on every platform
 KP_ENTITY_CHECK (group_size, sizeof (kp_entity_layout_group_t) == 64);

@@ -13,7 +13,7 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 See the GNU General Public License for more details.
 */
 // sv_entity.c: the table of the entity extension KP_DRAFT_ENTITY_1 (game/kp_entity.h), its registration, and the end
-// of each of the library's frames for the three stores its calls fill. sv_entity.h declares the calls in it.
+// of each of the library's frames for the four stores its calls fill. sv_entity.h declares the calls in it.
 #include "server.h"
 #include "sv_entity.h"
 
@@ -28,7 +28,9 @@ static const kp_entity_draft1_t	sv_entity_table =
 	SV_ShapeTouching,
 	SV_ShapeSweep,
 	SV_LayoutDefine,
-	SV_LayoutSet
+	SV_LayoutSet,
+	SV_LightDefine,
+	SV_LightSet
 };
 
 /*
@@ -51,6 +53,7 @@ void SV_EntityShutdown (void)
 	SV_EntityDirectionsClear ();
 	SV_EntityShapesClear ();
 	SV_PartLayoutShutdown ();
+	SV_EntityLightShutdown ();
 }
 
 void SV_EntityFrameEnd (void)
@@ -66,5 +69,6 @@ void SV_EntityFrameEnd (void)
 			SV_EntityDirectionDrop (e);
 			SV_EntityShapeDrop (e);
 			SV_EntityPartLayoutDrop (e);
+			SV_EntityLightDrop (e);
 		}
 }

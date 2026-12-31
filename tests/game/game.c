@@ -21,8 +21,9 @@ See the GNU General Public License for more details.
 // server offers its movement extension (game/kp_move.h), a scene can declare a level wide, probe the wide calls and
 // ask which movement types the server's module runs; likewise for wide tables (game/kp_tables.h).
 // A scene's enttable line looks up the server's entity extension (game/kp_entity.h) for its level. Its dir, eshape,
-// touching, sweepent, trigger, partlayout and elayout lines then make the extension's calls, and its dirprobe,
-// shapeprobe and layoutprobe lines run the probe checklists of the direction, shape and layout calls.
+// touching, sweepent, trigger, partlayout, elayout, lightdef and lightset lines then make the extension's calls, and its
+// dirprobe, shapeprobe, layoutprobe and lightprobe lines run the probe checklists of the direction, shape, layout and
+// light calls.
 #include "../../game/q_shared.h"
 #include "../../game/game.h"
 #include "../../game/kp_object_bounds.h"
@@ -2206,6 +2207,171 @@ static void Scene_LayoutProbe (int argc, char **argv)
 	Layoutprobe_Entity (ent, Scene_UnusedEntity (argv[2]));
 }
 
+/*
+==============================================================================
+
+LIGHTS
+
+The light calls of the entity table (game/kp_entity.h), on a level whose enttable line looked it up and whose server's
+table has them. A scene's lightdef lines define a light number's lights (LightDefine is allowed only while the map
+spawns: frame-0 lines), its lightset lines set an entity's light number, and a lightprobe line runs the light calls'
+probe checklist.
+
+==============================================================================
+*/
+
+// true, after printing `VERB: no table`, when the level has no entity table or its table has no light calls
+static qboolean Scene_NoLightCalls (const char *verb)
+{
+	if (entity_table && KP_ENTITY_HAS (entity_table, LightSet))
+		return false;
+	(gi.dprintf) ("%s: no table\n", verb);
+	return true;
+}
+
+// `lightdef N "TEXT"`: LightDefine of light number N with TEXT, each ' in it read as " (a scene's word cannot hold a
+// double quote), then `lightdef STATUS`
+static void Scene_LightDefine (int argc, char **argv)
+{
+	char	*c;
+	int		light;
+
+	Scene_Need (argc, 2, argv[2]);
+	light = Scene_Int (argv[3], -65536, 65536);
+	if (Scene_NoLightCalls (argv[2]))
+		return;
+	for (c = argv[4]; *c; c++)
+		if (*c == '\'')
+			*c = '"';
+	(gi.dprintf) ("lightdef %d\n", entity_table->LightDefine (light, argv[4]));
+}
+
+// `lightset ENT N`: LightSet of entity ENT, a client or not (the call's own checks decide whether it may have a
+// number), then `lightset STATUS`
+static void Scene_LightSet (int argc, char **argv)
+{
+	int		ent, light;
+
+	Scene_Need (argc, 2, argv[2]);
+	ent = Scene_Int (argv[3], 0, ge.max_edicts - 1);
+	light = Scene_Int (argv[4], -65536, 65536);
+	if (Scene_NoLightCalls (argv[2]))
+		return;
+	(gi.dprintf) ("lightset %d\n", entity_table->LightSet (ent, light));
+}
+
+// a lightprobe line for a check whose status must be expect
+static void Lightprobe_Line (const char *check, int status, int expect)
+{
+	Probe_Result ("lightprobe", check, status, status == expect);
+}
+
+// the texts LightDefine refuses with BAD_VALUE, a check each: one for each kind of text the header's rules refuse
+static const struct
+{
+	const char	*check;
+	const char	*text;
+} lightprobe_texts[] =
+{
+	{ "key_twice", "{ kind spot kind point }" },
+	{ "key_unknown", "{ brightness 2 }" },
+	{ "not_a_number", "{ range far }" },
+	{ "range_past", "{ range 65537 }" },
+	{ "cone_past", "{ kind spot cone 171 }" },
+	{ "color_past", "{ color \"1 1 16.5\" }" },
+	{ "cookie_dots", "{ kind spot cookie pics/../lens.png }" },
+	{ "not_closed", "{ kind spot" },
+	{ "outside", "kind spot" }
+};
+
+// count lights of LightDefine's defaults ("{}" blocks) into text, which holds 2 * count + 1 bytes
+static const char *Lightprobe_Blocks (char *text, int count)
+{
+	int		i;
+
+	for (i = 0; i < count; i++)
+		memcpy (text + 2 * i, "{}", 2);
+	text[2 * count] = 0;
+	return text;
+}
+
+// LightDefine's refusals of a bad text, on light number KP_ENTITY_LIGHT_MAX, which has no room on a level at the
+// bound, to show that the text is checked before the room; then of an entry past KP_ENTITY_LIGHT_ENTRY_MAX on light
+// number 1 (256 lights of 256 bytes each, where 255 fit). Both numbers end with no lights
+static void Lightprobe_Values (int room)
+{
+	static char	blocks[2 * 256 + 1];
+	size_t		i;
+
+	Lightprobe_Line ("text_null", entity_table->LightDefine (KP_ENTITY_LIGHT_MAX, NULL), KP_ENTITY_BAD_VALUE);
+	for (i = 0; i < sizeof(lightprobe_texts) / sizeof(lightprobe_texts[0]); i++)
+		Lightprobe_Line (lightprobe_texts[i].check,
+			entity_table->LightDefine (KP_ENTITY_LIGHT_MAX, lightprobe_texts[i].text), KP_ENTITY_BAD_VALUE);
+	Lightprobe_Line ("entry_past", entity_table->LightDefine (1, Lightprobe_Blocks (blocks, 256)), KP_ENTITY_NO_ROOM);
+	Lightprobe_Line ("entry_bound", entity_table->LightDefine (1, Lightprobe_Blocks (blocks, 255)),
+		room > 1 ? KP_ENTITY_OK : KP_ENTITY_NO_ROOM);
+	Lightprobe_Line ("entry_empty", entity_table->LightDefine (1, ""), KP_ENTITY_OK);
+}
+
+// LightSet's checks in the order of its rules: the entity before the light number, then a number that is not defined,
+// and none
+static void Lightprobe_Entity (int ent, int unused)
+{
+	Lightprobe_Line ("entity_world", entity_table->LightSet (0, 1), KP_ENTITY_BAD_ENTITY);
+	Lightprobe_Line ("entity_negative", entity_table->LightSet (-1, 1), KP_ENTITY_BAD_ENTITY);
+	Lightprobe_Line ("entity_past", entity_table->LightSet (ge.num_edicts, 1), KP_ENTITY_BAD_ENTITY);
+	Lightprobe_Line ("entity_unused", entity_table->LightSet (unused, 1), KP_ENTITY_BAD_ENTITY);
+	Lightprobe_Line ("entity_first", entity_table->LightSet (0, KP_ENTITY_LIGHT_MAX + 1), KP_ENTITY_BAD_ENTITY);
+	Lightprobe_Line ("entity_light_past", entity_table->LightSet (ent, KP_ENTITY_LIGHT_MAX + 1), KP_ENTITY_BAD_LIGHT);
+	Lightprobe_Line ("entity_light_negative", entity_table->LightSet (ent, -1), KP_ENTITY_BAD_LIGHT);
+	Lightprobe_Line ("entity_not_set", entity_table->LightSet (ent, KP_ENTITY_LIGHT_MAX), KP_ENTITY_OK);
+	Lightprobe_Line ("entity_none", entity_table->LightSet (ent, 0), KP_ENTITY_OK);
+}
+
+// `lightprobe ENT late`, of a frame after 0: LightDefine refused with BAD_TIME, before its other checks (late,
+// late_first); LightSet of ENT still answers OK, set and then removed (entity_late)
+static void Lightprobe_Late (int ent)
+{
+	int		set;
+
+	Lightprobe_Line ("late", entity_table->LightDefine (1, "{}"), KP_ENTITY_BAD_TIME);
+	Lightprobe_Line ("late_first", entity_table->LightDefine (0, NULL), KP_ENTITY_BAD_TIME);
+	set = entity_table->LightSet (ent, 1);
+	Probe_Result ("lightprobe", "entity_late", set,
+		set == KP_ENTITY_OK && entity_table->LightSet (ent, 0) == KP_ENTITY_OK);
+}
+
+// `lightprobe ENT` (frame 0, before any light or layout is defined): the light calls' checklist, one line for each
+// check in the order of the header's rules; ENT ends with no number and the level with no light. `lightprobe ENT late`:
+// Lightprobe_Late. `lightprobe: no table` without the light calls
+static void Scene_LightProbe (int argc, char **argv)
+{
+	int		ent, room;
+
+	if (argc != 4 && (argc != 5 || strcmp (argv[4], "late")))
+		Scene_Error ("not the words for", argv[2]);
+	ent = Scene_Int (argv[3], 1, ge.max_edicts - 1);
+	if (Scene_NoLightCalls (argv[2]))
+		return;
+	if (argc == 5)
+	{
+		Lightprobe_Late (ent);
+		return;
+	}
+	room = Layoutprobe_Room ();
+	Lightprobe_Line ("light_zero", entity_table->LightDefine (0, "{}"), KP_ENTITY_BAD_LIGHT);
+	Lightprobe_Line ("light_past", entity_table->LightDefine (KP_ENTITY_LIGHT_MAX + 1, "{}"), KP_ENTITY_BAD_LIGHT);
+	Lightprobe_Line ("light_negative", entity_table->LightDefine (-1, "{}"), KP_ENTITY_BAD_LIGHT);
+	Lightprobe_Line ("light_first", entity_table->LightDefine (0, NULL), KP_ENTITY_BAD_LIGHT);
+	Lightprobe_Values (room);
+	Lightprobe_Line ("room", entity_table->LightDefine (KP_ENTITY_LIGHT_MAX, "{}"),
+		room > KP_ENTITY_LIGHT_MAX ? KP_ENTITY_OK : KP_ENTITY_NO_ROOM);
+	Lightprobe_Line ("empty", entity_table->LightDefine (KP_ENTITY_LIGHT_MAX, ""), KP_ENTITY_OK);
+	Lightprobe_Line ("set_ok", entity_table->LightDefine (1, "{}"), room > 1 ? KP_ENTITY_OK : KP_ENTITY_NO_ROOM);
+	Lightprobe_Line ("clear_ok", entity_table->LightDefine (1, ""), KP_ENTITY_OK);
+	Lightprobe_Entity (ent, Scene_UnusedEntity (argv[2]));
+}
+
 #define MAX_WATCHED		4
 
 // the triggers the level's trigger lines watch: for each player, whether the last frame found the trigger in the
@@ -2589,6 +2755,9 @@ static const struct
 	{ "partlayout", Scene_PartLayout },
 	{ "elayout", Scene_EntityLayout },
 	{ "layoutprobe", Scene_LayoutProbe },
+	{ "lightdef", Scene_LightDefine },
+	{ "lightset", Scene_LightSet },
+	{ "lightprobe", Scene_LightProbe },
 	{ "trigger", Scene_Trigger },
 	{ "declaretables", Scene_DeclareTables },
 	{ "changemap", Scene_ChangeMap },

@@ -867,6 +867,7 @@ void CL_ClearState (void)
 	memset (&cl_entities, 0, sizeof(cl_entities));
 	memset (&cl_entdirs, 0, sizeof(cl_entdirs));
 	memset (&cl_entlayouts, 0, sizeof(cl_entlayouts));
+	memset (&cl_entlights, 0, sizeof(cl_entlights));
 	memset (&cl_parse_shapes, 0, sizeof(cl_parse_shapes));
 	CL_AnimClear ();
 	KP_ScenePosesClear ();

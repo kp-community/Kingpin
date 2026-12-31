@@ -91,6 +91,44 @@ class PoseRequest(TypedDict, total=False):
     lightorigin: Vec | None
 
 
+class LightRecord(TypedDict, total=False):
+    """one light of SetLights (rlights.h), its members by name; a member left out is 0 (cookie: an image handle)"""
+
+    kind: int
+    flags: int
+    cookie: str
+    origin: Vec
+    forward: Vec
+    up: Vec
+    color: Vec
+    range: float
+    cone: float
+    cone_inner: float
+    nearclip: float
+    beam: float
+    holder: int
+    flare: float
+    flare_size: float
+    flare_origin: Vec
+
+
+RLIGHT_POINT, RLIGHT_SPOT, RLIGHT_SHADOWS = 1, 2, 1
+
+
+def light_fields(light: LightRecord) -> str:
+    """a light line's fields, in rlight_t's order; a member left out is 0 (kind: a point light; cookie: none)"""
+    zero = (0.0, 0.0, 0.0)
+    return (
+        f"kind={light.get('kind', RLIGHT_POINT)} flags={light.get('flags', 0)} cookie={light.get('cookie', '0')} "
+        f"origin={vec(light.get('origin', zero))} forward={vec(light.get('forward', zero))} "
+        f"up={vec(light.get('up', zero))} color={vec(light.get('color', zero))} range={f(light.get('range', 0.0))} "
+        f"cone={f(light.get('cone', 0.0))} cone_inner={f(light.get('cone_inner', 0.0))} "
+        f"nearclip={f(light.get('nearclip', 0.0))} beam={f(light.get('beam', 0.0))} holder={light.get('holder', 0)} "
+        f"flare={f(light.get('flare', 0.0))} flare_size={f(light.get('flare_size', 0.0))} "
+        f"flare_origin={vec(light.get('flare_origin', zero))}"
+    )
+
+
 Matrix = tuple[float, ...]  # a piece: three rows of (x, y, z, translation), a point of the model's frame -> the entity
 IDENTITY: Matrix = (1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0)
 RPOSE_HANDLE, RPOSE_LIGHTORIGIN = 0x8000, 1
@@ -433,6 +471,14 @@ class Scene:
         for k, (pose, first) in enumerate(refs):
             self.line(f"pref {k} pose={pose} first={first}")
         self.x(f"SetEntityPoses {len(pieces)} {len(poses)} {len(refs)}")
+
+    def scene_lights(self, lights: Sequence[LightRecord], keys: Sequence[int] = ()) -> None:
+        """SetLights: the scene's lights and the key of each entry of the next RenderFrame's entity list"""
+        for k, light in enumerate(lights):
+            self.line(f"light {k} {light_fields(light)}")
+        for k, key in enumerate(keys):
+            self.line(f"lkey {k} key={key}")
+        self.x(f"SetLights {len(lights)} {len(keys)}")
 
     def pose_points(
         self,

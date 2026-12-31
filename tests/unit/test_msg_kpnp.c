@@ -150,7 +150,7 @@ static void test_fields_match (void)
 	size_t					num_desc, num_bind, c, i, j, wide;
 
 	desc = MSG_KpnpClasses (PM_NUM_VALUES, PM_STATE_WORDS, MSGK_DECLARE_DIRECTION | MSGK_DECLARE_SHAPE
-		| MSGK_DECLARE_LAYOUT, &num_desc);
+		| MSGK_DECLARE_LAYOUT | MSGK_DECLARE_LIGHT, &num_desc);
 	bind = MSG_KpnpBinds (&num_bind);
 	TEST_CHECK (num_desc == 4 && num_bind == 4);
 	for (c = 0; c < num_desc && c < num_bind; c++)
@@ -424,7 +424,7 @@ static kpnp_server *lib_server (int numvalues, int numstate)
 	if (r == KPNP_OK)
 	{
 		call = "kpnp_server_tables";
-		tables = MSG_KpnpTableDescs (lib_sizes, lib_layouts, &n);
+		tables = MSG_KpnpTableDescs (lib_sizes, &(msgk_extra_tables_t){lib_layouts, 0, 0}, &n);
 		r = kpnp_server_tables (server, tables, n);
 	}
 	if (r == KPNP_OK)
@@ -776,9 +776,10 @@ static void test_library_takes_state (void)
 #define	DIRECTION_FIELDS	3		// KP_direction.y, .x and .set
 #define	SHAPE_FIELDS		7		// KP_shape.kind, .mins.x to .z, .maxs.x to .z
 #define	LAYOUT_FIELDS		1		// KP_part_layout
+#define	LIGHT_FIELDS		1		// KP_light
 
-// the engine's bindings as 1.23.0's client binds them, without the direction's, the shape's and the layout's fields:
-// the entity class without its last eleven
+// the engine's bindings as 1.23.0's client binds them, without the direction's, the shape's, the layout's and the
+// light's fields: the entity class without its last twelve
 static const kpnp_class_bind *old_binds (size_t *count)
 {
 	static kpnp_class_bind	binds[4];
@@ -791,13 +792,14 @@ static const kpnp_class_bind *old_binds (size_t *count)
 	{
 		if (binds[i].kind != KPNP_KIND_ENTITY)
 			continue;
-		n = binds[i].field_count - LAYOUT_FIELDS - SHAPE_FIELDS;
+		n = binds[i].field_count - LIGHT_FIELDS - LAYOUT_FIELDS - SHAPE_FIELDS;
 		TEST_ASSERT (n > 3 && !strcmp (binds[i].fields[n - 3].name, "KP_direction.y")
 			&& !strcmp (binds[i].fields[n - 2].name, "KP_direction.x")
 			&& !strcmp (binds[i].fields[n - 1].name, "KP_direction.set")
 			&& !strcmp (binds[i].fields[n].name, "KP_shape.kind")
 			&& !strcmp (binds[i].fields[n + SHAPE_FIELDS - 1].name, "KP_shape.maxs.z")
-			&& !strcmp (binds[i].fields[n + SHAPE_FIELDS].name, "KP_part_layout"));
+			&& !strcmp (binds[i].fields[n + SHAPE_FIELDS].name, "KP_part_layout")
+			&& !strcmp (binds[i].fields[n + SHAPE_FIELDS + LAYOUT_FIELDS].name, "KP_light"));
 		binds[i].field_count = n - DIRECTION_FIELDS;
 	}
 	return binds;
@@ -1086,7 +1088,7 @@ static void test_tables_named (void)
 	int						num, covered, i;
 
 	tables = MSG_KpnpTables (&num);
-	desc = MSG_KpnpTableDescs (NULL, 0, &num_desc);
+	desc = MSG_KpnpTableDescs (NULL, NULL, &num_desc);
 	TEST_CHECK (num == 11 && num_desc == 11);
 	covered = 0;
 	for (i = 0; i < num; i++)
@@ -1159,18 +1161,18 @@ static void test_table_descs (void)
 	size_t					n;
 
 	tables = MSG_KpnpTables (&num);
-	desc = MSG_KpnpTableDescs (NULL, 0, &n);
+	desc = MSG_KpnpTableDescs (NULL, NULL, &n);
 	TEST_ASSERT (n == (size_t)num && n <= 16);
 	memcpy (classic, desc, n * sizeof(classic[0]));
 
 	TEST_CASE ("protocol 32's sizes");
 	table_sizes (sizes, MAX_MODELS, MAX_SOUNDS, MAX_IMAGES);
-	desc = MSG_KpnpTableDescs (sizes, 0, &n);
+	desc = MSG_KpnpTableDescs (sizes, NULL, &n);
 	TEST_CHECK (n == (size_t)num && !memcmp (desc, classic, n * sizeof(classic[0])));
 
 	TEST_CASE ("past them");
 	table_sizes (sizes, 1000, 600, 400);
-	desc = MSG_KpnpTableDescs (sizes, 0, &n);
+	desc = MSG_KpnpTableDescs (sizes, NULL, &n);
 	TEST_ASSERT (n == (size_t)num);
 	for (i = 0; i < num; i++)
 	{
@@ -1182,12 +1184,12 @@ static void test_table_descs (void)
 
 	TEST_CASE ("some past them, some not");
 	table_sizes (sizes, MAX_MODELS, 1000, MAX_IMAGES);
-	desc = MSG_KpnpTableDescs (sizes, 0, &n);
+	desc = MSG_KpnpTableDescs (sizes, NULL, &n);
 	TEST_CHECK (desc_sum (desc, n) == MAX_CONFIGSTRINGS + 1000 - MAX_SOUNDS);
 
 	TEST_CASE ("below protocol 32's");
 	table_sizes (sizes, 10, 0, -5);
-	desc = MSG_KpnpTableDescs (sizes, 0, &n);
+	desc = MSG_KpnpTableDescs (sizes, NULL, &n);
 	TEST_CHECK (n == (size_t)num && !memcmp (desc, classic, n * sizeof(classic[0])));
 }
 
@@ -1200,11 +1202,11 @@ static void test_table_descs_sum (void)
 	const kpnp_table_desc	*desc;
 
 	table_sizes (sizes, MAX_MODELS, MAX_SOUNDS, MAX_IMAGES);
-	desc = MSG_KpnpTableDescs (sizes, 0, &n);
+	desc = MSG_KpnpTableDescs (sizes, NULL, &n);
 	TEST_CHECK (desc_sum (desc, n) == MAX_CONFIGSTRINGS && RT_LevelEntries (sizes) == MAX_CONFIGSTRINGS);
 
 	table_sizes (sizes, 1000, 600, 400);
-	desc = MSG_KpnpTableDescs (sizes, 0, &n);
+	desc = MSG_KpnpTableDescs (sizes, NULL, &n);
 	TEST_CHECK (desc_sum (desc, n) == RT_LevelEntries (sizes));
 	TEST_CHECK (RT_LevelEntries (sizes) == MAX_CONFIGSTRINGS + 2 * (1000 - MAX_MODELS) + (600 - MAX_SOUNDS)
 		+ (400 - MAX_IMAGES));
@@ -1213,7 +1215,7 @@ static void test_table_descs_sum (void)
 	models = MAX_MODELS + (KPNP_TABLE_ENTRIES - MAX_CONFIGSTRINGS) / 2;
 	images = MAX_IMAGES + (KPNP_TABLE_ENTRIES - MAX_CONFIGSTRINGS) % 2;
 	table_sizes (sizes, models, MAX_SOUNDS, images);
-	desc = MSG_KpnpTableDescs (sizes, 0, &n);
+	desc = MSG_KpnpTableDescs (sizes, NULL, &n);
 	TEST_CHECK (RT_LevelEntries (sizes) == KPNP_TABLE_ENTRIES && desc_sum (desc, n) == KPNP_TABLE_ENTRIES);
 	sizes[RT_IMAGES]++;
 	TEST_CHECK (RT_LevelEntries (sizes) == KPNP_TABLE_ENTRIES + 1);
@@ -1239,22 +1241,22 @@ static void test_layout_tables (void)
 	size_t					n, k;
 
 	tables = MSG_KpnpTables (&num);
-	desc = MSG_KpnpTableDescs (NULL, 0, &n);
+	desc = MSG_KpnpTableDescs (NULL, NULL, &n);
 	TEST_ASSERT (n == (size_t)num && n < 16);
 	memcpy (classic, desc, n * sizeof(classic[0]));
 	table_sizes (sizes, 1000, 600, 400);
-	desc = MSG_KpnpTableDescs (sizes, 0, &n);
+	desc = MSG_KpnpTableDescs (sizes, NULL, &n);
 	TEST_ASSERT (n == (size_t)num);
 	memcpy (wide, desc, n * sizeof(wide[0]));
-	TEST_CHECK (MSG_KpnpTableDescs (NULL, -1, &n) && n == (size_t)num);
+	TEST_CHECK (MSG_KpnpTableDescs (NULL, &(msgk_extra_tables_t){-1, 0, 0}, &n) && n == (size_t)num);
 
 	for (k = 0; k < sizeof(layouts) / sizeof(layouts[0]); k++)
 	{
 		TEST_CASE_ ("%d entries", layouts[k]);
-		desc = MSG_KpnpTableDescs (NULL, layouts[k], &n);
+		desc = MSG_KpnpTableDescs (NULL, &(msgk_extra_tables_t){layouts[k], 0, 0}, &n);
 		TEST_CHECK (n == (size_t)num + 1 && !memcmp (desc, classic, num * sizeof(classic[0])));
 		TEST_CHECK (layout_desc (&desc[num], (uint64_t)layouts[k]));
-		desc = MSG_KpnpTableDescs (sizes, layouts[k], &n);
+		desc = MSG_KpnpTableDescs (sizes, &(msgk_extra_tables_t){layouts[k], 0, 0}, &n);
 		TEST_CHECK (n == (size_t)num + 1 && !memcmp (desc, wide, num * sizeof(wide[0])));
 		TEST_CHECK (layout_desc (&desc[num], (uint64_t)layouts[k]));
 	}
@@ -1577,7 +1579,7 @@ static void test_direction_classes (void)
 		for (c = 0; c < num; c++)
 			MSG_KpnpClassText (&desc[c], without[c], sizeof(without[c]));
 		n = desc[2].field_count;
-		TEST_CHECK (n == bind[2].field_count - 1 - DIRECTION_FIELDS - SHAPE_FIELDS - LAYOUT_FIELDS);
+		TEST_CHECK (n == bind[2].field_count - 1 - DIRECTION_FIELDS - SHAPE_FIELDS - LAYOUT_FIELDS - LIGHT_FIELDS);
 		for (i = 0; i < n; i++)
 			TEST_CHECK_ (desc[2].fields[i].bind == &bind[2].fields[i + (declare[k] ? i >= wide - 1 : i >= wide)],
 				"field %d", (int)i);
@@ -1598,8 +1600,8 @@ static void test_direction_classes (void)
 		for (i = 0; i < 3; i++)
 		{
 			f = &desc[2].fields[n + i];
-			TEST_CHECK_ (f->bind == &bind[2].fields[bind[2].field_count - LAYOUT_FIELDS - SHAPE_FIELDS - 3 + i],
-				"%s bound", f->bind->name);
+			TEST_CHECK_ (f->bind == &bind[2].fields[bind[2].field_count - LIGHT_FIELDS - LAYOUT_FIELDS - SHAPE_FIELDS
+				- 3 + i], "%s bound", f->bind->name);
 		}
 		TEST_CHECK (desc[2].fields[n].bind->ctype == KPNP_CT_F32_DEG && desc[2].fields[n + 1].bind->ctype == KPNP_CT_F32_DEG);
 		TEST_CHECK (desc[2].fields[n + 2].bind->ctype == KPNP_CT_U8);
@@ -1724,13 +1726,13 @@ static void test_shape_classes (void)
 		for (i = 0; i < SHAPE_FIELDS; i++)
 		{
 			f = &desc[2].fields[desc[2].field_count - SHAPE_FIELDS + i];
-			TEST_CHECK_ (f->bind == &bind[2].fields[bind[2].field_count - LAYOUT_FIELDS - SHAPE_FIELDS + i], "%s bound",
-				f->bind->name);
+			TEST_CHECK_ (f->bind == &bind[2].fields[bind[2].field_count - LIGHT_FIELDS - LAYOUT_FIELDS - SHAPE_FIELDS
+				+ i], "%s bound", f->bind->name);
 			TEST_CHECK (f->bind->ctype == (i ? KPNP_CT_F32 : KPNP_CT_U8));
 		}
 		TEST_CHECK (desc[2].field_count == n + SHAPE_FIELDS + ((k & 1) ? DIRECTION_FIELDS : 0));
 	}
-	end = bind[2].field_count - LAYOUT_FIELDS;		// just past the shape's fields
+	end = bind[2].field_count - LIGHT_FIELDS - LAYOUT_FIELDS;		// just past the shape's fields
 	TEST_CHECK (bind[2].fields[end - SHAPE_FIELDS].offset == offsetof (msgk_entity_t, shape_kind));
 	TEST_CHECK (bind[2].fields[end - 6].offset == offsetof (msgk_entity_t, shape_mins));
 	TEST_CHECK (bind[2].fields[end - 1].offset == offsetof (msgk_entity_t, shape_maxs) + 2 * sizeof(float));
@@ -1776,7 +1778,7 @@ static void test_layout_classes (void)
 			TEST_CHECK_ (!strcmp (text, without[c]), "%s as without the layout", desc[c].name);
 		}
 		f = &desc[2].fields[n];
-		TEST_CHECK (f->bind == &bind[2].fields[bind[2].field_count - 1]);
+		TEST_CHECK (f->bind == &bind[2].fields[bind[2].field_count - LIGHT_FIELDS - 1]);
 		TEST_CHECK (f->bind->ctype == KPNP_CT_U8 && f->bind->offset == offsetof (msgk_entity_t, part_layout));
 	}
 }

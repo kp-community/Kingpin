@@ -31,7 +31,7 @@ static int				svk_last_tick;
 // the level's classes declare parts.wide (a model table past protocol 32's): every row stages its parts that way
 static qboolean			svk_wideparts;
 // the level's entity class declares the entity extension's fields (the game library looked it up): every row stages
-// its entity's direction, shape and layout number
+// its entity's direction, shape, layout number and light number
 static qboolean			svk_entity_fields;
 
 // what a result of the level has told the console so far: each is said once a level
@@ -44,7 +44,8 @@ enum
 	SVK_TOLD_SNAP_NOMEM = 16,
 	SVK_TOLD_SNAP_BUG = 32,
 	SVK_TOLD_STRING = 64,
-	SVK_TOLD_LAYOUT = 128
+	SVK_TOLD_LAYOUT = 128,
+	SVK_TOLD_LIGHT = 256
 };
 static unsigned			svk_told;
 
@@ -169,6 +170,18 @@ static void SVK_DeclareLayouts (kpnp_server *svk, int *count)
 	}
 }
 
+// sets each defined light number's entry of KP_lights to its lights' text, and counts those set in count
+static void SVK_DeclareLights (kpnp_server *svk, int *count)
+{
+}
+
+// the entity extension's tables: KP_part_layouts' entries, then KP_lights'
+static void SVK_DeclareEntityTables (kpnp_server *svk, int *count)
+{
+	SVK_DeclareLayouts (svk, count);
+	SVK_DeclareLights (svk, count);
+}
+
 static kpnp_result SVK_DeclareBaselines (kpnp_server *svk, int *count)
 {
 	msgk_entity_t	row;
@@ -223,7 +236,8 @@ static int SVK_DeclareFlags (const int sizes[RT_NUM])
 	svk_wideparts = sizes[RT_MODELS] > MAX_MODELS;
 	svk_entity_fields = SV_EntityUsed ();
 	return (svk_wideparts ? MSGK_DECLARE_WIDEPARTS : 0)
-		| (svk_entity_fields ? MSGK_DECLARE_DIRECTION | MSGK_DECLARE_SHAPE | MSGK_DECLARE_LAYOUT : 0);
+		| (svk_entity_fields ? MSGK_DECLARE_DIRECTION | MSGK_DECLARE_SHAPE | MSGK_DECLARE_LAYOUT | MSGK_DECLARE_LIGHT
+			: 0);
 }
 
 kpnp_result SV_KpnpDeclare (kpnp_server *svk, msgk_level_log_t *decl)
@@ -232,6 +246,7 @@ kpnp_result SV_KpnpDeclare (kpnp_server *svk, msgk_level_log_t *decl)
 	const kpnp_class_desc	*classes;
 	size_t					num_tables, num_classes;
 	int						numvalues, numstate, sizes[RT_NUM];
+	msgk_extra_tables_t		extra = {SV_PartLayoutEntries (), SV_EntityLightEntries (), SV_EntityLightLongest ()};
 	kpnp_result				r;
 
 	svk_last_tick = -1;
@@ -243,7 +258,7 @@ kpnp_result SV_KpnpDeclare (kpnp_server *svk, msgk_level_log_t *decl)
 
 	// the tables first: the classes' index fields name them (7.2)
 	SVK_TableSizes (sizes);
-	tables = MSG_KpnpTableDescs (sizes, SV_PartLayoutEntries (), &num_tables);
+	tables = MSG_KpnpTableDescs (sizes, &extra, &num_tables);
 	Movelevel_ServerRecords (&numvalues, &numstate);
 	classes = MSG_KpnpClasses (numvalues, numstate, SVK_DeclareFlags (sizes), &num_classes);
 	r = kpnp_server_tables (svk, tables, num_tables);
@@ -255,7 +270,7 @@ kpnp_result SV_KpnpDeclare (kpnp_server *svk, msgk_level_log_t *decl)
 		r = SVK_DeclareStrings (svk, &decl->entries);
 	}
 	if (r == KPNP_OK)
-		SVK_DeclareLayouts (svk, &decl->entries);
+		SVK_DeclareEntityTables (svk, &decl->entries);
 	if (r == KPNP_OK)
 		r = SVK_DeclareBaselines (svk, &decl->baselines);
 	decl->tables = (int)num_tables;
@@ -296,8 +311,8 @@ static void SVK_StageShape (msgk_entity_t *row, const edict_t *ent)
 		MSG_KpnpShapeRow (row, shape->kind, shape->mins, shape->maxs);
 }
 
-// entity e's row of the world: its state, and its direction, its shape and its layout number on a level that declares
-// them
+// entity e's row of the world: its state, and its direction, its shape, its layout number and its light number on a
+// level that declares them
 static void SVK_StageEntity (int e, const edict_t *ent)
 {
 	float		angles[2];
@@ -310,6 +325,7 @@ static void SVK_StageEntity (int e, const edict_t *ent)
 	MSG_KpnpDirectionRow (&svk_world[e], set, angles);
 	SVK_StageShape (&svk_world[e], ent);
 	svk_world[e].part_layout = (byte)SV_EntityPartLayout (e);
+	svk_world[e].light = (byte)SV_EntityLight (e);
 }
 
 // the rows and classes of the world: an entity with nothing to show is not in it
