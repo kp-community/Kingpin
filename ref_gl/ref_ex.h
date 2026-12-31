@@ -268,10 +268,9 @@ typedef int	(*GetRefAPIEx_t) (const refimport_t *ri, refexport_t *re);
  */
 typedef int	(*GetRefVersion_t) (const char **text);
 
-// the retail layouts are part of the ABI: 33 and 17 dwords on x86, refdef_t's extensions from 0x80
+// the retail tables are part of the ABI: 33 and 17 dwords on x86
 _Static_assert (sizeof (refexport_retail_t) == 33 * sizeof (void *), "refexport_retail_t size");
 _Static_assert (sizeof (refimport_retail_t) == 17 * sizeof (void *), "refimport_retail_t size");
-_Static_assert (sizeof (void *) != 4 || REFDEF_SIZE_RETAIL == 0x80, "refdef_t retail size");
 _Static_assert (sizeof (r2dvert_t) == 32, "r2dvert_t size");
 
 // the entity pose data (rpose.h), frozen with the slots that carry it, on 32-bit and 64-bit builds
@@ -297,7 +296,7 @@ ASSERT_SIZE_32_64 (player_state_t, 768, 840);
 ASSERT_SIZE_32_64 (usercmd_t, 16, 16);
 ASSERT_SIZE_32_64 (cvar_t, 28, 48);
 
-// where Kingpin 1.21 has the fields it adds to the Quake II data (ref.h)
+// where the fields of ref.h's structures lie, on 32-bit builds (as in Kingpin 1.21) and on 64-bit ones
 ASSERT_OFFSET_32_64 (entity_t, flags, 68, 80);
 ASSERT_OFFSET_32_64 (entity_t, renderfx2, 72, 84);
 ASSERT_OFFSET_32_64 (entity_t, invisible_objects, 76, 88);
@@ -308,9 +307,15 @@ ASSERT_OFFSET_32_64 (entity_t, model_lighting, 88, 100);
 ASSERT_OFFSET_32_64 (entity_t, scale, 228, 240);
 ASSERT_OFFSET_32_64 (entity_t, drawn, 232, 244);
 ASSERT_OFFSET_32_64 (refdef_t, num_weather_particles, 104, 136);
+ASSERT_OFFSET_32_64 (refdef_t, weather_particles, 108, 144);
 ASSERT_OFFSET_32_64 (refdef_t, num_flare_dlights, 112, 152);
+ASSERT_OFFSET_32_64 (refdef_t, flare_dlights, 116, 160);
 ASSERT_OFFSET_32_64 (refdef_t, num_lightpaints, 120, 168);
+ASSERT_OFFSET_32_64 (refdef_t, lightpaints, 124, 176);
+ASSERT_OFFSET_32_64 (refdef_t, gun_fov_y, 128, 184);
 ASSERT_OFFSET_32_64 (dlight_t, kp_ext, 28, 28);
+ASSERT_OFFSET_32_64 (particle_t, color, 12, 12);
+ASSERT_OFFSET_32_64 (particle_t, alpha, 16, 16);
 ASSERT_OFFSET_32_64 (particle_t, kp_type, 20, 20);
 ASSERT_OFFSET_32_64 (particle_t, kp_extra, 24, 24);
 ASSERT_OFFSET_32_64 (lightpaint_t, origin, 4, 4);
