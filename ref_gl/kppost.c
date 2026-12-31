@@ -57,6 +57,7 @@ static int			post_next_handle = 1;
 static qboolean		post_stage_running;
 static gltarget_t	post_targets[2];	// window-sized, shared by both stages: the picture goes from one to the other
 static int			post_refused_width, post_refused_height;	// the target size GL refused: not asked for again
+static int			post_black;			// one opaque black texel, made at the first need (PostImage_Black)
 
 /*
 ==============================================================================
@@ -160,7 +161,17 @@ int KP_PostPassAdd (const kppostpass_t *pass, void *user)
 	return entry->handle;
 }
 
-// Frees the entries marked removed; the others keep their order. The targets go with the last pass.
+// Frees the textures the stages made: the targets and the black texel.
+static void PostPasses_FreeTextures (void)
+{
+	GLT_Free (&post_targets[0]);
+	GLT_Free (&post_targets[1]);
+	if (post_black)
+		GL_DeleteTexture (post_black);
+	post_black = 0;
+}
+
+// Frees the entries marked removed; the others keep their order. The stages' textures go with the last pass.
 static void PostPasses_Sweep (void)
 {
 	int		i, kept = 0;
@@ -173,10 +184,8 @@ static void PostPasses_Sweep (void)
 			post_passes[kept++] = post_passes[i];
 	}
 	post_count = kept;
-	if (post_count)
-		return;
-	GLT_Free (&post_targets[0]);
-	GLT_Free (&post_targets[1]);
+	if (!post_count)
+		PostPasses_FreeTextures ();
 }
 
 // Inside a stage the entry is only marked: it goes when the stage has run.
@@ -205,8 +214,7 @@ void KP_PostPassesClear (void)
 	post_passes = NULL;
 	post_count = post_max = 0;
 	post_stage_running = false;		// an engine error raised during a stage jumps out of it with the flag still set
-	GLT_Free (&post_targets[0]);
-	GLT_Free (&post_targets[1]);
+	PostPasses_FreeTextures ();
 	post_refused_width = post_refused_height = 0;
 }
 
@@ -358,24 +366,48 @@ static int PostPasses_Build (void)
 	return drawing;
 }
 
-// The two targets at the window's size, made at the first need and again when the size changes; false without them.
-static qboolean PostTargets_Ready (int width, int height)
+// The targets at the window's size: one when a single pass draws, both when more do. Each is made when first needed
+// and again when the size changes. False when GL makes none.
+static qboolean PostTargets_Ready (int width, int height, int drawing)
 {
-	gltarget_t	*a = &post_targets[0], *b = &post_targets[1];
+	int		needed = drawing > 1 ? 2 : 1, i;
 
-	if (a->fbo && a->width == width && a->height == height)
-		return true;
-	if (width == post_refused_width && height == post_refused_height)
+	if (post_targets[0].fbo && (post_targets[0].width != width || post_targets[0].height != height))
+	{
+		GLT_Free (&post_targets[0]);
+		GLT_Free (&post_targets[1]);
+	}
+	for (i = 0; i < needed; i++)
+	{
+		if (post_targets[i].fbo)
+			continue;
+		if (width == post_refused_width && height == post_refused_height)
+			return false;
+		if (GLT_Make (&post_targets[i], width, height, GLC_RGBA8, GL_LINEAR))
+			continue;
+		GLT_Free (&post_targets[0]);
+		post_refused_width = width;
+		post_refused_height = height;
+		R_Printf (PRINT_ALL, "post passes: GL made no %d x %d render target; they are not drawn\n", width, height);
 		return false;
-	GLT_Free (a);
-	GLT_Free (b);
-	if (GLT_Make (a, width, height, GLC_RGBA8, GL_LINEAR) && GLT_Make (b, width, height, GLC_RGBA8, GL_LINEAR))
-		return true;
-	GLT_Free (a);
-	post_refused_width = width;
-	post_refused_height = height;
-	R_Printf (PRINT_ALL, "post passes: GL made no %d x %d render target; they are not drawn\n", width, height);
-	return false;
+	}
+	return true;
+}
+
+// The texture an image slot without an image reads: one opaque black texel, made at the first need. Texture 0 would
+// read whatever was last loaded into it, such as a cinematic's frame.
+static int PostImage_Black (void)
+{
+	static const byte	black[4] = { 0, 0, 0, 255 };
+
+	if (post_black)
+		return post_black;
+	post_black = GL_NewTexture ();
+	GL_BindUnit (1, post_black);
+	qglTexImage2D (GL_TEXTURE_2D, 0, GLC_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, black);
+	qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+	qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+	return post_black;
 }
 
 // Draws one pass over the area, reading picture. The caller has bound the framebuffer it draws into.
@@ -384,11 +416,11 @@ static void PostPass_Draw (postpass_t *pass, const gltarget_t *picture, const kp
 	glprog_t	*program = &pass->program;
 	float		rect[4] = { (float) area->x, (float) area->y, (float) area->width, (float) area->height };
 	float		size[2] = { (float) area->window_width, (float) area->window_height };
-	int			i;
+	int			black = PostImage_Black (), i;
 
 	GL_BindUnit (0, (int) picture->texture);
 	for (i = 0; i < KP_POST_IMAGES; i++)
-		GL_BindUnit (1 + i, pass->images[i] ? pass->images[i]->texnum : 0);
+		GL_BindUnit (1 + i, pass->images[i] ? pass->images[i]->texnum : black);
 	GLP_Use (program);
 	GLP_Set4fv (program, pass->u_area, rect);
 	GLP_Set2fv (program, pass->u_picture_size, size);
@@ -396,24 +428,26 @@ static void PostPass_Draw (postpass_t *pass, const gltarget_t *picture, const kp
 	GLT_DrawFullScreen ();
 }
 
-// Copies the window's area into one target and draws each pass from one target into the other, the last into the
-// window; then puts back the program, the viewport and the texture units as the rest of the frame expects them.
+// Copies the area of the bound framebuffer (the window, or one the view is drawn into) into one target and draws each
+// pass from one target into the other, the last back into that framebuffer; then puts back the program, the viewport
+// and the texture units as the rest of the frame expects them.
 static void PostPasses_Draw (const kppostframe_t *area, int drawing)
 {
 	gltarget_t	*from = &post_targets[0], *to = &post_targets[1], *swap;
+	unsigned	drawn_into = GLT_DrawBound ();
 	float		viewport[4];
 	int			i, drawn = 0;
 
 	memcpy (viewport, GLF_Frame ()->viewport, sizeof (viewport));
 	GLT_PlainState ();
-	GLT_Copy (0, from->fbo, area->x, area->y, area->width, area->height);
+	GLT_Copy (drawn_into, from->fbo, area->x, area->y, area->width, area->height);
 	GLF_SetViewport (area->x, area->y, area->width, area->height);
 	for (i = 0; i < post_count && drawn < drawing; i++)
 	{
 		if (!post_passes[i]->drawing)
 			continue;
 		drawn++;
-		GLT_Bind (GLC_FRAMEBUFFER, drawn == drawing ? 0 : to->fbo);
+		GLT_Bind (GLC_FRAMEBUFFER, drawn == drawing ? drawn_into : to->fbo);
 		PostPass_Draw (post_passes[i], from, area);
 		swap = from;
 		from = to;
@@ -436,7 +470,7 @@ static void PostPasses_RunStage (const kppostframe_t *area)
 	drawing = PostPasses_Build ();
 	if (!drawing)
 		return;
-	if (PostTargets_Ready (area->window_width, area->window_height))
+	if (PostTargets_Ready (area->window_width, area->window_height, drawing))
 		PostPasses_Draw (area, drawing);
 	else
 		GLP_Use (NULL);		// a program built this frame is still bound from setting its samplers

@@ -31,7 +31,8 @@ must make no call and know none of their commands).
       Windows: the renderer played through the recorded video restart (the replay scene state_vid_restart): the
       renderer parts' start-up and MapRegistering (the scene registers a map), shutdown in reverse order, and both
       again; after each start, what the example's post passes did. The frame after the restart is shot and compared
-      with example.refhash (with --bless, written to it).
+      with example.refhash (with --bless, written to it). Then a cinematic frame (the replay scene
+      twod_stretchraw_palette), shot and compared with example_cinematic.refhash in the same way.
 
 Every engine process runs with noudp 1 and ip 127.0.0.1."""
 
@@ -77,6 +78,10 @@ NOT_BUILT = re.compile(r"post pass (\S+): its program did not build; removed")
 PASS_REFUSED = re.compile(r"post pass (\S+ )?refused: ")
 SHOT_FRAME = 2  # the restart scene's frame after the video restart: the passes added at the second start draw in it
 REFHASH = Path(__file__).resolve().parent / "example.refhash"  # that frame's hash, with the example's passes
+# a scene whose first frame draws a cinematic frame, which the renderer loads into texture 0: the example's screen pass
+# reads an image slot that names no image, which must read black, not that frame
+CINEMATIC_SCENE = "twod_stretchraw_palette"
+CINEMATIC_REFHASH = Path(__file__).resolve().parent / "example_cinematic.refhash"  # its frame 1, with the passes
 # what the example does in a map registration: a binding for the model as the renderer says it is, which is kept, and
 # one for another handle, which is refused (its scene calls are a link check: the demo builds no scene)
 POSE_MAP = ["binding 1", "stale 0"]
@@ -538,9 +543,34 @@ def engine(a: argparse.Namespace, modules: list[str]) -> int:
 
 
 def renderer(a: argparse.Namespace, modules: list[str]) -> int:
+    restart = play_scene(a, RESTART_SCENE, SHOT_FRAME, Path(a.out), count_all=True)
+    if isinstance(restart, int):
+        return restart
+    out, lines = restart
+    # the recording registers a map after each start
+    starts = [*each(modules, "r_startup"), *each(modules, "r_mapregistering")]
+    want = [*starts, *each(modules, "r_shutdown", reverse=True), *starts]
+    if compare("renderer", calls(lines), want, out / "replay.log") or pass_failed(lines, out):
+        return 1
+    if picture(out, modules, SHOT_FRAME, REFHASH, bless=a.bless):
+        return 1
+    cinematic = play_scene(a, CINEMATIC_SCENE, 1, Path(f"{a.out}_cinematic"), count_all=False)
+    if isinstance(cinematic, int):
+        return cinematic
+    out, lines = cinematic
+    if compare("renderer (cinematic)", calls(lines), starts, out / "replay.log") or pass_failed(lines, out):
+        return 1
+    return picture(out, modules, 1, CINEMATIC_REFHASH, bless=a.bless)
+
+
+def play_scene(
+    a: argparse.Namespace, scene: str, frame: int, out: Path, *, count_all: bool
+) -> tuple[Path, list[str]] | int:
+    """plays the scene's recording with kpreplay and keeps the shot of frame. count_all counts frames over every
+    EndFrame, for a scene with a restart, where the count of world frames starts again. Returns the folder it played
+    in and its log's lines, or 1 when kpreplay failed"""
     from run import LLVMPIPE, PATH_MAX, SHOT_PATH  # noqa: PLC0415  (the replay suite's runner, Windows only here)
 
-    out = Path(a.out)
     # the renderer cuts a long screenshot path, so a deep folder plays in a short one under the temporary folder, as
     # the replay suite's runner does
     if len(str(out / SHOT_PATH)) > PATH_MAX:
@@ -553,12 +583,12 @@ def renderer(a: argparse.Namespace, modules: list[str]) -> int:
         "--renderer",
         a.renderer,
         "--recording",
-        str(Path(a.scenes) / f"{RESTART_SCENE}.refrec"),
+        str(Path(a.scenes) / f"{scene}.refrec"),
         "--game",
         a.game,
-        "--count-all",  # frames counted over every EndFrame: the count of world frames starts again at the restart
+        *(["--count-all"] if count_all else []),
         "--frames",
-        str(SHOT_FRAME),
+        str(frame),
         "--pictures",  # the shot is kept, to be looked at before a bless
     ]
     env = {**LLVMPIPE, **os.environ}  # Mesa as the replay suite runs it: llvmpipe, never a hardware driver
@@ -566,43 +596,41 @@ def renderer(a: argparse.Namespace, modules: list[str]) -> int:
         args += ["--gl-driver", a.gl_driver]
         env["PATH"] = str(Path(a.gl_driver).resolve().parent) + os.pathsep + env.get("PATH", "")
     p = subprocess.run(args, capture_output=True, text=True, errors="replace", env=env, check=False)  # noqa: S603
-    log = out / "replay.log"
     if p.returncode != 0:
-        print(f"modules renderer: FAIL: kpreplay ended with {p.returncode}: {(p.stdout + p.stderr)[-400:]}")
+        print(f"modules renderer: FAIL: kpreplay ended with {p.returncode} on {scene}: {(p.stdout + p.stderr)[-400:]}")
         return 1
-    lines = log.read_text(errors="replace").splitlines() if log.is_file() else []
-    # the recording registers a map after each start
-    starts = [*each(modules, "r_startup"), *each(modules, "r_mapregistering")]
-    want = [*starts, *each(modules, "r_shutdown", reverse=True), *starts]
-    if compare("renderer", calls(lines), want, log):
-        return 1
+    log = out / "replay.log"
+    return out, log.read_text(errors="replace").splitlines() if log.is_file() else []
+
+
+def pass_failed(lines: list[str], out: Path) -> bool:
+    """prints the problem pass_problem finds in the lines, with the log's path; true when there is one"""
     problem = pass_problem(lines)
     if problem:
-        print(f"modules renderer: FAIL: {problem} (see {log})")
-        return 1
-    return picture(out, modules, bless=a.bless)
+        print(f"modules renderer: FAIL: {problem} (see {out / 'replay.log'})")
+    return problem is not None
 
 
-def picture(out: Path, modules: list[str], *, bless: bool) -> int:
-    """the shot with the example's passes against example.refhash, or written to it with bless; a build without
+def picture(out: Path, modules: list[str], frame: int, refhash: Path, *, bless: bool) -> int:
+    """the shot of frame with the example's passes against refhash, or written to it with bless; a build without
     modules draws no pass, so its shot is not compared"""
     from run import compare as compare_shots  # noqa: PLC0415
     from run import read_hashes, read_text  # noqa: PLC0415
 
     if not modules:
         if bless:
-            print("modules renderer: nothing to bless: the build has no modules")
+            print(f"modules renderer: nothing to bless in {refhash.name}: the build has no modules")
         return 0
     shots = read_text(out / "shots.txt")
-    play, tga = read_hashes(shots), out / f"kpshot_{SHOT_FRAME}.tga"
-    if sorted(play.shots) != [SHOT_FRAME]:
-        print(f"modules renderer: FAIL: frames {sorted(play.shots)} shot, not {SHOT_FRAME} (see {out})")
+    play, tga = read_hashes(shots), out / f"kpshot_{frame}.tga"
+    if sorted(play.shots) != [frame]:
+        print(f"modules renderer: FAIL: frames {sorted(play.shots)} shot, not {frame} (see {out})")
         return 1
     if bless:
-        REFHASH.write_text("refhash 1\n" + shots, newline="\n")
-        print(f"modules renderer: blessed {REFHASH.name} from {tga}")
+        refhash.write_text("refhash 1\n" + shots, newline="\n")
+        print(f"modules renderer: blessed {refhash.name} from {tga}")
         return 0
-    ref = read_hashes(read_text(REFHASH))
+    ref = read_hashes(read_text(refhash))
     lines, fails = compare_shots(ref, play)
     print(f"modules renderer: picture {'FAIL' if fails else 'ok'}: " + "; ".join(lines) + f" (see {tga})")
     return 1 if fails else 0
@@ -620,7 +648,7 @@ def main() -> int:
     p.add_argument("--game", required=True)
     p.add_argument("--out", required=True)
     p.add_argument("--modules", default="", help="the build's modules, in order, comma-separated")
-    p.add_argument("--bless", action="store_true", help="renderer: write example.refhash from this run's shot")
+    p.add_argument("--bless", action="store_true", help="renderer: write the .refhash files from this run's shots")
     a = p.parse_args()
     Path(a.out).mkdir(parents=True, exist_ok=True)
     modules = [m for m in a.modules.split(",") if m]

@@ -16,8 +16,8 @@ See the GNU General Public License for more details.
  * example_r_main.c: the renderer part of the example module. Each call prints a "downstream:" line through the
  * renderer's import table, which the tests read for the order of the calls. At start-up it adds post passes: one that
  * swaps red and blue over the view, one that darkens the window's edge and multiplies the rest by one of the game's
- * pictures, one whose text does not compile (the renderer removes it), one it removes itself at once, and three the
- * renderer refuses.
+ * pictures, one that copies the window as it is, one whose text does not compile (the renderer removes it), one it
+ * removes itself at once, and three the renderer refuses.
  */
 #include "ref_gl/gl_local.h"
 #include "qcommon/kpmodule.h"
@@ -31,7 +31,8 @@ static const char	EXAMPLE_TintText[] =
 	"\tkp_FragColor = vec4 (kp_Sample (kp_UV).bgr, 1.0);\n"
 	"}\n";
 
-// the pixels within 4 of the area's edge darkened by kp_Params[0].x, the others multiplied by kp_Image0
+// the pixels within 4 of the area's edge darkened by kp_Params[0].x, the others multiplied by kp_Image0; kp_Image1
+// names no image, so it reads black and adds nothing
 static const char	EXAMPLE_FrameText[] =
 	"void main ()\n"
 	"{\n"
@@ -42,7 +43,14 @@ static const char	EXAMPLE_FrameText[] =
 	"\t\tcolour *= kp_Params[0].x;\n"
 	"\telse\n"
 	"\t\tcolour *= texture (kp_Image0, kp_AreaUV).rgb;\n"
-	"\tkp_FragColor = vec4 (colour, 1.0);\n"
+	"\tkp_FragColor = vec4 (colour + texture (kp_Image1, kp_AreaUV).rgb, 1.0);\n"
+	"}\n";
+
+// the picture as it is: a second screen pass, so that the stage draws from one target into the other
+static const char	EXAMPLE_CopyText[] =
+	"void main ()\n"
+	"{\n"
+	"\tkp_FragColor = kp_Sample (kp_UV);\n"
 	"}\n";
 
 static const char	EXAMPLE_BrokenText[] =
@@ -84,8 +92,8 @@ static int EXAMPLE_RemovedDrawing (void *user, const kppostframe_t *frame, kppos
 	return 0;
 }
 
-// asks to be drawn, so that the renderer builds its program, which fails
-static int EXAMPLE_BrokenDrawing (void *user, const kppostframe_t *frame, kppostvalues_t *values)
+// always asks to be drawn: the copy pass draws, and the broken pass has its program built, which fails
+static int EXAMPLE_AlwaysDrawing (void *user, const kppostframe_t *frame, kppostvalues_t *values)
 {
 	return 1;
 }
@@ -100,7 +108,10 @@ static const kppostpass_t	EXAMPLE_RemovedPass = { KPPOSTPASS_INIT, .name = "exam
 	.fragment = EXAMPLE_TintText, .PassDrawing = EXAMPLE_RemovedDrawing };
 
 static const kppostpass_t	EXAMPLE_BrokenPass = { KPPOSTPASS_INIT, .name = "example_broken", .stage = KP_POST_SCREEN,
-	.fragment = EXAMPLE_BrokenText, .PassDrawing = EXAMPLE_BrokenDrawing };
+	.fragment = EXAMPLE_BrokenText, .PassDrawing = EXAMPLE_AlwaysDrawing };
+
+static const kppostpass_t	EXAMPLE_CopyPass = { KPPOSTPASS_INIT, .name = "example_copy", .stage = KP_POST_SCREEN,
+	.fragment = EXAMPLE_CopyText, .PassDrawing = EXAMPLE_AlwaysDrawing };
 
 // two passes the renderer must refuse: an unknown stage, and no PassDrawing
 static const kppostpass_t	EXAMPLE_NoStagePass = { KPPOSTPASS_INIT, .name = "example_nostage", .stage = 99,
@@ -120,6 +131,7 @@ static void EXAMPLE_PostPassesAdd (void)
 	KP_PostPassAdd (&EXAMPLE_FramePass, &EXAMPLE_FrameAsked);
 	KP_PostPassRemove (KP_PostPassAdd (&EXAMPLE_RemovedPass, NULL));
 	KP_PostPassAdd (&EXAMPLE_BrokenPass, NULL);
+	KP_PostPassAdd (&EXAMPLE_CopyPass, NULL);
 	refused = !KP_PostPassAdd (NULL, NULL);
 	refused += !KP_PostPassAdd (&EXAMPLE_NoStagePass, NULL);
 	refused += !KP_PostPassAdd (&EXAMPLE_NoDrawingPass, NULL);
