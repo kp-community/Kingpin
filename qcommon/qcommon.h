@@ -973,6 +973,7 @@ typedef struct
 	int		rank;	// the game directory's rank (0 for a link's file), -1 when there is no file
 } fsfrom_t;
 int		FS_LoadFileFrom (char *path, void **buffer, fsfrom_t *from);	// FS_LoadFile that also says where it found the file
+int		FS_FOpenFileFrom (char *filename, FILE **file, fsfrom_t *from);	// opens the file FS_LoadFileFrom finds and says where it found it; a module's asset has no file (*file is NULL, the length is the asset's)
 #define	FS_GAME_NAME_MAX	63	// the longest game name the asset sources and the file service of game libraries take
 // the reads of a game name that never end in an error (the file service of game libraries): FS_TRY_*
 #define	FS_TRY_OK			0

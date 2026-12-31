@@ -516,8 +516,8 @@ static int FS_OpenFile (char *filename, FILE **file, fshit_t *hit, char *msg, in
 	return len;
 }
 
-// FS_FOpenFile and FS_LoadFileFrom: the open, and the lines printed
-static int FS_OpenFileFrom (char *filename, FILE **file, int warn, int flags, fshit_t *hit)
+// FS_OpenFile with its lines printed and its errors raised
+static int FS_OpenFileLogged (char *filename, FILE **file, int warn, int flags, fshit_t *hit)
 {
 	char	msg[MAX_OSPATH * 3];
 	int		len;
@@ -539,7 +539,23 @@ int FS_FOpenFile (char *filename, FILE **file, int warn)
 {
 	fshit_t	hit;
 
-	return FS_OpenFileFrom (filename, file, warn, FS_SEARCH_STREAM, &hit);
+	return FS_OpenFileLogged (filename, file, warn, FS_SEARCH_STREAM, &hit);
+}
+
+// fills from with where the search found the file; len below 0 means it found none
+static void FS_FromHit (int len, const fshit_t *hit, fsfrom_t *from)
+{
+	from->kind = len < 0 ? FS_HIT_NONE : hit->kind;
+	from->rank = len < 0 ? -1 : hit->rank;
+}
+
+int FS_FOpenFileFrom (char *filename, FILE **file, fsfrom_t *from)
+{
+	fshit_t	hit;
+	int		len = FS_OpenFileLogged (filename, file, 1, 0, &hit);
+
+	FS_FromHit (len, &hit, from);
+	return len;
 }
 
 
@@ -610,12 +626,9 @@ int FS_LoadFileFrom (char *path, void **buffer, fsfrom_t *from)
 	buf = NULL;	// quiet compiler warning
 
 // look for it in the filesystem or pack files
-	len = FS_OpenFileFrom (path, &h, 1, 0, &hit);
+	len = FS_OpenFileLogged (path, &h, 1, 0, &hit);
 	if (from)
-	{
-		from->kind = len < 0 ? FS_HIT_NONE : hit.kind;
-		from->rank = len < 0 ? -1 : hit.rank;
-	}
+		FS_FromHit (len, &hit, from);
 	if (hit.kind == FS_HIT_MODULE)
 	{
 		len = FS_LoadModuleFile (path, &hit, buffer);
