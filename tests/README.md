@@ -2269,16 +2269,18 @@ mypy needs the packages of `requirements.txt` (the loader tests import them).
 
 ## CI
 
-Pull requests and pushes to `main` run one quick compiler per platform, `win32-release` and `linux-gcc`, each in two
-jobs of `.github/workflows/build.yml` that build the same tree side by side and share its tests between them, and the
-`Python (tests)` job. The slow compilers, `win64`, `linux-clang`, `linux-asan`
-and `linux-tsan` (a job each, with the same steps as `windows` or `linux`), run only on a version tag (`v*`, a release)
-and on a run started by hand (`workflow_dispatch`, to try a release candidate first). The `Runs` column of the table
-below says which. Before a release, run the Build workflow by hand on the candidate. Each job is named after its
-compiler, `Windows (win64)` or `Linux (linux-asan)` for example, with no matrix, so a job a pull request skips is listed
-under that name too. A pull request also runs `clang-tidy (changed lines)`, a job of its own beside the builds:
-clang-tidy with the repository's `.clang-tidy` on the changed `.c` files, failing on a finding on a line the pull
-request adds or changes; it configures `win32-release` for the generated headers and builds nothing else.
+Pull requests and pushes to `main` run one quick compiler per platform, `win32-release` and `linux-gcc`, and the
+`Python (tests)` job (`.github/workflows/build.yml`). Each quick compiler runs in two jobs, `part 1/2` and `part 2/2`,
+that build the same tree side by side and share its tests between them, and a third job under the compiler's own name,
+`Windows (win32-release)` or `Linux (linux-gcc)`, passes when both parts passed: that one is the check a pull request
+must pass. The slow compilers, `win64`, `linux-clang`, `linux-asan` and `linux-tsan` (a job each, with the same steps
+as `win32-release` or `linux-gcc`), run only on a version tag (`v*`, a release) and on a run started by hand
+(`workflow_dispatch`, to try a release candidate first). The `Runs` column of the table below says which. Before a
+release, run the Build workflow by hand on the candidate. Each job is named after its compiler, `Windows (win64)` or
+`Linux (linux-asan)` for example, with no matrix, so a job a pull request skips is listed under that name too. A pull
+request also runs `clang-tidy (changed lines)`, a job of its own beside the builds: clang-tidy with the repository's
+`.clang-tidy` on the changed `.c` files, failing on a finding on a line the pull request adds or changes; it configures
+`win32-release` for the generated headers and builds nothing else.
 
 The two Windows jobs (`win32-release`, `win64`) configure with
 `-DKP_BUILD_TESTS=ON`, download the Mesa release above (checked against its SHA-256 and kept in the Actions cache) and
@@ -2298,11 +2300,11 @@ own, "Pre-release tests", in the jobs that run the loader tests.
 
 | Job | Runs | ctest | Pre-release tests | Why |
 |---|---|---|---|---|
-| `win32-release` | always | `-LE "replay\|prerelease"` | `-L prerelease` | the loaders on x86, the server scenarios on x86 (`server.game_library`; every scenario in the pre-release tests), and the example downstream |
-| `win32-release, renderer scenes` | always | `-L replay -LE prerelease` | | the renderer tests on the shipped build |
+| `win32-release, part 1/2` | always | `-LE "replay\|prerelease"` | `-L prerelease` | the loaders on x86, the server scenarios on x86 (`server.game_library`; every scenario in the pre-release tests), and the example downstream |
+| `win32-release, part 2/2` | always | `-L replay -LE prerelease` | | the renderer tests on the shipped build |
 | `win64` | release | `-LE "selftest\|prerelease"` | `-L prerelease -LE selftest` | the same on x64; the `selftest` tests run in `win32-release` |
-| `linux-gcc` | always | `-LE "scenes\|scenarios\|prerelease"` | `-L prerelease` | the reference: the loaders, the unit tests, the host's tests and the `selftest` tests, and the example downstream |
-| `linux-gcc, scenes` | always | `-L "scenes\|scenarios" -LE prerelease` | | the reference for the client scenes and the server scenarios |
+| `linux-gcc, part 1/2` | always | `-LE "scenes\|scenarios\|prerelease"` | `-L prerelease` | the reference: the loaders, the unit tests, the host's tests and the `selftest` tests, and the example downstream |
+| `linux-gcc, part 2/2` | always | `-L "scenes\|scenarios" -LE prerelease` | | the reference for the client scenes and the server scenarios |
 | `linux-clang` | release | `-LE 'loader\|worst\|selftest'` | | the engine as clang optimises it without a sanitizer's instrumentation (the scenes' `cc=clang` hash lines, which the sanitizer jobs, clang builds too, also check); the loader tests run in `linux-gcc` and `linux-asan` |
 | `linux-asan` | release | `-LE 'selftest\|prerelease'` | `-L prerelease -LE selftest` | the engine's code under AddressSanitizer and LeakSanitizer, the loaders on their damaged files included |
 | `linux-tsan` | release | `-LE 'loader\|worst\|selftest'` | | the engine's threads (the sound loader, `Sys_CasePath`'s cache) run in the host's tests and the scenes; the loader tests run on one thread (`kploader` with `r_async 0`; `kphost` calls the loaders directly) |
@@ -2323,12 +2325,12 @@ of these servers (and the relay) is on a port the system picks, free when the te
 from two build folders, do not meet.
 
 The two sanitizer jobs first limit the kernel's mmap randomisation to 28 bits, which their runtimes need. When a test
-fails in `linux-gcc, scenes`, the job plays the client scenes again with `--explain` (it checks out the whole history
+fails in `linux-gcc, part 2/2`, the job plays the client scenes again with `--explain` (it checks out the whole history
 for that) and attaches the field diffs of the failed ones as the artifact `client-scene-field-diffs`, and does the same
 for the server scenarios (`server-scenario-field-diffs`). The `Python (tests)` job runs the three Python checks on
 Linux.
 
-Every Windows and Linux job but the two that run only scenes then configures a second build tree,
+Every Windows and Linux job but the two `part 2/2` jobs then configures a second build tree,
 `build/<preset>-downstream`, with the example downstream built in
 (`-DKP_DOWNSTREAM_DIRS=tests/downstream/example;tests/downstream/example-second`), builds it with warnings as errors and
 runs `ctest -L downstream` there: the modules' calls on that compiler and platform (`downstream/README.md`). Both builds
