@@ -78,36 +78,11 @@ static const float *REFL_SurfaceCoords (const msurface_t *surf)
 	return refl_st;
 }
 
-// the reflection in immediate mode, over a warped face (the world's buffers do not hold it)
-static void REFL_DrawFixed (const msurface_t *surf, const float *st, float strength)
-{
-	const glpoly_t	*poly;
-	const float		*vert;
-	int				vertnum;
-
-	GLV_LegacyBegin ("REFL_DrawFixed");
-	GL_TexEnv (GL_MODULATE);
-	qglColor4f (1, 1, 1, strength);
-	for (poly = surf->polys; poly; poly = poly->chain)
-	{
-		qglBegin (GL_POLYGON);
-		for (vertnum = 0, vert = poly->verts[0]; vertnum < poly->numverts; vertnum++, vert += VERTEXSIZE, st += 2)
-		{
-			qglTexCoord2f (st[0], st[1]);
-			qglVertex3fv (vert);
-		}
-		qglEnd ();
-	}
-	qglColor4f (1, 1, 1, 1);
-	GLV_LegacyEnd ();
-}
-
 /*
 ================
 REFL_DrawWindows
 
-The sky's window reflection, added over every reflective surface the last world walk collected: from the world's
-buffers, or in immediate mode over a warped face.
+The sky's window reflection, added over every reflective surface the last world walk collected.
 ================
 */
 void REFL_DrawWindows (void)
@@ -115,7 +90,6 @@ void REFL_DrawWindows (void)
 	int			surfnum;
 	msurface_t	*surf;
 	float		strength;
-	const float	*st;
 
 	if (!refl_window_image)
 		return;
@@ -138,9 +112,7 @@ void REFL_DrawWindows (void)
 		if (!surf->polys)
 			continue;
 
-		st = REFL_SurfaceCoords (surf);
-		if (!RW_DrawReflection (surf, st, strength) && (surf->flags & SURF_DRAWTURB))
-			REFL_DrawFixed (surf, st, strength);
+		RW_DrawReflection (surf, REFL_SurfaceCoords (surf), strength);
 	}
 
 	qglDepthMask (1);

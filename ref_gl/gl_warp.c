@@ -21,6 +21,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // gl_warp.c -- sky and water polygons
 
 #include "gl_local.h"
+#include "gl_core.h"
 #include "gl_prof.h"
 #include <limits.h>
 
@@ -391,51 +392,51 @@ float	r_turbsin[] =
 };
 #define TURBSCALE (256.0 / (2 * M_PI))
 
-/*
-=============
-EmitWaterPolys
-
-Does a water warp on the pre-fragmented glpoly_t chain
-=============
-*/
-static void EmitWaterPolys_ (msurface_t *fa);
-void EmitWaterPolys (msurface_t *fa)
+// a warped face's pieces with the water's waves and scroll on their texture coordinates, drawn from the frame stream
+// with face's colour and alpha test
+static void EmitWaterPolys_ (msurface_t *fa, const rwface_t *face);
+void EmitWaterPolys (msurface_t *fa, const rwface_t *face)
 {
 	int		flow = (fa->texinfo->flags & SURF_FLOWING) != 0;
 
 	PROF_COUNT (flow ? PROFC_FLOW_POLYS : PROFC_WATER_POLYS, 1);
 	PROF_BEGIN (flow ? PROF_FLOWING : PROF_WATER);
-	EmitWaterPolys_ (fa);
+	EmitWaterPolys_ (fa, face);
 	PROF_END (flow ? PROF_FLOWING : PROF_WATER);
 }
 
-static void EmitWaterPolys_ (msurface_t *fa)
+// how far a warped face's texture has scrolled along s: at its .props flow speed, else 32 units a second for a
+// SURF_FLOWING face, else not at all. The map overlay's water has its own flow (OVL_DrawAlpha)
+static float R_WaterScroll (const msurface_t *fa)
 {
-	glpoly_t	*p, *bp;
-	float		*v;
-	int			i;
-	float		s, t, os, ot;
-	float		scroll;
-	float		rdt = r_newrefdef.time;
-
-	// the texture's .props flow speed scrolls the face; without one, a SURF_FLOWING face scrolls 32 units a second. No
-	// other map face scrolls; the map overlay's water has its own flow (OVL_DrawAlpha)
 	if (fa->texinfo->wmat->differs & RMW_D_FLOW)
 	{
 		float	cyc = r_newrefdef.time * fa->texinfo->wmat->flow / 64.0f;
 
-		scroll = -64 * (cyc - (int)cyc);
+		return -64 * (cyc - (int)cyc);
 	}
-	else if (fa->texinfo->wmat->flow != 0)
-		scroll = -64 * ( (r_newrefdef.time*0.5) - (int)(r_newrefdef.time*0.5) );
-	else
-		scroll = 0;
-	for (bp=fa->polys ; bp ; bp=bp->next)
-	{
-		p = bp;
+	if (fa->texinfo->wmat->flow != 0)
+		return -64 * ( (r_newrefdef.time*0.5) - (int)(r_newrefdef.time*0.5) );
+	return 0;
+}
 
-		qglBegin (GL_TRIANGLE_FAN);
-		for (i=0,v=p->verts[0] ; i<p->numverts ; i++, v+=VERTEXSIZE)
+static void EmitWaterPolys_ (msurface_t *fa, const rwface_t *face)
+{
+	glpoly_t		*p;
+	float			*v;
+	int				i, offset;
+	float			s, t, os, ot;
+	float			scroll;
+	float			rdt = r_newrefdef.time;
+	rwframevertex_t	*out;
+
+	out = RW_FrameVertices (RW_WarpedVertices (fa), &offset);
+	if (!out)
+		return;
+	scroll = R_WaterScroll (fa);
+	for (p = fa->polys; p; p = p->next)
+	{
+		for (i=0,v=p->verts[0] ; i<p->numverts ; i++, v+=VERTEXSIZE, out++)
 		{
 			os = v[3];
 			ot = v[4];
@@ -448,11 +449,12 @@ static void EmitWaterPolys_ (msurface_t *fa)
 			t = ot + r_turbsin[Q_ftol( ((os*0.125+rdt) * TURBSCALE) ) & 255];
 			t *= (1.0/64);
 
-			qglTexCoord2f (s, t);
-			qglVertex3fv (v);
+			out->st[0] = s;
+			out->st[1] = t;
+			VectorCopy (v, out->xyz);
 		}
-		qglEnd ();
 	}
+	RW_DrawWarped (fa, offset, face);
 }
 
 
@@ -725,9 +727,10 @@ void R_ClearSkyBox (void)
 
 static float	sky_size;		// the sky box's half width for the map drawn (R_SkySize)
 
-void MakeSkyVec (float s, float t, int axis)
+// writes to out the sky box's vertex at (s, t) of face axis, its texture coordinates kept off the picture's edge texels
+static void MakeSkyVec (float s, float t, int axis, rwframevertex_t *out)
 {
-	vec3_t		v, b;
+	vec3_t		b;
 	int			j, k;
 
 	b[0] = s*sky_size;
@@ -738,9 +741,9 @@ void MakeSkyVec (float s, float t, int axis)
 	{
 		k = st_to_vec[axis][j];
 		if (k < 0)
-			v[j] = -b[-k - 1];
+			out->xyz[j] = -b[-k - 1];
 		else
-			v[j] = b[k - 1];
+			out->xyz[j] = b[k - 1];
 	}
 
 	// avoid bilerp seam
@@ -757,23 +760,22 @@ void MakeSkyVec (float s, float t, int axis)
 		t = sky_max;
 
 	t = 1.0 - t;
-	qglTexCoord2f (s, t);
-	qglVertex3fv (v);
+	out->st[0] = s;
+	out->st[1] = t;
 }
 
-/*
-==============
-R_DrawSkyBox
-==============
-*/
 int	skytexorder[6] = {0,2,1,3,4,5};
+
+// the sky box, centred on the eye: of each face the rectangle this frame's sky polygons reached, four frame stream
+// vertices a face
 void R_DrawSkyBox (void)
 {
-	int		face;
+	int				face, offset;
+	rwframevertex_t	*quad;
 
 	sky_size = R_SkySize ();
-	qglPushMatrix ();
-	qglTranslatef (r_origin[0], r_origin[1], r_origin[2]);
+	GLM_Push (GLM_MODEL);
+	GLM_Translate (GLM_MODEL, r_origin[0], r_origin[1], r_origin[2]);
 
 	for (face = 0; face < 6; face++)
 	{
@@ -781,17 +783,18 @@ void R_DrawSkyBox (void)
 		if (skymins[0][face] >= skymaxs[0][face] || skymins[1][face] >= skymaxs[1][face])
 			continue;
 
-		GL_Bind (sky_images[skytexorder[face]]->texnum);
-
-		qglBegin (GL_QUADS);
-		MakeSkyVec (skymins[0][face], skymins[1][face], face);
-		MakeSkyVec (skymins[0][face], skymaxs[1][face], face);
-		MakeSkyVec (skymaxs[0][face], skymaxs[1][face], face);
-		MakeSkyVec (skymaxs[0][face], skymins[1][face], face);
-		qglEnd ();
+		quad = RW_FrameVertices (4, &offset);
+		if (!quad)
+			break;
+		MakeSkyVec (skymins[0][face], skymins[1][face], face, &quad[0]);
+		MakeSkyVec (skymins[0][face], skymaxs[1][face], face, &quad[1]);
+		MakeSkyVec (skymaxs[0][face], skymaxs[1][face], face, &quad[2]);
+		MakeSkyVec (skymaxs[0][face], skymins[1][face], face, &quad[3]);
+		GL_MBind (GL_TEXTURE0_SGIS, sky_images[skytexorder[face]]->texnum);
+		RW_DrawSkyFace (offset);
 	}
 
-	qglPopMatrix ();
+	GLM_Pop (GLM_MODEL);
 }
 
 

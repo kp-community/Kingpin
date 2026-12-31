@@ -397,7 +397,11 @@ looks along `gen_wide` to its far end wall, 79,000 units away (the far plane and
 `world_areabytes` gives the renderer the area bits' length the four ways `ref_ex.h` allows (one byte, two; 0, the
 original 32; below 0, none). The map's hunk is sized from the map's counts: `loader.worst.map_hunk` loads 51 MB of
 polygons. `world_modulate_huge` draws a floor lit white at `gl_modulate` 1e5, 1e8 and 1e12: all three frames are
-fully bright and the same (a lightmap's combined light stops at 2^24).
+fully bright and the same (a lightmap's combined light stops at 2^24). `gen_warpsky`, `gen_warpsky_sky`,
+`gen_warpsky_far`, `gen_warpsky_all` and `gen_warpsky_ovl` (`plate_map`: one room whose faces are axial plates, on its
+walls or free inside it) are `world_warp_sky`'s: water with `.props`, a reflecting warped floor, translucent warped
+faces, moved brush entities with warped tops, the sky box from inside, water far from the origin in fog, a room of
+warped faces only, and translucent brush entities under an overlay's water.
 
 `gen/tiles.py` makes the maps: up to three walls (planes at x = d, 2d and 4d, the camera at the origin looking at them),
 each a grid of cells, a tile (a face) in a cell; a tile's lightmap has the size of its kind (30 x 16 luxels: 32 to a
