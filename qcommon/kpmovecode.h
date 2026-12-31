@@ -171,11 +171,11 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  * A declaration of KPM_DECL_SIZE_1 bytes (Community Kingpin 1.23's, which ends at state_offset) has neither. A 1.23
  * engine refuses a longer one, so a module that must also run there declares KPM_DECL_SIZE_1 bytes.
  *
- * Tables. Every table (the presentation's entries, a camera, effects, a curve's points) is named by a kpm_span_t: where
- * it lies in the memory's first image (a multiple of 4), how many entries it has, and the size of one entry, which is
- * sizeof the entry in this header. A table with no entries may lie anywhere. The engine reads each table where it lies
- * and puts no limit of its own on a count. Two spans may name the same bytes; the sizes of all the tables a declaration
- * names, added up (a table named twice counts twice), are at most the memory's size.
+ * Tables. Every table (the presentation's entries, a camera, effects, layers, a curve's points) is named by a
+ * kpm_span_t: where it lies in the memory's first image (a multiple of 4), how many entries it has, and the size of one
+ * entry, which is sizeof the entry in this header. A table with no entries may lie anywhere. The engine reads each
+ * table where it lies and puts no limit of its own on a count. Two spans may name the same bytes; the sizes of all the
+ * tables a declaration names, added up (a table named twice counts twice), are at most the memory's size.
  *
  * Signals. A kpm_signal_t names a number the client reads each frame:
  *  - KPM_SIGNAL_LOCAL, KPM_SIGNAL_LOCAL_INT: a float or an integer local word (index counts the words of that kind);
@@ -186,7 +186,8 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  * Words are the last predicted step's, and are read only while that step's movement type is the frame's. An integer
  * word reads as its number. When a signal cannot be read or is not finite, what reads it is off for that frame: the
  * added field of view, or the camera's course, look-ahead or shake. When it is the camera's distance, height or a rate,
- * the whole camera is off and the engine's own chase camera draws. When it is an effect's, that effect is off.
+ * the whole camera is off and the engine's own chase camera draws. When it is an effect's or a layer's, that effect or
+ * layer is off.
  *
  * Curves. A kpm_curve_t turns a signal into a value through its points (kpm_point_t), whose x never falls. Below the
  * first x the value is the first y; above the last x, the last y; between two points, on the straight line between
@@ -207,6 +208,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  *  - camera: at most one kpm_camera_t, the mode's chase camera while the game sets PMF_CHASECAM. With none, the
  *    engine's own chase camera (cam_dist, cam_zofs, cam_speed) follows the predicted origin.
  *  - effects: kpm_effect_t, each emitted at a point of the player's body.
+ *  - layers: kpm_layer_t, each a looped sound.
  * The player's cam_motion scales the camera's roll, look-ahead and shake, and the added field of view.
  *
  * The camera (kpm_camera_t). Its pivot is the predicted view origin. Its yaw follows, at rotation_rate, a direction
@@ -228,10 +230,25 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  * fixed sequence. What is left of an emission at the end of a frame counts in the next while the effect goes on
  * emitting, and a frame emits at most as many puffs as the client has particles.
  *
+ * Layers (kpm_layer_t). Each plays one sound looped, not placed in the world:
+ *  - KPM_SOUND_ENTITY: the player entity's own loop sound, which the game sets. While the frame's entry has such a
+ *    layer, the client does not also play that sound as the entity's loop, whether the layer is heard or not;
+ *  - KPM_SOUND_VALUE: the sound whose index the game set in movement value value.
+ * Its volume is volume times gain (two curves, so that it can follow two signals; no points: 1), held to 1, and it
+ * plays at pitch times its recorded rate (no points: 1), which the client holds to what its mixer plays. lowpass is a
+ * low-pass cut-off in hertz (no points: none), which the client holds to what its filter plays. A client without a
+ * filter for each voice plays the layer unfiltered, and where another cut-off also applies the lower one wins. The
+ * client may play fewer layers at once than an entry has; it leaves out the quietest. A layer's place in its loop
+ * moves on at its pitch (as held to the mixer's) also while the layer is silent or left out, so a layer heard again is
+ * in step with the others. The place does not move in a frame the layer is off or has no sound. A change of pitch or
+ * volume is heard after the sound device's mix-ahead (s_mixahead). A sound the level did not register is silent. How
+ * a layer's change of sound is heard is the client's, not this interface's (this one cross-fades).
+ *
  * Refused at load, with the module, at the first check that fails; the engine's log names its KPM_PRESENT_* status (the
  * list below). The order is: the local words, the presentation table, then each entry in turn: its mode, its view, its
- * fov, its camera's span, the camera's fields in the order of kpm_camera_t, its effects' span, and each effect's
- * fields in the order of kpm_effect_t. A number "within" a limit may equal it.
+ * fov, its camera's span, the camera's fields in the order of kpm_camera_t, its effects' span, each effect's fields in
+ * the order of kpm_effect_t, its layers' span, and each layer's fields in the order of kpm_layer_t. A number "within" a
+ * limit may equal it.
  *
  * KP_DRAFT_MOVE_PRESENT_1 is one contract: the declaration of sizeof (kpm_decl_t) bytes and every table, entry size,
  * flag, status and range below. Until a release carries it, it is edited in place, and every entry size is this
@@ -299,6 +316,10 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 #define KPM_EFFECT_SMOKE		1		// a puff of smoke
 #define KPM_EFFECT_DUST			2		// a puff of dust
 
+// where a layer's sound comes from (kpm_layer_t.sound)
+#define KPM_SOUND_ENTITY		1		// the player entity's own loop sound
+#define KPM_SOUND_VALUE			2		// the sound index in a movement value
+
 // why the engine refuses a module's presentation at load (its log names the status); a status added later takes the
 // next number
 #define KPM_PRESENT_OK			0
@@ -316,6 +337,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 #define KPM_PRESENT_BAD_NUMBER	7		// a number field not finite, or outside its range
 #define KPM_PRESENT_NOT_ZERO	8		// a field the entry does not use is not 0 (all bits 0)
 #define KPM_PRESENT_BAD_EFFECT	9		// an unknown effect, or a gate_bit outside 0 to 31 (0 without a gate)
+#define KPM_PRESENT_BAD_SOUND	10		// an unknown sound source, or a value outside 0 to num_values - 1
 
 // the names the module imports from and exports
 #define KPM_IMPORT_MODULE			"env"
@@ -479,6 +501,17 @@ typedef struct
 	kpm_curve_t	rate;			// emissions a second: from 0; needs points
 } kpm_effect_t;
 
+// a looped sound (kpm_present_t.layers)
+typedef struct
+{
+	int32_t		sound;			// KPM_SOUND_*
+	int32_t		value;			// KPM_SOUND_VALUE: the movement value, 0 to num_values - 1; else 0
+	kpm_curve_t	volume;			// from 0; no points: 1
+	kpm_curve_t	gain;			// from 0, times the volume, for a second signal; no points: 1
+	kpm_curve_t	pitch;			// the rate it plays at, 1 as recorded: above 0; no points: 1
+	kpm_curve_t	lowpass;		// a low-pass cut-off, hertz: above 0; no points: no filter
+} kpm_layer_t;
+
 // how the client presents its own player in one declared mode (kpm_decl_t.present)
 typedef struct
 {
@@ -487,6 +520,7 @@ typedef struct
 	kpm_curve_t	fov;			// degrees added to the field of view, any view: within 180 of 0; no points: none
 	kpm_span_t	camera;			// 0 or 1 kpm_camera_t
 	kpm_span_t	effects;		// kpm_effect_t
+	kpm_span_t	layers;			// kpm_layer_t
 } kpm_present_t;
 
 // what a module declares, at KPM_EXPORT_DECL_OFFSET in its first memory image
@@ -522,7 +556,8 @@ _Static_assert (sizeof (kpm_point_t) == 8, "kpm_point_t is 8 bytes");
 _Static_assert (sizeof (kpm_curve_t) == 20, "kpm_curve_t is 20 bytes");
 _Static_assert (sizeof (kpm_camera_t) == 148, "kpm_camera_t is 148 bytes");
 _Static_assert (sizeof (kpm_effect_t) == 48, "kpm_effect_t is 48 bytes");
-_Static_assert (sizeof (kpm_present_t) == 52, "kpm_present_t is 52 bytes");
+_Static_assert (sizeof (kpm_layer_t) == 88, "kpm_layer_t is 88 bytes");
+_Static_assert (sizeof (kpm_present_t) == 64, "kpm_present_t is 64 bytes");
 _Static_assert (sizeof (kpm_decl_t) == 112, "kpm_decl_t is 112 bytes");
 _Static_assert (KPM_DECL_SIZE_1 == offsetof (kpm_decl_t, local_offset),
 	"a 1.23 declaration ends where the local words begin");

@@ -232,3 +232,15 @@ int		S_SetBlockStart (int end);			// S_PaintChannels
 void	S_SetPaint (int end);				// S_PaintChannels
 void	S_SetUpdate (void);					// S_Update
 void	S_SetLoopNote (sfx_t *sfx);			// S_AddLoopSounds
+#define S_HELD_VOICES		8		// the set pool's held voices: the module layers played at once
+#define S_HOLD_MIN_PITCH	0.25f	// the rates a held voice plays at, 1 as recorded
+#define S_HOLD_MAX_PITCH	4.0f
+
+// holds a slot (0 to S_HELD_VOICES - 1) of the set pool for this frame: sfx looped, unspatialized, its rate (1 as
+// recorded) and gain moving to pitch and gain over the blocks painted next. A voice that starts begins at place, a 0.32
+// share of its loop. A NULL sfx, a pitch or gain out of range, or a frame without the call lets the slot go with a fade
+void	S_SetHoldVoice (int slot, sfx_t *sfx, float pitch, float gain, unsigned place);
+
+// snd_voice.c: a movement module's layers (client/cl_present.h), heard s_mixahead after a change
+void	S_UpdateModuleVoices (void);		// S_Update, before S_AddLoopSounds: holds this frame's layers
+int		S_ModuleVoiceEntity (void);			// the entity whose loop sound the layers play (S_AddLoopSounds skips it); 0: none

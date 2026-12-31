@@ -762,6 +762,24 @@ static pmtype_t Scene_PmType (const char *s)
 	return (pmtype_t)Scene_Int (s, 0, 255);
 }
 
+// the client ent's movement value i becomes the index of the sound name ("": 0), through the server's extension
+static void Scene_ValueSound (edict_t *ent, char **argv)
+{
+	kp_move_values_t	v;
+	int					i = Scene_Int (argv[0], 0, KP_MOVE_VALUES_COUNT - 1);
+	int32_t				client = (int32_t)(ent - edicts) - 1;
+
+	if (!KP_MOVE_HAS (move_table, ValuesGet) || !KP_MOVE_HAS (move_table, ValuesSet)
+		|| move_table->ValuesGet (client, &v) != KP_MOVE_OK)
+	{
+		Scene_Error ("the server takes no movement values for", "ps valuesound");
+		return;
+	}
+	v.v[i] = argv[1][0] ? Scene_Sound (argv[1]) : 0;
+	if (move_table->ValuesSet (client, &v) != KP_MOVE_OK)
+		Scene_Error ("the server takes no movement values for", "ps valuesound");
+}
+
 static void Scene_Ps (int argc, char **argv)
 {
 	edict_t			*ent;
@@ -796,6 +814,10 @@ static void Scene_Ps (int argc, char **argv)
 		ps->gunframe = Scene_Int (argv[4], 0, 255);
 	else if (!strcmp (field, "part") && argc == 6)
 		ps->model_parts[Scene_Int (argv[4], 0, MAX_MODEL_PARTS - 1)].modelindex = argv[5][0] ? Scene_Model (argv[5]) : 0;
+	else if (!strcmp (field, "sound") && argc == 5)
+		ent->s.sound = argv[4][0] ? Scene_Sound (argv[4]) : 0;		// the player's entity's loop sound
+	else if (!strcmp (field, "valuesound") && argc == 6)
+		Scene_ValueSound (ent, argv + 4);
 	else if (!strcmp (field, "blend") && argc == 8)
 	{
 		for (i = 0; i < 4; i++)

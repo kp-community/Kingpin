@@ -102,6 +102,7 @@ class Scene:
     # regular expression -> the number of the client-state log's lines that match it
     state_count: dict[str, int] = field(default_factory=dict)
     every_frame: bool = False  # the client-state log has a frame line for every server frame from its first on
+    capture: bool = False  # the client's mixer output is captured (s_capture) and its SHA-256 is in the hash file
 
     def sv(self, frame: int, *words: object) -> None:
         self.sv_lines.append((self.maps, frame, " ".join(["sv", str(frame), *(quoted(str(w)) for w in words)])))
@@ -5092,6 +5093,30 @@ def kpnp_vehicle() -> Scene:
     them, and the server's snapshots confirm it: the prediction misses nothing. The twin is the local protocol 32
     client, whose frames take the record the server kept with the last frame it sent it."""
     return vehicle_drive(kpnp_vehicle, PM_CAR)
+
+
+@scene
+def kpnp_vehicle_voice() -> Scene:
+    """The example vehicle module's layers, heard through the client's mixer, whose output the play captures
+    (Scene.capture: s_capture, hashed into the hash file). The stub game gives the rider's entity a loop sound, a short
+    looped sound whose loop starts past its first sample (the engine layer, on the entity's loop sound), and movement
+    value 3 the skid's sound (the skid layer); the player drives as in kpnp_vehicle_bike, so the engine's pitch sweeps
+    with its speed and the skid's volume follows the slip. Then the entity's loop sound changes (the new sound starts
+    at the same share of its loop while the old one fades), value 3 is cleared (the skid layer lets go), and the player
+    leaves the module's movement type (the engine layer lets go and the entity's loop sound plays as any other). The
+    prediction misses nothing. The twin is the local protocol 32 client (its play is not captured)."""
+    s = vehicle_drive(kpnp_vehicle_voice, PM_BIKE)
+    s.frames = 480
+    s.capture = True
+    s.home_files["sound/gen/engine.wav"] = cued_wav(2205, 11025, 551)  # a tone of 526 Hz
+    s.home_files["sound/gen/engine2.wav"] = cued_wav(3000, 22050, 600)  # 1,053 Hz
+    s.home_files["sound/gen/skid.wav"] = cued_wav(551, 5512, 0)  # 263 Hz
+    s.sv(ENTER, "ps", "sound", "gen/engine.wav")
+    s.sv(ENTER, "ps", "valuesound", 3, "gen/skid.wav")
+    s.sv(33, "ps", "sound", "gen/engine2.wav")
+    s.sv(38, "ps", "valuesound", 3, "")
+    s.sv(42, "ps", "pm_type", "normal")
+    return s
 
 
 @scene

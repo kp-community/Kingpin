@@ -69,6 +69,9 @@ LOCALTWIN_PR = ("player_walk", "entity_spawn_remove", "player_stats", "map_door"
 KPNP_PERF_WINDOW = "0.1"
 # a KPNP scene's own settings go into this file of the home folder, which the play runs with +exec
 KPNP_CFG = "kpnp_scene.cfg"
+# a scene's capture of the client's mixer (clscenes.Scene.capture): the file s_capture writes in the home folder's main
+# folder, moved into the play's folder
+CAPTURE = "capture.wav"
 KPKT = "kpkt "  # a client-state log's line for a KPNP datagram (clrec.c)
 # a client-state log's line for a server's accept (clrec.c): of protocol 32 when it is all of the line
 ACCEPT = 'pkt oob "client_connect'
@@ -331,10 +334,13 @@ def environment(host: str) -> str:
     return " ".join(t for t in host.split()[1:] if t.split("=")[0] in ("os", "arch", "cc"))
 
 
-def hash_lines(log: cldiff.Log, digest: Digest, recording: Path, content: str, play_set: str) -> dict[str, str]:
-    """a play's hash file lines by their first word ("raw" is the environment's)"""
+def hash_lines(
+    log: cldiff.Log, digest: Digest, recording: Path, content: str, play_set: str, *, capture: Path | None = None
+) -> dict[str, str]:
+    """a play's hash file lines by their first word ("raw" is the environment's); a capture line when the play wrote
+    one (a scene's capture)"""
     h = cldiff.state_hashes(log)
-    return {
+    lines = {
         "recording": f"recording sha256={sha256_file(recording)}",
         "content": content,
         "set": f"set {play_set}",
@@ -342,6 +348,9 @@ def hash_lines(log: cldiff.Log, digest: Digest, recording: Path, content: str, p
         "digest": digest.line(),
         "raw": f"raw {environment(log.host)} ticks={h['ticks']} calls={digest.hashes['calls']}",
     }
+    if capture is not None and capture.is_file():
+        lines["capture"] = f"capture sha256={sha256_file(capture)}"
+    return lines
 
 
 def first_block(a: str, b: str) -> str:
@@ -375,6 +384,8 @@ def compare_hashes(held: dict[str, str], new: dict[str, str], *, generated: bool
         )
     if held.get("digest") != new["digest"]:
         return f"the renderer digest differs: {held.get('digest')} in the hash file, {new['digest']} now"
+    if held.get("capture") != new.get("capture"):
+        return f"the mixer's capture differs: {held.get('capture')} in the hash file, {new.get('capture')} now"
     return ""
 
 
@@ -382,7 +393,14 @@ def check_hashes(name: str, play: Path, recording: Path, game: str, hashes: Hash
     """checks (or blesses) a play's log against its hash file; returns "ok", "skip" or a failure. The recording is
     the demo, or the scene file."""
     log = cldiff.read_log(play / "clrec.txt")
-    new = hash_lines(log, read_digest(play / "digest.txt"), recording, content_line(game, hashes.generated), play_set)
+    new = hash_lines(
+        log,
+        read_digest(play / "digest.txt"),
+        recording,
+        content_line(game, hashes.generated),
+        play_set,
+        capture=play / CAPTURE,
+    )
     path = hashes.folder / f"{name}.clhash"
     old = path.read_text().splitlines() if path.is_file() else []
     if old and old[0] != CLHASH:
@@ -392,10 +410,11 @@ def check_hashes(name: str, play: Path, recording: Path, game: str, hashes: Hash
     mine = next((r for r in raws if environment(r) == environment(new["raw"])), None)
 
     if hashes.bless:
-        kept = held.get("state") == new["state"] and held.get("digest") == new["digest"]
+        kept = all(held.get(k) == new.get(k) for k in ("state", "digest", "capture"))
         others = [r for r in raws if environment(r) != environment(new["raw"])] if kept else []
         reference = held.get("reference", reference_line(log.host))
         body = [CLHASH, new["recording"], new["content"], reference, new["set"], new["state"], new["digest"]]
+        body += [new["capture"]] if "capture" in new else []
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("\n".join([*body, *sorted([*others, new["raw"]])]) + "\n")
         return "ok"
@@ -427,9 +446,10 @@ def play_demo(kphost: str, game: str, demo: Path, play: Path) -> int:
 
 
 def same_plays(name: str, plays: list[Path]) -> bool:
-    """the two plays gave the same digest and the same client-state log"""
-    for f in ("digest.txt", "clrec.txt"):
-        if (plays[0] / f).read_bytes() != (plays[1] / f).read_bytes():
+    """the two plays gave the same digest and the same client-state log, and the same capture when they wrote one"""
+    captured = any((p / CAPTURE).is_file() for p in plays)
+    for f in ("digest.txt", "clrec.txt", *((CAPTURE,) if captured else ())):
+        if not all((p / f).is_file() for p in plays) or (plays[0] / f).read_bytes() != (plays[1] / f).read_bytes():
             print(f"{name}: FAIL: the two plays give different {f} ({plays[0]}, {plays[1]})")
             if f == "clrec.txt":
                 out: list[str] = []
@@ -582,13 +602,16 @@ def play_scene(
         kpnp = (*settings[command_line_count:], f"perf_window {KPNP_PERF_WINDOW}")
         files[KPNP_CFG] = "".join(f"set {setting}\n" for setting in kpnp)
         args += ["+exec", KPNP_CFG]
+    if sc.capture and not twin:
+        args += ["+set", "s_capture", CAPTURE]
     args += extra or []
     start = time.monotonic()
     code = run_host(kphost, game, args, play, downloaded=sc.downloaded, home_files=files, home_links=sc.home_links)
     seconds = time.monotonic() - start
-    written = play / "home" / ".kingpin" / "main" / "digest.txt"
-    if written.is_file():
-        written.replace(play / "digest.txt")
+    for written_name in ("digest.txt", CAPTURE):
+        written = play / "home" / ".kingpin" / "main" / written_name
+        if written.is_file():
+            written.replace(play / written_name)
     errors = [line for line in (play / "console.log").read_text(errors="replace").splitlines() if "Game Error" in line]
     if errors and not code:
         print(f"{scene.stem}: {errors[0]}")
@@ -838,6 +861,8 @@ def checked_play(a: argparse.Namespace, name: str, scene: Path, play: Path) -> f
         print(f"{name}: FAIL: {play.name} ended with {code} (see {play / 'console.log'})")
         return None
     problem = console_problem(sc, play) or frame_problem(sc, play)
+    if not problem and sc.capture and not (play / CAPTURE).is_file():
+        problem = "the play wrote no capture"
     if problem:
         print(f"{name}: FAIL: {play.name}: {problem} (see {play / 'console.log'})")
         return None

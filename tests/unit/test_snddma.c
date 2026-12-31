@@ -59,6 +59,7 @@ void S_AsyncUpdate (void) { }
 void S_EventClockSample (void) { }
 void S_InitScaletable (void) { }
 sfxcache_t *S_LoadSound (sfx_t *s) { return NULL; }
+int S_ModuleVoiceEntity (void) { return 0; }
 void S_MusicFill (int endtime) { }
 void S_PaintChannels (int endtime) { }
 void S_ReverbStop (void) { }
@@ -70,6 +71,7 @@ void S_SetStockStart (int entnum, int entchannel) { }
 void S_SetStopAll (void) { }
 void S_SetTrigger (vec3_t origin, int entnum, int entchannel, sfx_t *sfx, float fvol, float attenuation, float timeofs) { }
 void S_SetUpdate (void) { }
+void S_UpdateModuleVoices (void) { }
 void Z_Free (void *ptr) { }
 void (*snd_fatal) (const char *msg);
 

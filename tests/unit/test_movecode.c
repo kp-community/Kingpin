@@ -61,6 +61,7 @@ See the GNU General Public License for more details.
 //                    byte short of it; 0, 89, 111, 113 and below 0 refused
 //                    a declaration with a presentation opens; Movecode_Presents                    present_base
 //                    the same with the two effects the tests write opens                           present_effects_base
+//                    the same with the two layers the tests write opens                            present_layers_base
 //                    each refusal of the presentation with its status and text: local words (a      present_refusals
 //                    negative count, outside the memory and at its edge, none anywhere), every
 //                    span (count, offset, size, memory, an empty one anywhere, shared bytes),
@@ -68,16 +69,19 @@ See the GNU General Public License for more details.
 //                    (needed, input for the count, finite, x never falling, equal x), numbers
 //                    (roll, shake_hz with and without a shake), the effects (their span, kind,
 //                    each point's edge, gate's source, index and integer word, gate_bit with and
-//                    without a gate, rate curve), and the first of two faults
+//                    without a gate, rate curve), the layers (their span, sound source, value
+//                    against num_values, curves' points and inputs), and the first of two faults
 //                    each curve's y at both ends of its range, one float outside it, not a number  present_ranges
 //                    the camera's roll and shake_hz at their edges                                 present_numbers
 //                    the tables added up (a table named twice twice): the memory's size and one   present_sum
-//                    point more; the effects' span at the same two edges                           present_effects_sum
+//                    point more; the effects' and the layers' spans at the same two edges          present_effects_sum
+//                                                                                                  present_layers_sum
 //                    a 1.23 declaration (88 bytes) with garbage after it is not read; 112 bytes    present_presents
 //                    and no declaration (Movecode_Presents)
 //   Movecode_View    a declared type's entry by mode, the image and the counts; nothing for any    present_view
 //                    other type or a module with no declaration; the image is not written
 //                    an entry's effects as the tables hold them                                    present_effects_view
+//                    an entry's layers as the tables hold them                                     present_layers_view
 //   Movecode_Local   the words a succeeded step left; none before a step, after a refused step,     present_local
 //                    for a module with none, or with no declaration
 //   Movecode_Check   kp_trace_oriented alone, and with the other two: accepted; of the wrong type    check_valid
@@ -2563,21 +2567,25 @@ static void test_run_values_count (void)
 
 // the places, from MOVEDECL_TABLES, of the tables Pres_Base writes
 #define T_E0		0			// present[0]: mode 16, a field of view curve and the camera
-#define T_E1		52			// present[1]: mode 17, nothing else
-#define T_CAM		104			// the camera (148 bytes)
-#define P_DIST		252			// one point each, for the camera's seven curves and a field of view
-#define P_HEIGHT	260
-#define P_ROTATE	268
-#define P_POSITION	276
-#define P_COURSE	284
-#define P_LOOK		292
-#define P_SHAKE		300
-#define P_FOV1		308
-#define S3			316			// three points, x 0, 50 and 100, y 0.5: the field of view's, with the speed as its input
-#define T_FX		340			// two effects (96 bytes), which no entry names until a test says so (FXON)
-#define P_RATE0		436			// the first effect's rate: one point, y 10
-#define P_RATE1		444			// the second's: two points over the speed, (0, 0) and (100, 40)
-#define T_END		460			// the tables' bytes
+#define T_E1		64			// present[1]: mode 17, nothing else
+#define T_CAM		128			// the camera (148 bytes)
+#define P_DIST		276			// one point each, for the camera's seven curves and a field of view
+#define P_HEIGHT	284
+#define P_ROTATE	292
+#define P_POSITION	300
+#define P_COURSE	308
+#define P_LOOK		316
+#define P_SHAKE		324
+#define P_FOV1		332
+#define S3			340			// three points, x 0, 50 and 100, y 0.5: the field of view's, with the speed as its input
+#define T_FX		364			// two effects (96 bytes), which no entry names until a test says so (FXON)
+#define P_RATE0		460			// the first effect's rate: one point, y 10
+#define P_RATE1		468			// the second's: two points over the speed, (0, 0) and (100, 40)
+#define T_LAY		484			// two layers (176 bytes), which no entry names until a test says so (LAYON)
+#define P_LVOL0		660			// the first layer's volume: two points over local float 0, (0, 0.5) and (1, 1)
+#define P_LPITCH1	676			// the second's pitch: one point, y 1.5
+#define P_SPARE		684			// one point, for a curve a test moves (Pres_YOpens)
+#define T_END		692			// the tables' bytes
 #define PT(rel)		(MOVEDECL_TABLES + (rel))
 
 // a declaration with a presentation and its tables
@@ -2617,12 +2625,14 @@ static kpm_present_t *Pres_Entry (pres_t *p, int rel)
 // shake 2), roll 0.5 and shake_hz 8. The declaration has 2 float and 3 integer local words at MOVEDECL_STATE, over the
 // counter's record. The two effects at T_FX are written but named by no entry: the first is smoke at (10, -5, 2) while
 // bit 5 of local integer 1 is set, 10 a second; the second is dust at (-10, 5, -2), always, 0 to 40 a second over the
-// speed from 0 to 100. Every check passes
+// speed from 0 to 100. So are the two layers at T_LAY: the first plays the entity's loop sound, its volume from 0.5 to 1
+// over local float 0; the second plays the sound of movement value 1 at pitch 1.5. Every check passes
 static void Pres_Base (pres_t *p)
 {
 	kpm_present_t	*e = Pres_Entry (p, T_E0);
 	kpm_camera_t	*c = (kpm_camera_t *)(p->tables + T_CAM);
 	kpm_effect_t	*fx = (kpm_effect_t *)(p->tables + T_FX);
+	kpm_layer_t		*ly = (kpm_layer_t *)(p->tables + T_LAY);
 	int				i;
 
 	memset (p, 0, sizeof(*p));
@@ -2669,6 +2679,15 @@ static void Pres_Base (pres_t *p)
 	Pres_Curve (&fx[1].rate, KPM_SIGNAL_SPEED, 0, P_RATE1, 2);
 	Pres_Points (p, P_RATE1 + 8)->x = 100;
 	Pres_Points (p, P_RATE1 + 8)->y = 40;
+	ly[0].sound = KPM_SOUND_ENTITY;
+	Pres_Curve (&ly[0].volume, KPM_SIGNAL_LOCAL, 0, P_LVOL0, 2);
+	Pres_Points (p, P_LVOL0)->y = 0.5f;
+	Pres_Points (p, P_LVOL0 + 8)->x = 1;
+	Pres_Points (p, P_LVOL0 + 8)->y = 1;
+	ly[1].sound = KPM_SOUND_VALUE;
+	ly[1].value = 1;
+	Pres_Curve (&ly[1].pitch, KPM_SIGNAL_NONE, 0, P_LPITCH1, 1);
+	Pres_Points (p, P_LPITCH1)->y = 1.5f;
 }
 
 // the declaring module with p's declaration and tables and kp_move's variant; NULL: why says why
@@ -2730,6 +2749,7 @@ static void Pres_Poke (pres_t *p, const poke_t *k)
 #define BN	"KPM_PRESENT_BAD_NUMBER: "
 #define NZ	"KPM_PRESENT_NOT_ZERO: "
 #define BE	"KPM_PRESENT_BAD_EFFECT: "
+#define BD	"KPM_PRESENT_BAD_SOUND: "
 
 // the field of view's curve given a signal's source and index
 #define SIGNAL(name, source, index, why)	{ name, { TI (SRC (FOV), source), TI (IDX (FOV), index) }, why }
@@ -2737,11 +2757,18 @@ static void Pres_Poke (pres_t *p, const poke_t *k)
 #define CAM0		"present[0].camera[0]"
 #define EF0			"present[0].effects[0]"
 #define EF1			"present[0].effects[1]"
+#define LY0			"present[0].layers[0]"
+#define LY1			"present[0].layers[1]"
 
 // where a field of effect j lies in the tables, and the changes that make entry 0 name both effects
 #define FXB(j, f)	((size_t)T_FX + (j) * sizeof(kpm_effect_t) + offsetof (kpm_effect_t, f))
 #define FXON		TI (E0F (effects.offset), PT (T_FX)), TI (E0F (effects.count), 2), \
 					TI (E0F (effects.size), sizeof(kpm_effect_t))
+
+// where a field of layer j lies in the tables, and the changes that make entry 0 name both layers
+#define LYB(j, f)	((size_t)T_LAY + (j) * sizeof(kpm_layer_t) + offsetof (kpm_layer_t, f))
+#define LAYON		TI (E0F (layers.offset), PT (T_LAY)), TI (E0F (layers.count), 2), \
+					TI (E0F (layers.size), sizeof(kpm_layer_t))
 
 // the first effect's point component c at v
 #define EPOINT(c, v, why)	{ "point[" #c "] " #v, { FXON, TF (FXB (0, point[c]), v) }, why }
@@ -2780,13 +2807,13 @@ static void test_present_refusals (void)
 			NULL },
 		{ "present.offset 2 past a multiple of 4", { DK (present.offset, PT (T_E0) + 2) },
 			BT "present.offset is 4098, not a multiple of 4" },
-		{ "present.size 48", { DK (present.size, 48) }, BT "present.size is 48, not 52" },
-		{ "present.size 56", { DK (present.size, 56) }, BT "present.size is 56, not 52" },
+		{ "present.size 52", { DK (present.size, 52) }, BT "present.size is 52, not 64" },
+		{ "present.size 68", { DK (present.size, 68) }, BT "present.size is 68, not 64" },
 		{ "present at -4", { DK (present.offset, -4) },
 			BT "present of 2 entries at -4 does not fit in the memory of 65536" },
-		{ "present one past the end", { DK (present.offset, 65536 - 104 + 4) },
-			BT "present of 2 entries at 65436 does not fit in the memory of 65536" },
-		{ "present at the end", { DK (present.offset, 65536 - 104) }, BM "present[0].mode is 0, not a declared mode" },
+		{ "present one past the end", { DK (present.offset, 65536 - 128 + 4) },
+			BT "present of 2 entries at 65412 does not fit in the memory of 65536" },
+		{ "present at the end", { DK (present.offset, 65536 - 128) }, BM "present[0].mode is 0, not a declared mode" },
 
 		// an entry's camera span
 		{ "camera.count 2", { TI (E0F (camera.count), 2) }, BT "present[0].camera.count is 2 (0 to 1)" },
@@ -2794,7 +2821,7 @@ static void test_present_refusals (void)
 		{ "camera.count 0, any offset and size", { TI (E0F (camera.count), 0), TI (E0F (camera.offset), 1),
 			TI (E0F (camera.size), 2) }, NULL },
 		{ "camera.offset 1 past a multiple of 4", { TI (E0F (camera.offset), PT (T_CAM) + 1) },
-			BT "present[0].camera.offset is 4201, not a multiple of 4" },
+			BT "present[0].camera.offset is 4225, not a multiple of 4" },
 		{ "camera.size 144", { TI (E0F (camera.size), 144) }, BT "present[0].camera.size is 144, not 148" },
 		{ "camera at -4", { TI (E0F (camera.offset), -4) },
 			BT "present[0].camera of 1 entries at -4 does not fit in the memory of 65536" },
@@ -2810,19 +2837,19 @@ static void test_present_refusals (void)
 		{ "points.count -1", { TI (PCNT (FOV), -1) },
 			BT "present[0].fov.points.count is -1 (0 to 2147483647)" },
 		{ "points.offset 2 past a multiple of 4", { TI (POFF (FOV), PT (S3) + 2) },
-			BT "present[0].fov.points.offset is 4414, not a multiple of 4" },
+			BT "present[0].fov.points.offset is 4438, not a multiple of 4" },
 		{ "points.size 4", { TI (PSIZ (FOV), 4) }, BT "present[0].fov.points.size is 4, not 8" },
 		{ "points one past the end", { TI (POFF (FOV), 65536 - 24 + 4) },
 			BT "present[0].fov.points of 3 entries at 65516 does not fit in the memory of 65536" },
 		{ "points at the end", { TI (POFF (FOV), 65536 - 24) }, NULL },
 		{ "points.count 2147483647", { TI (PCNT (FOV), INT32_MAX) },
-			BT "present[0].fov.points of 2147483647 entries at 4412 does not fit in the memory of 65536" },
+			BT "present[0].fov.points of 2147483647 entries at 4436 does not fit in the memory of 65536" },
 		{ "no points, any offset, size and no input", { TI (PCNT (FOV), 0), TI (SRC (FOV), 0), TI (POFF (FOV), 1),
 			TI (PSIZ (FOV), 3) }, NULL },
 		{ "a camera curve's points at -4", { TI (POFF (CAMC (distance)), -4) },
 			BT CAM0 ".distance.points of 1 entries at -4 does not fit in the memory of 65536" },
 		{ "a camera curve's points 2 past a multiple of 4", { TI (POFF (CAMC (distance)), PT (P_DIST) + 2) },
-			BT CAM0 ".distance.points.offset is 4350, not a multiple of 4" },
+			BT CAM0 ".distance.points.offset is 4374, not a multiple of 4" },
 		{ "two curves share their points", { TI (POFF (CAMC (height)), PT (P_DIST)) }, NULL },
 
 		// the entries' modes
@@ -2948,7 +2975,7 @@ static void test_present_refusals (void)
 		{ "effects.count 0, any offset and size", { FXON, TI (E0F (effects.count), 0), TI (E0F (effects.offset), 1),
 			TI (E0F (effects.size), 2) }, NULL },
 		{ "effects.offset 2 past a multiple of 4", { FXON, TI (E0F (effects.offset), PT (T_FX) + 2) },
-			BT "present[0].effects.offset is 4438, not a multiple of 4" },
+			BT "present[0].effects.offset is 4462, not a multiple of 4" },
 		{ "effects.size 44", { FXON, TI (E0F (effects.size), 44) }, BT "present[0].effects.size is 44, not 48" },
 		{ "effects.size 52", { FXON, TI (E0F (effects.size), 52) }, BT "present[0].effects.size is 52, not 48" },
 		{ "effects at -4", { FXON, TI (E0F (effects.offset), -4) },
@@ -2957,7 +2984,7 @@ static void test_present_refusals (void)
 			BT "present[0].effects of 2 entries at 65444 does not fit in the memory of 65536" },
 		{ "effects at the end", { FXON, TI (E0F (effects.offset), 65536 - 96) }, BE EF0 ".effect is 0 (1 or 2)" },
 		{ "effects.count 2147483647", { FXON, TI (E0F (effects.count), INT32_MAX) },
-			BT "present[0].effects of 2147483647 entries at 4436 does not fit in the memory of 65536" },
+			BT "present[0].effects of 2147483647 entries at 4460 does not fit in the memory of 65536" },
 		{ "entry 1's effects.count -1", { FXON, TI (E1F (effects.count), -1) },
 			BT "present[1].effects.count is -1 (0 to 2147483647)" },
 		{ "two entries share the effects", { FXON, TI (E1F (effects.offset), PT (T_FX)), TI (E1F (effects.count), 2),
@@ -3063,6 +3090,81 @@ static void test_present_refusals (void)
 		{ "gate the speed, its index past: the index first", { FXON, TI (FXB (0, gate.source), KPM_SIGNAL_SPEED),
 			TI (FXB (0, gate.index), 2) }, BS EF0 ".gate.index is 2 (0 to 1 for source 5)" },
 
+		// an entry's layers span
+		{ "layers named, as the tests write them", { LAYON }, NULL },
+		{ "layers.count -1", { LAYON, TI (E0F (layers.count), -1) },
+			BT "present[0].layers.count is -1 (0 to 2147483647)" },
+		{ "layers.count 1", { LAYON, TI (E0F (layers.count), 1) }, NULL },
+		{ "layers.count 0, any offset and size", { LAYON, TI (E0F (layers.count), 0), TI (E0F (layers.offset), 1),
+			TI (E0F (layers.size), 2) }, NULL },
+		{ "layers.offset 2 past a multiple of 4", { LAYON, TI (E0F (layers.offset), PT (T_LAY) + 2) },
+			BT "present[0].layers.offset is 4582, not a multiple of 4" },
+		{ "layers.size 84", { LAYON, TI (E0F (layers.size), 84) }, BT "present[0].layers.size is 84, not 88" },
+		{ "layers.size 92", { LAYON, TI (E0F (layers.size), 92) }, BT "present[0].layers.size is 92, not 88" },
+		{ "layers at -4", { LAYON, TI (E0F (layers.offset), -4) },
+			BT "present[0].layers of 2 entries at -4 does not fit in the memory of 65536" },
+		{ "layers one past the end", { LAYON, TI (E0F (layers.offset), 65536 - 176 + 4) },
+			BT "present[0].layers of 2 entries at 65364 does not fit in the memory of 65536" },
+		{ "layers at the end", { LAYON, TI (E0F (layers.offset), 65536 - 176) },
+			BD LY0 ".sound is 0 (1 or 2)" },
+		{ "layers.count 2147483647", { LAYON, TI (E0F (layers.count), INT32_MAX) },
+			BT "present[0].layers of 2147483647 entries at 4580 does not fit in the memory of 65536" },
+		{ "entry 1's layers.count -1", { LAYON, TI (E1F (layers.count), -1) },
+			BT "present[1].layers.count is -1 (0 to 2147483647)" },
+		{ "two entries share the layers", { LAYON, TI (E1F (layers.offset), PT (T_LAY)), TI (E1F (layers.count), 2),
+			TI (E1F (layers.size), sizeof(kpm_layer_t)) }, NULL },
+
+		// a layer's sound source, and the movement value it names (2 values: 0 and 1)
+		{ "sound 0", { LAYON, TI (LYB (0, sound), 0) }, BD LY0 ".sound is 0 (1 or 2)" },
+		{ "sound 3", { LAYON, TI (LYB (0, sound), 3) }, BD LY0 ".sound is 3 (1 or 2)" },
+		{ "sound -1", { LAYON, TI (LYB (0, sound), -1) }, BD LY0 ".sound is -1 (1 or 2)" },
+		{ "sound 3 in the second", { LAYON, TI (LYB (1, sound), 3) }, BD LY1 ".sound is 3 (1 or 2)" },
+		{ "the value sound first, the entity's second", { LAYON, TI (LYB (0, sound), KPM_SOUND_VALUE),
+			TI (LYB (0, value), 1), TI (LYB (1, sound), KPM_SOUND_ENTITY), TI (LYB (1, value), 0) }, NULL },
+		{ "value 0", { LAYON, TI (LYB (1, value), 0) }, NULL },
+		{ "value 1, the top of 2 values", { LAYON, TI (LYB (1, value), 1) }, NULL },
+		{ "value 2", { LAYON, TI (LYB (1, value), 2) }, BD LY1 ".value is 2 (0 to 1)" },
+		{ "value -1", { LAYON, TI (LYB (1, value), -1) }, BD LY1 ".value is -1 (0 to 1)" },
+		{ "value INT32_MAX", { LAYON, TI (LYB (1, value), INT32_MAX) }, BD LY1 ".value is 2147483647 (0 to 1)" },
+		{ "value INT32_MIN", { LAYON, TI (LYB (1, value), INT32_MIN) }, BD LY1 ".value is -2147483648 (0 to 1)" },
+		{ "value 3 of 4 values", { LAYON, DK (num_values, 4), TI (LYB (1, value), 3) }, NULL },
+		{ "value 4 of 4 values", { LAYON, DK (num_values, 4), TI (LYB (1, value), 4) },
+			BD LY1 ".value is 4 (0 to 3)" },
+		{ "value 15 of 16 values", { LAYON, DK (num_values, 16), TI (LYB (1, value), 15) }, NULL },
+		{ "value 16 of 16 values", { LAYON, DK (num_values, 16), TI (LYB (1, value), 16) },
+			BD LY1 ".value is 16 (0 to 15)" },
+		{ "no values, value 0", { LAYON, DK (num_values, 0), TI (LYB (1, value), 0) }, BD LY1 ".value is 0 (0 to -1)" },
+		{ "the entity's sound with a value", { LAYON, TI (LYB (0, value), 1) },
+			NZ LY0 ".value is 1, without KPM_SOUND_VALUE (0)" },
+		{ "the entity's sound with value -1", { LAYON, TI (LYB (0, value), -1) },
+			NZ LY0 ".value is -1, without KPM_SOUND_VALUE (0)" },
+		{ "a bad sound with a value: the sound first", { LAYON, TI (LYB (0, sound), 3), TI (LYB (0, value), 5) },
+			BD LY0 ".sound is 3" },
+
+		// a layer's curves: points optional, an input for two points or more; the range of each y is present_ranges'
+		{ "volume's points gone, its input kept", { LAYON, TI (PCNT (LYB (0, volume)), 0) },
+			BC LY0 ".volume has 0 points and an input (source 1, index 0)" },
+		{ "volume's points gone with its input", { LAYON, TI (PCNT (LYB (0, volume)), 0), TI (SRC (LYB (0, volume)), 0) },
+			NULL },
+		{ "volume with 2 points and no input", { LAYON, TI (SRC (LYB (0, volume)), 0) },
+			BC LY0 ".volume has 2 points and no input" },
+		{ "gain 0 points with an input", { LAYON, TI (SRC (LYB (0, gain)), KPM_SIGNAL_SPEED) },
+			BC LY0 ".gain has 0 points and an input (source 5, index 0)" },
+		{ "pitch 0 points with an input", { LAYON, TI (SRC (LYB (0, pitch)), KPM_SIGNAL_SPEED) },
+			BC LY0 ".pitch has 0 points and an input (source 5, index 0)" },
+		{ "lowpass 0 points with an input", { LAYON, TI (SRC (LYB (0, lowpass)), KPM_SIGNAL_SPEED) },
+			BC LY0 ".lowpass has 0 points and an input (source 5, index 0)" },
+		{ "pitch's 1 point with an input", { LAYON, TI (SRC (LYB (1, pitch)), KPM_SIGNAL_SPEED) },
+			BC LY1 ".pitch has 1 points and an input (source 5, index 0)" },
+		{ "a layer's input source 7", { LAYON, TI (SRC (LYB (0, volume)), 7) },
+			BS LY0 ".volume.input.source is 7 (0 to 6)" },
+		{ "a layer's input local float 2", { LAYON, TI (IDX (LYB (0, volume)), 2) },
+			BS LY0 ".volume.input.index is 2 (0 to 1 for source 1)" },
+		{ "a layer's volume x falls", { LAYON, TF (P_LVOL0 + 8, -1) },
+			BC LY0 ".volume's point 1 has x -1, below point 0's 0" },
+		{ "a layer's pitch point not finite", { LAYON, TF (P_LPITCH1 + 4, NAN) },
+			BC LY1 ".pitch's point 0 is not finite" },
+
 		// two faults: the first in the header's order
 		{ "the state record before the local words", { DK (state_offset, -4), DK (local_floats, -1) },
 			"the declaration's state record of 2 words at -4 does not fit" },
@@ -3103,6 +3205,24 @@ static void test_present_refusals (void)
 			BT "present[0].effects.count is -1" },
 		{ "entry 0's effects before entry 1's mode", { FXON, TI (E1F (mode), 18), TI (FXB (0, effect), 0) },
 			BE EF0 ".effect is 0" },
+		{ "the effects before the layers", { LAYON, FXON, TI (FXB (0, effect), 0), TI (LYB (0, sound), 0) },
+			BE EF0 ".effect is 0" },
+		{ "the layers span before its layers", { LAYON, TI (E0F (layers.count), -1), TI (LYB (0, sound), 0) },
+			BT "present[0].layers.count is -1" },
+		{ "a layer's sound before its value", { LAYON, TI (LYB (0, sound), 0), TI (LYB (0, value), 9) },
+			BD LY0 ".sound is 0" },
+		{ "a layer's value before its curves", { LAYON, TI (LYB (1, value), 9), TI (PCNT (LYB (1, pitch)), 0) },
+			BD LY1 ".value is 9" },
+		{ "layer 0 before layer 1", { LAYON, TI (LYB (1, sound), 3), TI (LYB (0, value), 1) },
+			NZ LY0 ".value is 1" },
+		{ "the volume before the gain", { LAYON, TI (SRC (LYB (1, gain)), 5), TI (SRC (LYB (1, volume)), 5) },
+			BC LY1 ".volume has 0 points and an input" },
+		{ "the gain before the pitch", { LAYON, TI (SRC (LYB (0, pitch)), 5), TI (SRC (LYB (0, gain)), 5) },
+			BC LY0 ".gain has 0 points and an input" },
+		{ "the pitch before the lowpass", { LAYON, TI (SRC (LYB (0, lowpass)), 5), TI (SRC (LYB (0, pitch)), 5) },
+			BC LY0 ".pitch has 0 points and an input" },
+		{ "entry 0's layers before entry 1's mode", { LAYON, TI (E1F (mode), 18), TI (LYB (0, sound), 0) },
+			BD LY0 ".sound is 0" },
 	};
 	pres_t		pres;
 	char		why[256];
@@ -3128,6 +3248,24 @@ static void test_present_refusals (void)
 		Movecode_Close (m);
 	}
 	TEST_CHECK (fake_zone_blocks == blocks);
+}
+
+// the two layers the tests write open, as an entry's layers, and Pres_Base's own entries name none
+static void test_present_layers_base (void)
+{
+	pres_t			pres;
+	char			why[256] = "";
+	movecode_t		*m;
+
+	Pres_Base (&pres);
+	Pres_Span (&Pres_Entry (&pres, T_E0)->layers, T_LAY, 2, sizeof(kpm_layer_t));
+	m = Pres_Open (&pres, why, sizeof(why));
+	TEST_ASSERT_ (m != NULL, "open: %s", why);
+	TEST_CHECK (Movecode_Presents (m));
+	Movecode_Close (m);
+
+	Pres_Base (&pres);
+	TEST_CHECK (Pres_Entry (&pres, T_E0)->layers.count == 0 && Pres_Entry (&pres, T_E1)->layers.count == 0);
 }
 
 // the unchanged Pres_Base opens, with a presentation
@@ -3162,13 +3300,14 @@ static void test_present_effects_base (void)
 	TEST_CHECK (Pres_Entry (&pres, T_E0)->effects.count == 0 && Pres_Entry (&pres, T_E1)->effects.count == 0);
 }
 
-// whether the module opens with the curve at curve in the tables one point at table with y
+// whether the module opens, with both layers named, with the curve at curve in the tables one point at table with y
 static qboolean Pres_YOpens (size_t curve, int table, float y, char *why, int whysize)
 {
 	pres_t		pres;
 	movecode_t	*m;
 
 	Pres_Base (&pres);
+	Pres_Span (&Pres_Entry (&pres, T_E0)->layers, T_LAY, 2, sizeof(kpm_layer_t));
 	Pres_Curve ((kpm_curve_t *)(pres.tables + curve), KPM_SIGNAL_NONE, 0, table, 1);
 	Pres_Points (&pres, table)->y = y;
 	why[0] = 0;
@@ -3197,6 +3336,14 @@ static void test_present_ranges (void)
 		{ "present[0].camera[0].look_ahead", CAMC (look_ahead), P_LOOK, -180, 180, false },
 		{ "present[0].camera[0].shake", CAMC (shake), P_SHAKE, 0, KPM_MAX_EXTENT, false },
 		{ "present[0].fov", FOV, P_FOV1, -180, 180, false },
+		{ "present[0].layers[0].volume", LYB (0, volume), P_SPARE, 0, FLT_MAX, false },
+		{ "present[0].layers[0].gain", LYB (0, gain), P_SPARE, 0, FLT_MAX, false },
+		{ "present[0].layers[0].pitch", LYB (0, pitch), P_SPARE, 0, FLT_MAX, true },
+		{ "present[0].layers[0].lowpass", LYB (0, lowpass), P_SPARE, 0, FLT_MAX, true },
+		{ "present[0].layers[1].volume", LYB (1, volume), P_SPARE, 0, FLT_MAX, false },
+		{ "present[0].layers[1].gain", LYB (1, gain), P_SPARE, 0, FLT_MAX, false },
+		{ "present[0].layers[1].pitch", LYB (1, pitch), P_SPARE, 0, FLT_MAX, true },
+		{ "present[0].layers[1].lowpass", LYB (1, lowpass), P_SPARE, 0, FLT_MAX, true },
 	};
 	const float	bad[] = { NAN, INFINITY, -INFINITY };
 	char		why[256], refusal[128];
@@ -3279,11 +3426,11 @@ static void test_present_numbers (void)
 // larger: two entries over one camera, each with a field of view of points over zeros
 static void test_present_sum (void)
 {
-	// named: the two entries 104, then for each its field of view's points, the camera 148 and its 7 curves' 56 bytes
-	const int	rest = (65536 - 104 - 2 * (148 + 7 * 8)) / 8;
+	// named: the two entries 128, then for each its field of view's points, the camera 148 and its 7 curves' 56 bytes
+	const int	rest = (65536 - 128 - 2 * (148 + 7 * 8)) / 8;
 	const char	*const expect[3] = { NULL,
 		BT "present[1].camera[0].shake.points makes the tables named 65544 bytes, more than the memory of 65536",
-		BT "present[1].fov.points makes the tables named 65844 bytes, more than the memory of 65536" };
+		BT "present[1].fov.points makes the tables named 65868 bytes, more than the memory of 65536" };
 	pres_t		pres;
 	char		why[256];
 	movecode_t	*m;
@@ -3313,11 +3460,11 @@ static void test_present_sum (void)
 }
 
 // the effects' table in the sum: as many as fit with the tables named so far are read (the first has no kind: refused
-// as an effect), one more is refused as a table. Named before them: the entries 104, entry 0's field of view 24, its
+// as an effect), one more is refused as a table. Named before them: the entries 128, entry 0's field of view 24, its
 // camera 148 and the camera's 7 curves' 56 bytes
 static void test_present_effects_sum (void)
 {
-	const int	room = (65536 - 104 - 24 - 148 - 7 * 8) / (int)sizeof(kpm_effect_t);
+	const int	room = (65536 - 128 - 24 - 148 - 7 * 8) / (int)sizeof(kpm_effect_t);
 	pres_t		pres;
 	char		why[256], expect[160];
 	movecode_t	*m;
@@ -3337,7 +3484,38 @@ static void test_present_effects_sum (void)
 		else
 			snprintf (expect, sizeof(expect),
 				BT "present[0].effects makes the tables named %d bytes, more than the memory of 65536",
-				104 + 24 + 148 + 7 * 8 + (room + 1) * (int)sizeof(kpm_effect_t));
+				128 + 24 + 148 + 7 * 8 + (room + 1) * (int)sizeof(kpm_effect_t));
+		TEST_CHECK_ (!strncmp (why, expect, strlen (expect)), "reason \"%s\", not \"%s\"", why, expect);
+		Movecode_Close (m);
+	}
+	TEST_CHECK (fake_zone_blocks == blocks);
+}
+
+// the layers' table in the sum, as the effects' is: as many as fit with the tables named so far are read (the first has
+// no sound source: refused as a layer), one more is refused as a table
+static void test_present_layers_sum (void)
+{
+	const int	room = (65536 - 128 - 24 - 148 - 7 * 8) / (int)sizeof(kpm_layer_t);
+	pres_t		pres;
+	char		why[256], expect[160];
+	movecode_t	*m;
+	int			i, blocks = fake_zone_blocks;
+
+	for (i = 0; i < 2; i++)
+	{
+		Pres_Base (&pres);
+		Pres_Span (&Pres_Entry (&pres, T_E0)->layers, 0, room + i, sizeof(kpm_layer_t));
+		Pres_Entry (&pres, T_E0)->layers.offset = 0;
+		why[0] = 0;
+		m = Pres_Open (&pres, why, sizeof(why));
+		TEST_CASE_ ("%d layers", room + i);
+		TEST_CHECK (m == NULL);
+		if (!i)
+			snprintf (expect, sizeof(expect), BD LY0 ".sound is 0 (1 or 2)");
+		else
+			snprintf (expect, sizeof(expect),
+				BT "present[0].layers makes the tables named %d bytes, more than the memory of 65536",
+				128 + 24 + 148 + 7 * 8 + (room + 1) * (int)sizeof(kpm_layer_t));
 		TEST_CHECK_ (!strncmp (why, expect, strlen (expect)), "reason \"%s\", not \"%s\"", why, expect);
 		Movecode_Close (m);
 	}
@@ -3583,6 +3761,45 @@ static void test_present_effects_view (void)
 	TEST_CHECK (fake_zone_blocks == blocks);
 }
 
+// Movecode_View of an entry with layers: the table where it lies in the image, entry 1 with none
+static void test_present_layers_view (void)
+{
+	pres_t				pres;
+	char				why[256] = "";
+	movecode_t			*m;
+	movecode_view_t		view;
+	const kpm_layer_t	*ly;
+	const kpm_point_t	*points;
+	int					blocks = fake_zone_blocks;
+
+	Pres_Base (&pres);
+	Pres_Span (&Pres_Entry (&pres, T_E0)->layers, T_LAY, 2, sizeof(kpm_layer_t));
+	m = Pres_Open (&pres, why, sizeof(why));
+	TEST_ASSERT_ (m != NULL, "open: %s", why);
+
+	Movecode_View (m, 16, &view);
+	TEST_ASSERT (view.present != NULL);
+	if (!view.present)
+		return;		// (TEST_ASSERT has stopped the test; the analyser does not know it)
+	TEST_ASSERT (view.present->layers.count == 2 && view.present->layers.size == (int)sizeof(kpm_layer_t));
+	ly = (const kpm_layer_t *)(view.image + view.present->layers.offset);
+	TEST_CHECK (ly == (const kpm_layer_t *)(view.image + PT (T_LAY)));
+	TEST_CHECK (ly[0].sound == KPM_SOUND_ENTITY && ly[0].value == 0 && ly[0].gain.points.count == 0
+		&& ly[0].pitch.points.count == 0 && ly[0].lowpass.points.count == 0);
+	points = (const kpm_point_t *)(view.image + ly[0].volume.points.offset);
+	TEST_CHECK (ly[0].volume.input.source == KPM_SIGNAL_LOCAL && ly[0].volume.points.count == 2 && points[0].y == 0.5f
+		&& points[1].x == 1 && points[1].y == 1);
+	TEST_CHECK (ly[1].sound == KPM_SOUND_VALUE && ly[1].value == 1 && ly[1].volume.points.count == 0);
+	points = (const kpm_point_t *)(view.image + ly[1].pitch.points.offset);
+	TEST_CHECK (ly[1].pitch.points.count == 1 && points[0].y == 1.5f);
+
+	Movecode_View (m, 17, &view);
+	TEST_ASSERT (view.present != NULL);
+	TEST_CHECK (view.present->layers.count == 0);
+	Movecode_Close (m);
+	TEST_CHECK (fake_zone_blocks == blocks);
+}
+
 // Movecode_Local: the words the last step left, only when it succeeded and the module declares some. Here they lie over
 // the counter's record (float word 0, integer word 1, then three words of 0)
 static void test_present_local (void)
@@ -3711,14 +3928,17 @@ TEST_LIST = {
 	{ "decl_size_edges", test_decl_size_edges },
 	{ "present_base", test_present_base },
 	{ "present_effects_base", test_present_effects_base },
+	{ "present_layers_base", test_present_layers_base },
 	{ "present_refusals", test_present_refusals },
 	{ "present_ranges", test_present_ranges },
 	{ "present_numbers", test_present_numbers },
 	{ "present_sum", test_present_sum },
 	{ "present_effects_sum", test_present_effects_sum },
+	{ "present_layers_sum", test_present_layers_sum },
 	{ "present_presents", test_present_presents },
 	{ "present_view", test_present_view },
 	{ "present_effects_view", test_present_effects_view },
+	{ "present_layers_view", test_present_layers_view },
 	{ "present_local", test_present_local },
 	{ NULL, NULL }
 };

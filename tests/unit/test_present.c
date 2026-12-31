@@ -40,7 +40,20 @@ See the GNU General Public License for more details.
 //                     counts): false, the effect all 0                                           effect_gate_unreadable
 //                     the rate: its curve over the signal, below, between and above the points,
 //                     none (0), a signal that cannot be read; the effect picked by its index           effect_rate
+//   CL_ModulePresent  the layers: the entry's table and its count, or none                           present_layers
+//   CL_PresentLayer   the sound from the player's entity: in the frame, out of it, the player number
+//                     at and past its range; from a movement value (the entity not read)              layer_sources
+//                     sound 0 or below: false, all 0                                                   layer_no_sound
+//                     the empty curves' defaults: volume 1, gain 1, pitch 1, lowpass 0                 layer_defaults
+//                     volume times gain, held to 1, from 0 and at the largest floats                   layer_volume_gain
+//                     pitch and lowpass from their curves                                              layer_pitch_lowpass
+//                     a signal of any of the four curves that cannot be read: false, all 0             layer_unreadable
+//   CL_PresentLoopEntity
+//                     the player's entity while it is in the frame and a layer plays its loop
+//                     sound, whichever layer, heard or off; none with value layers only, no layers,
+//                     the entity out of the frame or the player number out of range                    loop_entity
 #include <float.h>
+#include <limits.h>
 #include <math.h>
 #include <string.h>
 
@@ -51,6 +64,7 @@ See the GNU General Public License for more details.
 #include "../../client/cl_present.h"
 
 client_state_t	cl;
+centity_t		cl_entities[MAX_EDICTS];		// the player entity's loop sound is read from here
 cvar_t			*cl_predict;
 
 #define MODE	16			// the movement type the fake module runs
@@ -93,6 +107,8 @@ const movecode_local_t *Movelevel_ClientLocalWords (int *mode)
 #define OFF_CAMERA		64			// a kpm_camera_t
 #define OFF_POINTS		256			// the points of the curves under test
 #define OFF_EFFECTS		512			// the entry's kpm_effect_t table
+#define OFF_LAYERS		704			// the entry's kpm_layer_t table (two layers, 176 bytes)
+#define OFF_LCURVES		880			// the points of a layer's four curves, 32 bytes each
 
 static union { byte bytes[IMAGE_SIZE]; double aligned; } store;	// the image, aligned for the records in it
 #define IMAGE			(store.bytes)
@@ -102,6 +118,7 @@ static kpm_present_t	*entry = (kpm_present_t *)store.bytes;
 static void reset (void)
 {
 	memset (&cl, 0, sizeof(cl));
+	memset (cl_entities, 0, sizeof(cl_entities));
 	memset (IMAGE, 0, IMAGE_SIZE);
 	memset (&fake_view, 0, sizeof(fake_view));
 	memset (&fake_local, 0, sizeof(fake_local));
@@ -268,6 +285,28 @@ static void test_present_camera (void)
 	entry->camera.count = 0;
 	entry->camera.offset = 12345;										// any offset with no entry
 	TEST_CHECK (CL_ModulePresent (&p) && p.camera == NULL);
+}
+
+// the layers are the entry's table where its span puts it in the image, with its count, or none
+static void test_present_layers (void)
+{
+	clpresent_t	p;
+
+	reset ();
+	TEST_CHECK (CL_ModulePresent (&p) && p.layers == NULL && p.num_layers == 0);
+
+	entry->layers.offset = OFF_LAYERS;
+	entry->layers.count = 2;
+	entry->layers.size = sizeof(kpm_layer_t);
+	TEST_CHECK (CL_ModulePresent (&p));
+	TEST_CHECK (p.layers == (const kpm_layer_t *)(IMAGE + OFF_LAYERS) && p.num_layers == 2);
+
+	entry->layers.offset = OFF_LAYERS + 4;
+	TEST_CHECK (CL_ModulePresent (&p) && p.layers == (const kpm_layer_t *)(IMAGE + OFF_LAYERS + 4));
+
+	entry->layers.count = 0;
+	entry->layers.offset = 12345;										// any offset with no entry
+	TEST_CHECK (CL_ModulePresent (&p) && p.layers == NULL && p.num_layers == 0);
 }
 
 // the effects are the entry's table where its span puts it in the image, with its count, or none
@@ -822,6 +861,399 @@ static void test_effect_rate (void)
 	TEST_CHECK (!CL_PresentEffect (&p, 0, &out) && out.rate == 0 && out.effect == 0 && out.point[0] == 0);
 }
 
+// ---- CL_PresentLayer ----
+
+#define SOUND_FRAME		7			// the frame's serverframe
+#define PLAYERNUM		3			// the client's player: entity 4
+
+// two layers in the image's layer table, as CL_ModulePresent gives them; layer 0 plays the player entity's loop sound
+// and layer 1 the sound in movement value 1, both with no curves
+static clpresent_t layers_present (kpm_layer_t **layers)
+{
+	clpresent_t	p = present_of ();
+
+	*layers = (kpm_layer_t *)(IMAGE + OFF_LAYERS);
+	memset (*layers, 0, 2 * sizeof(kpm_layer_t));
+	(*layers)[0].sound = KPM_SOUND_ENTITY;
+	(*layers)[1].sound = KPM_SOUND_VALUE;
+	(*layers)[1].value = 1;
+	p.layers = *layers;
+	p.num_layers = 2;
+	return p;
+}
+
+// the player's entity in the frame, playing sound
+static void entity_plays (int sound)
+{
+	cl.frame.serverframe = SOUND_FRAME;
+	cl.playernum = PLAYERNUM;
+	cl_entities[PLAYERNUM + 1].serverframe = SOUND_FRAME;
+	cl_entities[PLAYERNUM + 1].current.sound = sound;
+}
+
+// curve slot (0 to 3) of the layer's four, over source and index, of count points
+static kpm_curve_t layer_curve (int slot, int source, int index, const kpm_point_t *points, int count)
+{
+	kpm_curve_t	c;
+
+	memcpy (IMAGE + OFF_LCURVES + 32 * slot, points, count * sizeof(*points));
+	memset (&c, 0, sizeof(c));
+	c.input.source = source;
+	c.input.index = index;
+	c.points.offset = OFF_LCURVES + 32 * slot;
+	c.points.count = count;
+	c.points.size = sizeof(kpm_point_t);
+	return c;
+}
+
+// a curve of one point
+static kpm_curve_t layer_constant (int slot, float y)
+{
+	const kpm_point_t	one = { 0, y };
+
+	return layer_curve (slot, KPM_SIGNAL_NONE, 0, &one, 1);
+}
+
+// whether every member of a layer is 0
+static qboolean Layer_Zero (const cllayer_t *l)
+{
+	return !l->sound && !l->volume && !l->pitch && !l->lowpass;
+}
+
+// the sound is the entity's loop sound while the entity is in the frame, or a movement value's
+static void test_layer_sources (void)
+{
+	kpm_layer_t	*ly;
+	clpresent_t	p;
+	cllayer_t	out;
+
+	reset ();
+	p = layers_present (&ly);
+	entity_plays (12);
+	memset (&out, 0xFF, sizeof(out));
+	TEST_CHECK (CL_PresentLayer (&p, 0, &out));
+	TEST_CHECK (out.sound == 12);
+
+	cl_entities[PLAYERNUM + 1].serverframe = SOUND_FRAME - 1;			// the entity is not in this frame
+	memset (&out, 0xFF, sizeof(out));
+	TEST_CHECK (!CL_PresentLayer (&p, 0, &out) && out.sound == 0 && out.volume == 0);
+	cl_entities[PLAYERNUM + 1].serverframe = SOUND_FRAME + 1;
+	TEST_CHECK (!CL_PresentLayer (&p, 0, &out));
+	cl_entities[PLAYERNUM + 1].serverframe = SOUND_FRAME;
+	TEST_CHECK (CL_PresentLayer (&p, 0, &out) && out.sound == 12);
+
+	cl_entities[PLAYERNUM + 1].current.sound = 0;						// the entity plays none
+	TEST_CHECK (!CL_PresentLayer (&p, 0, &out));
+	cl_entities[PLAYERNUM + 1].current.sound = 255;
+	TEST_CHECK (CL_PresentLayer (&p, 0, &out) && out.sound == 255);
+	entity_plays (12);
+
+	cl.playernum = 0;													// the first and the last player entities
+	cl_entities[1].serverframe = SOUND_FRAME;
+	cl_entities[1].current.sound = 5;
+	TEST_CHECK (CL_PresentLayer (&p, 0, &out) && out.sound == 5);
+	cl.playernum = MAX_CLIENTS - 1;
+	cl_entities[MAX_CLIENTS].serverframe = SOUND_FRAME;
+	cl_entities[MAX_CLIENTS].current.sound = 6;
+	TEST_CHECK (CL_PresentLayer (&p, 0, &out) && out.sound == 6);
+
+	cl_entities[MAX_CLIENTS + 1].serverframe = SOUND_FRAME;				// a player number out of range reads no entity
+	cl_entities[MAX_CLIENTS + 1].current.sound = 8;
+	cl_entities[0].serverframe = SOUND_FRAME;
+	cl_entities[0].current.sound = 9;
+	cl.playernum = MAX_CLIENTS;
+	memset (&out, 0xFF, sizeof(out));
+	TEST_CHECK (!CL_PresentLayer (&p, 0, &out) && out.sound == 0);
+	cl.playernum = -1;
+	memset (&out, 0xFF, sizeof(out));
+	TEST_CHECK (!CL_PresentLayer (&p, 0, &out) && out.sound == 0);
+	cl.playernum = INT_MAX;
+	TEST_CHECK (!CL_PresentLayer (&p, 0, &out));
+	cl.playernum = INT_MIN;
+	TEST_CHECK (!CL_PresentLayer (&p, 0, &out));
+
+	entity_plays (12);													// a movement value's sound: the entity is not read
+	cl.frame.movevalues[1] = 33;
+	memset (&out, 0xFF, sizeof(out));
+	TEST_CHECK (CL_PresentLayer (&p, 1, &out) && out.sound == 33);
+	cl_entities[PLAYERNUM + 1].serverframe = 0;
+	TEST_CHECK (CL_PresentLayer (&p, 1, &out) && out.sound == 33);
+	cl.playernum = -1;
+	TEST_CHECK (CL_PresentLayer (&p, 1, &out) && out.sound == 33);
+	ly[1].value = PM_NUM_VALUES - 1;									// the last of the frame's values
+	cl.frame.movevalues[PM_NUM_VALUES - 1] = 77;
+	TEST_CHECK (CL_PresentLayer (&p, 1, &out) && out.sound == 77);
+	ly[1].value = 0;
+	cl.frame.movevalues[0] = 21;
+	TEST_CHECK (CL_PresentLayer (&p, 1, &out) && out.sound == 21);
+}
+
+// a sound of 0 or below is no sound: false and all 0, whichever source, even with a curve that cannot be read
+static void test_layer_no_sound (void)
+{
+	static const kpm_point_t	line[] = { { 0, 1 }, { 1, 2 } };
+	kpm_layer_t					*ly;
+	clpresent_t					p;
+	cllayer_t					out;
+
+	reset ();
+	p = layers_present (&ly);
+	ly[1].volume = layer_curve (0, KPM_SIGNAL_LOCAL, 0, line, 2);		// over a signal that cannot be read: no local words
+	cl.frame.movevalues[1] = 0;
+	memset (&out, 0xFF, sizeof(out));
+	TEST_CHECK (!CL_PresentLayer (&p, 1, &out) && Layer_Zero (&out));
+	cl.frame.movevalues[1] = -1;
+	memset (&out, 0xFF, sizeof(out));
+	TEST_CHECK (!CL_PresentLayer (&p, 1, &out) && Layer_Zero (&out));
+	cl.frame.movevalues[1] = INT_MIN;
+	TEST_CHECK (!CL_PresentLayer (&p, 1, &out) && Layer_Zero (&out));
+	cl.frame.movevalues[1] = 1;											// a sound of 1 is one
+	local_bits (0);
+	TEST_CHECK (CL_PresentLayer (&p, 1, &out) && out.sound == 1);
+
+	cl.frame.serverframe = SOUND_FRAME;									// the entity's sound 0
+	cl.playernum = PLAYERNUM;
+	cl_entities[PLAYERNUM + 1].serverframe = SOUND_FRAME;
+	memset (&out, 0xFF, sizeof(out));
+	TEST_CHECK (!CL_PresentLayer (&p, 0, &out) && Layer_Zero (&out));
+}
+
+// with no points a curve gives its default: volume 1, gain 1, pitch 1 and lowpass 0 (none); the layer is true
+static void test_layer_defaults (void)
+{
+	kpm_layer_t	*ly;
+	clpresent_t	p;
+	cllayer_t	out;
+
+	reset ();
+	p = layers_present (&ly);
+	entity_plays (12);
+	memset (&out, 0xFF, sizeof(out));
+	TEST_CHECK (CL_PresentLayer (&p, 0, &out));
+	TEST_CHECK (out.sound == 12 && out.volume == 1 && out.pitch == 1 && out.lowpass == 0);
+
+	ly[0].volume.points.offset = 12345;									// the offset of a curve with no points is not read
+	ly[0].pitch.points.size = 3;
+	memset (&out, 0xFF, sizeof(out));
+	TEST_CHECK (CL_PresentLayer (&p, 0, &out) && out.volume == 1 && out.pitch == 1 && out.lowpass == 0);
+
+	cl.frame.movevalues[1] = 4;											// the value's sound has the same
+	memset (&out, 0xFF, sizeof(out));
+	TEST_CHECK (CL_PresentLayer (&p, 1, &out) && out.sound == 4 && out.volume == 1 && out.pitch == 1
+		&& out.lowpass == 0);
+}
+
+// the volume is volume times gain, held to 1: 0 stays 0, a product below 1 is exact, 1 and above is 1, and the product
+// of the largest floats does not overflow
+static void test_layer_volume_gain (void)
+{
+	static const struct
+	{
+		float	volume, gain, expect;
+	} cases[] = {
+		{ 0.5f, 0.5f, 0.25f },
+		{ 0.75f, 0.5f, 0.375f },
+		{ 1, 1, 1 },
+		{ 0, 1, 0 },
+		{ 1, 0, 0 },
+		{ 0, 0, 0 },
+		{ 0, FLT_MAX, 0 },
+		{ FLT_MAX, 0, 0 },
+		{ 2, 0.5f, 1 },
+		{ 2, 0.25f, 0.5f },
+		{ 0.5f, 3, 1 },
+		{ 1.0000001f, 1, 1 },
+		{ 2, 2, 1 },
+		{ FLT_MAX, FLT_MAX, 1 },
+		{ FLT_MAX, 1, 1 },
+		{ FLT_MIN, 1, FLT_MIN },
+		{ 0.1f, 0.1f, (float)((double)0.1f * 0.1f) },			// the product in double, rounded to float
+	};
+	kpm_layer_t	*ly;
+	clpresent_t	p;
+	cllayer_t	out;
+	int			i;
+
+	reset ();
+	p = layers_present (&ly);
+	entity_plays (12);
+	for (i = 0; i < (int)(sizeof(cases) / sizeof(cases[0])); i++)
+	{
+		const float	expect = cases[i].expect;
+
+		ly[0].volume = layer_constant (0, cases[i].volume);
+		ly[0].gain = layer_constant (1, cases[i].gain);
+		memset (&out, 0xFF, sizeof(out));
+		TEST_CASE_ ("%g times %g", cases[i].volume, cases[i].gain);
+		TEST_CHECK (CL_PresentLayer (&p, 0, &out));
+		TEST_CHECK_ (out.volume == expect, "volume %g, not %g", out.volume, expect);
+	}
+
+	// the volume alone, and the gain alone: the other is 1
+	ly[0].volume = layer_constant (0, 0.5f);
+	memset (&ly[0].gain, 0, sizeof(ly[0].gain));
+	TEST_CHECK (CL_PresentLayer (&p, 0, &out) && out.volume == 0.5f);
+	memset (&ly[0].volume, 0, sizeof(ly[0].volume));
+	ly[0].gain = layer_constant (1, 0.25f);
+	TEST_CHECK (CL_PresentLayer (&p, 0, &out) && out.volume == 0.25f);
+
+	// two signals: the volume over local float 0, the gain over local float 1
+	{
+		static const kpm_point_t	line[] = { { 0, 0 }, { 1, 1 } };
+
+		local_bits (0);
+		ly[0].volume = layer_curve (0, KPM_SIGNAL_LOCAL, 0, line, 2);
+		ly[0].gain = layer_curve (1, KPM_SIGNAL_LOCAL, 1, line, 2);
+		set_float (&fake_words[0], 0.5f);
+		set_float (&fake_words[1], 0.5f);
+		TEST_CHECK (CL_PresentLayer (&p, 0, &out) && out.volume == 0.25f);
+		set_float (&fake_words[1], 5);									// the curve holds its last y, 1
+		TEST_CHECK (CL_PresentLayer (&p, 0, &out) && out.volume == 0.5f);
+		set_float (&fake_words[0], -3);									// and its first, 0
+		TEST_CHECK (CL_PresentLayer (&p, 0, &out) && out.volume == 0);
+	}
+}
+
+// the pitch and the lowpass cut-off are the curves' values, as they are: not held to the mixer's range here
+static void test_layer_pitch_lowpass (void)
+{
+	static const kpm_point_t	line[] = { { 0, 0.5f }, { 1, 2 } };
+	kpm_layer_t					*ly;
+	clpresent_t					p;
+	cllayer_t					out;
+
+	reset ();
+	p = layers_present (&ly);
+	entity_plays (12);
+	ly[0].pitch = layer_constant (2, 3);
+	ly[0].lowpass = layer_constant (3, 800);
+	memset (&out, 0xFF, sizeof(out));
+	TEST_CHECK (CL_PresentLayer (&p, 0, &out));
+	TEST_CHECK (out.pitch == 3 && out.lowpass == 800 && out.volume == 1);
+
+	ly[0].pitch = layer_constant (2, 100);								// past what the mixer plays: still the curve's
+	ly[0].lowpass = layer_constant (3, FLT_MAX);
+	TEST_CHECK (CL_PresentLayer (&p, 0, &out) && out.pitch == 100 && out.lowpass == FLT_MAX);
+	ly[0].pitch = layer_constant (2, 0.01f);
+	TEST_CHECK (CL_PresentLayer (&p, 0, &out) && out.pitch == 0.01f);
+
+	local_bits (0);														// over the speed's twin: a local float
+	ly[0].pitch = layer_curve (2, KPM_SIGNAL_LOCAL, 0, line, 2);
+	ly[0].lowpass = layer_curve (3, KPM_SIGNAL_LOCAL, 1, line, 2);
+	set_float (&fake_words[0], 0.5f);
+	set_float (&fake_words[1], 1);
+	TEST_CHECK (CL_PresentLayer (&p, 0, &out) && out.pitch == 1.25f && out.lowpass == 2);
+	set_float (&fake_words[0], 0);
+	set_float (&fake_words[1], 0);
+	TEST_CHECK (CL_PresentLayer (&p, 0, &out) && out.pitch == 0.5f && out.lowpass == 0.5f);
+
+	ly[1].pitch = layer_constant (2, 1.5f);								// the second layer reads its own curves
+	cl.frame.movevalues[1] = 9;
+	TEST_CHECK (CL_PresentLayer (&p, 1, &out) && out.sound == 9 && out.pitch == 1.5f && out.lowpass == 0);
+}
+
+// a curve whose signal cannot be read or is not finite turns the layer off, whichever of the four it is: false and
+// all 0; so does a signal of another movement type's local words
+static void test_layer_unreadable (void)
+{
+	static const kpm_point_t	line[] = { { 0, 1 }, { 1, 2 } };
+	cllayer_t					out;
+	kpm_layer_t					*ly;
+	clpresent_t					p;
+	kpm_curve_t					*curves[4];
+	int							i;
+
+	reset ();
+	p = layers_present (&ly);
+	entity_plays (12);
+	curves[0] = &ly[0].volume;
+	curves[1] = &ly[0].gain;
+	curves[2] = &ly[0].pitch;
+	curves[3] = &ly[0].lowpass;
+	for (i = 0; i < 4; i++)
+	{
+		local_bits (0);
+		*curves[i] = layer_curve (i, KPM_SIGNAL_LOCAL, 0, line, 2);
+		set_float (&fake_words[0], 0.5f);
+		TEST_CASE_ ("curve %d", i);
+		TEST_CHECK (CL_PresentLayer (&p, 0, &out) && out.sound == 12);
+
+		set_float (&fake_words[0], NAN);
+		memset (&out, 0xFF, sizeof(out));
+		TEST_CHECK (!CL_PresentLayer (&p, 0, &out) && Layer_Zero (&out));
+		set_float (&fake_words[0], INFINITY);
+		memset (&out, 0xFF, sizeof(out));
+		TEST_CHECK (!CL_PresentLayer (&p, 0, &out) && Layer_Zero (&out));
+		set_float (&fake_words[0], 0.5f);
+
+		fake_local_mode = MODE + 1;										// the words are another movement type's
+		memset (&out, 0xFF, sizeof(out));
+		TEST_CHECK (!CL_PresentLayer (&p, 0, &out) && Layer_Zero (&out));
+		fake_local_mode = MODE;
+
+		fake_has_local = false;											// no words
+		memset (&out, 0xFF, sizeof(out));
+		TEST_CHECK (!CL_PresentLayer (&p, 0, &out) && Layer_Zero (&out));
+
+		memset (curves[i], 0, sizeof(*curves[i]));
+	}
+	local_bits (0);
+	TEST_CHECK (CL_PresentLayer (&p, 0, &out) && out.sound == 12 && out.volume == 1);
+}
+
+// the entity whose loop sound the layers play: the player's entity while it is in the frame and a layer's sound is
+// KPM_SOUND_ENTITY, whatever that layer evaluates to; else none
+static void test_loop_entity (void)
+{
+	static const kpm_point_t	line[] = { { 0, 1 }, { 1, 2 } };
+	kpm_layer_t					*ly;
+	clpresent_t					p;
+	cllayer_t					out;
+
+	reset ();
+	p = layers_present (&ly);
+	entity_plays (12);
+	TEST_CHECK (CL_PresentLoopEntity (&p) == PLAYERNUM + 1);
+
+	cl_entities[PLAYERNUM + 1].current.sound = 0;						// the entity plays none: still the entity
+	TEST_CHECK (!CL_PresentLayer (&p, 0, &out) && CL_PresentLoopEntity (&p) == PLAYERNUM + 1);
+	entity_plays (12);
+	ly[0].volume = layer_curve (0, KPM_SIGNAL_LOCAL, 0, line, 2);		// the layer is off (no local words): still
+	TEST_CHECK (!CL_PresentLayer (&p, 0, &out) && CL_PresentLoopEntity (&p) == PLAYERNUM + 1);
+	memset (&ly[0].volume, 0, sizeof(ly[0].volume));
+
+	cl_entities[PLAYERNUM + 1].serverframe = SOUND_FRAME - 1;			// the entity is not in this frame
+	TEST_CHECK (CL_PresentLoopEntity (&p) == 0);
+	cl_entities[PLAYERNUM + 1].serverframe = SOUND_FRAME;
+
+	cl.playernum = 0;													// the first and the last player entities
+	cl_entities[1].serverframe = SOUND_FRAME;
+	TEST_CHECK (CL_PresentLoopEntity (&p) == 1);
+	cl.playernum = MAX_CLIENTS - 1;
+	cl_entities[MAX_CLIENTS].serverframe = SOUND_FRAME;
+	TEST_CHECK (CL_PresentLoopEntity (&p) == MAX_CLIENTS);
+	cl_entities[MAX_CLIENTS + 1].serverframe = SOUND_FRAME;				// a player number out of range: none
+	cl_entities[0].serverframe = SOUND_FRAME;
+	cl.playernum = MAX_CLIENTS;
+	TEST_CHECK (CL_PresentLoopEntity (&p) == 0);
+	cl.playernum = -1;
+	TEST_CHECK (CL_PresentLoopEntity (&p) == 0);
+	cl.playernum = INT_MAX;
+	TEST_CHECK (CL_PresentLoopEntity (&p) == 0);
+	cl.playernum = PLAYERNUM;
+
+	ly[0].sound = KPM_SOUND_VALUE;										// the entity's layer second in the table
+	ly[1].sound = KPM_SOUND_ENTITY;
+	ly[1].value = 0;
+	TEST_CHECK (CL_PresentLoopEntity (&p) == PLAYERNUM + 1);
+	ly[1].sound = KPM_SOUND_VALUE;										// value layers only: none
+	TEST_CHECK (CL_PresentLoopEntity (&p) == 0);
+	ly[0].sound = KPM_SOUND_ENTITY;
+	p.num_layers = 0;													// no layers: none
+	p.layers = NULL;
+	TEST_CHECK (CL_PresentLoopEntity (&p) == 0);
+}
+
 TEST_LIST = {
 	{ "present_none", test_present_none },
 	{ "present_no_entry", test_present_no_entry },
@@ -829,6 +1261,7 @@ TEST_LIST = {
 	{ "present_velocity", test_present_velocity },
 	{ "present_camera", test_present_camera },
 	{ "present_effects", test_present_effects },
+	{ "present_layers", test_present_layers },
 	{ "curve_at_edges", test_curve_at_edges },
 	{ "curve_at_shared", test_curve_at_shared },
 	{ "curve_at_segments", test_curve_at_segments },
@@ -842,5 +1275,12 @@ TEST_LIST = {
 	{ "effect_gate_bits", test_effect_gate_bits },
 	{ "effect_gate_unreadable", test_effect_gate_unreadable },
 	{ "effect_rate", test_effect_rate },
+	{ "layer_sources", test_layer_sources },
+	{ "layer_no_sound", test_layer_no_sound },
+	{ "layer_defaults", test_layer_defaults },
+	{ "layer_volume_gain", test_layer_volume_gain },
+	{ "layer_pitch_lowpass", test_layer_pitch_lowpass },
+	{ "layer_unreadable", test_layer_unreadable },
+	{ "loop_entity", test_loop_entity },
 	{ NULL, NULL }
 };
