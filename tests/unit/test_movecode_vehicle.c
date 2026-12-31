@@ -781,7 +781,7 @@ static const float	car_wheels[] = { 20, 16, 20, -16, -20, 16, -20, -16 };
 static const float	bike_wheels[] = { 22, 0, -22, 0 };
 
 // the entry's count effects are all of kind, one for each wheel at its point 24 below the origin, while its contact
-// bit (in order from 0) is set, emitting over the slip word (local float 2) from 0 a second at a slip of 0.05 to 40 at 1.05
+// bit (in order from 0) is set, emitting over the slip word (local float 1) from 0 a second at a slip of 0.05 to 40 at 1.05
 static void effects_are (const movecode_view_t *view, int count, int kind, const float *wheels)
 {
 	static const float	rate[] = { 0.05f, 0, 1.05f, 40 };
@@ -796,7 +796,7 @@ static void effects_are (const movecode_view_t *view, int count, int kind, const
 		TEST_CHECK (e[i].effect == kind);
 		TEST_CHECK (e[i].point[0] == wheels[2 * i] && e[i].point[1] == wheels[2 * i + 1] && e[i].point[2] == -24);
 		TEST_CHECK (e[i].gate.source == KPM_SIGNAL_LOCAL_INT && e[i].gate.index == 0 && e[i].gate_bit == i);
-		points_are (view, &e[i].rate, KPM_SIGNAL_LOCAL, 2, rate, 2);
+		points_are (view, &e[i].rate, KPM_SIGNAL_LOCAL, 1, rate, 2);
 	}
 }
 
