@@ -219,7 +219,7 @@ static void SelfTest_Quad (void)
 	State_Save (&saved);
 	qglGenTextures (1, &tex);
 	GL_SelectTexture (GL_TEXTURE0_SGIS);
-	GL_Bind (tex);
+	GL_BindExact (tex);
 	qglTexImage2D (GL_TEXTURE_2D, 0, GL_RGBA, 2, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, texels);
 	qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
 	qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);

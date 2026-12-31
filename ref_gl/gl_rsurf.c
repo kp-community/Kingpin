@@ -127,7 +127,7 @@ static void LM_BindPage (int page)
 	}
 	if (!gl_lms.textures[page])
 		gl_lms.textures[page] = GL_NewTexture ();
-	GL_Bind (gl_lms.textures[page]);
+	GL_BindExact (gl_lms.textures[page]);
 }
 
 // a lightmap page format gl_monolightmap can choose. A one-channel page holds its value in red, and the swizzle reads

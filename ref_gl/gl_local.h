@@ -325,6 +325,7 @@ extern	float	r_world_matrix[16];
 
 void R_TranslatePlayerSkin (int playernum);
 void GL_Bind (int texnum);
+void GL_BindExact (int texnum);
 void GL_BindUnit (int unit, int texnum);	// binds texnum on unit (0 to GLP_TEXTURE_UNITS - 1) through the texture cache;
 										// the active unit stays as it was
 void GL_SelectUnit0 (void);		// texture unit 0 active, whatever GL_SelectTexture's cache believed
