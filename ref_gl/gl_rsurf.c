@@ -742,13 +742,12 @@ static void R_DrawAlphaSurface (msurface_t *surf, float intensity)
 	R_AlphaFace (mat, lit, intensity, &face);
 	if (face.alpha_func)
 		R_AlphaState ();
-	if (!lit)
-		c_brush_polys++;		// a lit face is counted with its lightmap (R_LightmapKind)
 
 	if (lit)
-		R_DrawAlphaPassLit (surf, image, &face);
+		R_DrawAlphaPassLit (surf, image, &face);	// counted with its lightmap (R_LightmapKind)
 	else
 	{
+		c_brush_polys++;
 		GL_MBind (GL_TEXTURE0_SGIS, image->texnum);
 		if (surf->flags & SURF_DRAWTURB)
 			EmitWaterPolys (surf, &face);
