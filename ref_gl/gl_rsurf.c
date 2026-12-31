@@ -165,7 +165,7 @@ static void LM_SetPageFormat (void)
 }
 
 // a lightmap page's texture made from w by h luxels in the pages' format, linearly filtered (bgra NULL: its texels
-// undefined); the map overlay's pages are made with it too
+// undefined)
 void LM_PageImage (int page, int w, int h, const byte *bgra)
 {
 	LM_BindPage (page);
@@ -647,8 +647,8 @@ static void R_DrawAlphaEntity (r_transent_t *te, int depthmask, float intensity)
 	msurface_t	*chained = r_alpha_surfaces, *s;
 
 	R_AlphaSpace (NULL);
-	// unit 0 for the entity's fixed-function draw: a lit face before it leaves unit 1 active, and a nested bracket
-	// does not change that
+	// make unit 0 active for the entity's fixed-function draw. A lit face drawn before it leaves unit 1 active, and
+	// inside the overlay group's bracket the entity's own bracket does not reset the unit
 	GL_SelectTexture (GL_TEXTURE0_SGIS);
 	qglDepthMask (0);
 	R_DrawTranslucentEntity (te->ent);
@@ -765,16 +765,14 @@ static image_t *R_AlphaSurfaceImage (const msurface_t *surf)
 // alpha pass
 static qboolean R_DrawAlphaOverlay (msurface_t *surf)
 {
-	int		drawn;
+	qboolean	drawn;
 
 	GLV_LegacyBegin ("R_DrawAlphaOverlay");
-	drawn = OVL_DrawAlpha (surf);
+	drawn = OVL_DrawAlpha (surf) != 0;
 	GLV_LegacyEnd ();
-	if (!drawn)
-		return false;
-	c_brush_polys++;
-	PROF_COUNT (PROFC_ALPHA_SURFS, 1);
-	return true;
+	if (drawn)
+		c_brush_polys++;
+	return drawn;
 }
 
 // a brush entity's sky face: flat white at the alpha given, untextured and unlit
@@ -832,9 +830,9 @@ static void R_DrawAlphaSurface (msurface_t *surf, float intensity)
 	rwface_t		face;
 	qboolean		lit;
 
+	PROF_COUNT (PROFC_ALPHA_SURFS, 1);
 	if ((surf->flags & SURF_OVERLAY) && R_DrawAlphaOverlay (surf))
 		return;
-	PROF_COUNT (PROFC_ALPHA_SURFS, 1);
 
 	// only a brush entity's sky face reaches the alpha pass
 	if (surf->texinfo->flags & SURF_SKY)
@@ -975,8 +973,8 @@ void R_DrawInlineBModel (void)
 			}
 			else if (surf->flags & SURF_DRAWTURB)
 			{
-				// a warped face: fixed function, with unit 1 off and unit 0 active (a lit face before it leaves unit 1
-				// active, and a nested bracket does not change that)
+				// a warped face: fixed function, with unit 1 off and unit 0 active. A lit face drawn before it leaves unit 1
+				// active, and inside another bracket this one does not reset the unit
 				GLV_LegacyBegin ("R_DrawInlineBModel");
 				GL_EnableMultitexture (false);
 				R_RenderBrushPoly (surf);

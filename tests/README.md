@@ -317,16 +317,15 @@ change between two shots, but does not, can still be blessed. The draw-path map
   its entity's frame; Quake II's translucent faces keep their first picture, and `SURF_FLOWING` scrolls warped faces
   only. Two kinds of the translucent chain reflect the sky (`trans33_reflect`, `fence_border_reflect`): the window
   reflection is drawn first and the face over it at the same depth; if the reflection hid the face, the panel would
-  not change with its dynamic light and that `differ` pair would fail. On the board the same kinds draw no reflection, because
-  only the world walk lists the faces that reflect.
+  not change with its dynamic light and that `differ` pair would fail. On the board the same kinds draw no
+  reflection, because only the world walk lists the faces that reflect.
 - `DRAWERS`: the world, the board (inline model `*1`, the same panels drawn as an entity: plain, `RF_TRANSLUCENT` and
   `RF2_SURF_ALPHA`) and four alias models (`ALIAS_MODELS`: opaque, translucent, alpha-tested, lerping) over a floor
   patch with light style 1.
 - `SETTINGS`: one factor against the defaults each (fog, `r_worldshader 1`, a map overlay, bloom, `gl_monolightmap L`),
   each with what proves it acted in its scene: a log line, a frame-trace counter, or a toggle shot that must differ.
   `gl_monolightmap` is set before the renderer restarts and loads the map, because the lightmap pages take their
-  format when the map loads. A
-  setting says why it leaves out a drawer or the dynamic lights.
+  format when the map loads. A setting says why it leaves out a drawer or the dynamic lights.
 - The scenes `drawpaths_<setting>` (`replay/scenes/drawpaths/`) play each drawer's shots: a warm-up, then one change at a
   time (the animation's frame, the time, light style 1, a dynamic light in front of each panel). `drawpaths.plan()`
   gives the shots and `drawpaths.assertions()` the `differ` and `same` of every panel between two shots: a panel must
@@ -380,9 +379,8 @@ draws whole: the lightmap pages (126 to 130 pages in a map, and 300 with a model
 and drawn again on the next map, `world_pages_300`; the widest and the tallest lightmap 1.21's page takes; two lightmaps larger
 than its page and light block, on a page the map sizes, `world_lightmap_large`; a map overlay whose
 pages make 128 or 129), the buckets of a draw set (2,047 to 8,193 pairs of texture and lightmap page, on the
-page program (r_worldshader 0), the world shader's two sets and a brush entity), buckets as large as the index stream
-the renderer once wrote each frame and larger (up to 699,051 triangles, each bucket one draw from the index buffers
-made when the map loads), inline model 1,023 and `*1024`, and 65,536 leaves and clusters (the visibility rows the
+page program (r_worldshader 0), the world shader's two sets and a brush entity), buckets of 4 MB and 8 MB of indices
+and just over (up to 699,051 triangles, each bucket one draw from the index buffers made when the map loads), inline model 1,023 and `*1024`, and 65,536 leaves and clusters (the visibility rows the
 renderer decompresses and merges). The maps at the limits the QBSP layout lifts (`gen/content.py`'s `LIMIT_MAPS`: `gen_chain`, a node chain
 1,506 deep; `gen_deep`, 131,078 deep; `gen_areas`, 3,001 areas in the QBSP layout; `gen_areas_i`, 301 areas, and
 `gen_areas_o`, 130 areas with 256 area portal records, in the IBSP layout; `gen_polys`, a 200-edge sky face and warped face;

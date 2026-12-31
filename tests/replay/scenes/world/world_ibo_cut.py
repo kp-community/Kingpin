@@ -32,11 +32,10 @@ ALL = "left to right: A, a 699051-triangle block, C, then backdrop"
     same=[(1, 2)],
 )
 def world_ibo_cut(s: Scene) -> None:
-    """a bucket of 699,051 triangles (8,388,612 bytes of indices, one triangle more than fit in the 8 MB index stream
-    the renderer once wrote each frame) between tiles A and C: it is drawn whole, in one draw, and C after it, nine
-    draws in all, on the page program (r_worldshader 0) and on the world shader; a tile drawn one at a time (the changed
-    style, on the page program) is not batched. The frames clear to the clear colour, so that anything not drawn would
-    show it"""
+    """a bucket of 699,051 triangles (8,388,612 bytes of indices, just over 8 MB) between tiles A and C: it is drawn
+    whole, in one draw, and C after it, nine draws in all, on the page program (r_worldshader 0) and on the world
+    shader; a tile drawn one at a time (the changed style, on the page program) is not batched. The frames clear to the
+    clear colour, so that anything not drawn would show it"""
     room(s, "gen_t3_ibo_cut")
     s.cvar("gl_clear", "1")
     s.frame(VIEW, twod=caption(ALL))

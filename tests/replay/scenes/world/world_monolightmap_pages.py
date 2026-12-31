@@ -71,12 +71,10 @@ def world_monolightmap_pages(s: Scene) -> None:
     only, for a blend this renderer does not do), so no pair of its frames is compared: their hashes alone hold them"""
     ents: list[Entity] = []
     for fmt, shot in PLAN:
-        lightmap = "1" if shot.startswith("lightmap") else "0"
-        if s.cvars.get("gl_lightmap", "0") != lightmap:
-            s.cvar("gl_lightmap", lightmap)
-        saturate = "1" if shot.startswith("saturate") else "0"
-        if s.cvars.get("gl_saturatelighting", "0") != saturate:
-            s.cvar("gl_saturatelighting", saturate)
+        for cvar, prefix in (("gl_lightmap", "lightmap"), ("gl_saturatelighting", "saturate")):
+            value = "1" if shot.startswith(prefix) else "0"
+            if s.cvars.get(cvar, "0") != value:
+                s.cvar(cvar, value)
         if shot == "warm-up":
             if fmt != "0":
                 s.cvar("gl_monolightmap", fmt)

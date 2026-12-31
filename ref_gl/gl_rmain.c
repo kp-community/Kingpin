@@ -461,8 +461,8 @@ static int R_TransEntCompare (const void *a, const void *b)
 =============
 R_DrawTranslucentEntity
 
-One entity that waits for the translucent pass (not a beam): a model, a sprite or the null model, without depth writes
-when the caller has turned them off. All but a brush model are drawn with fixed function, in a legacy bracket.
+One entity of the translucent pass (not a beam): a model, a sprite or the null model. All but a brush model are
+fixed function, drawn in a legacy bracket.
 =============
 */
 void R_DrawTranslucentEntity (entity_t *ent)
