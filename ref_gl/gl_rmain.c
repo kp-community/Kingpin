@@ -374,6 +374,28 @@ static void R_DrawSpriteModel_ (entity_t *ent)
 }
 
 
+// one triangle of the null model: the point on the axis at centre_z, then two points of the ring round the origin
+static void R_NullTriangle (glqvert_t *v, float centre_z, int from, int to, const vec3_t color)
+{
+	const int	quarters[3] = { -1, from, to };
+	int			i;
+
+	for (i = 0; i < 3; i++, v++)
+	{
+		v->xyz[0] = v->xyz[1] = 0;
+		v->xyz[2] = centre_z;
+		if (quarters[i] >= 0)
+		{
+			v->xyz[0] = (float)(16 * cos (quarters[i] * M_PI / 2));
+			v->xyz[1] = (float)(16 * sin (quarters[i] * M_PI / 2));
+			v->xyz[2] = 0;
+		}
+		v->st[0] = v->st[1] = 0;
+		VectorCopy (color, v->rgba);
+		v->rgba[3] = 1;
+	}
+}
+
 /*
 =============
 R_DrawNullModel
@@ -381,8 +403,11 @@ R_DrawNullModel
 */
 void R_DrawNullModel (void)
 {
-	vec3_t	shadelight;
-	int		quarter;
+	vec3_t		shadelight;
+	glqstate_t	state = { 0, GLE_FOG, 0, GL_ONE, GL_ZERO, 1, 0 };
+	GLboolean	depth_write;
+	glqvert_t	*v;
+	int			tri;
 
 	if (currententity->flags & RF_FULLBRIGHT)
 		shadelight[0] = shadelight[1] = shadelight[2] = 1.0F;
@@ -394,24 +419,16 @@ void R_DrawNullModel (void)
 	qglPushMatrix ();
 	R_RotateForEntity (currententity);
 
-	qglDisable (GL_TEXTURE_2D);
-	qglColor3fv (shadelight);
-
-	qglBegin (GL_TRIANGLE_FAN);
-	qglVertex3f (0, 0, -16);
-	for (quarter = 0; quarter <= 4; quarter++)
-		qglVertex3f (16 * cos (quarter * M_PI / 2), 16 * sin (quarter * M_PI / 2), 0);
-	qglEnd ();
-
-	qglBegin (GL_TRIANGLE_FAN);
-	qglVertex3f (0, 0, 16);
-	for (quarter = 4; quarter >= 0; quarter--)
-		qglVertex3f (16 * cos (quarter * M_PI / 2), 16 * sin (quarter * M_PI / 2), 0);
-	qglEnd ();
-
-	qglColor3f (1, 1, 1);
+	qglGetBooleanv (GL_DEPTH_WRITEMASK, &depth_write);
+	state.depth_write = depth_write;
+	v = GLQ_Tris (&state, 8);
+	for (tri = 0; tri < 4; tri++)
+	{
+		R_NullTriangle (v + tri * 3, -16, tri, tri + 1, shadelight);
+		R_NullTriangle (v + (4 + tri) * 3, 16, 4 - tri, 3 - tri, shadelight);
+	}
+	RM_QueueEnd (depth_write);
 	qglPopMatrix ();
-	qglEnable (GL_TEXTURE_2D);
 }
 
 //==================================================================================

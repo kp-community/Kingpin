@@ -177,6 +177,8 @@ void GLQ_Flush (void)
 	GLV_SetStream (&glq_format, &glq_ring, 0);
 	GLV_Draw (GL_TRIANGLES, verts, 0, NULL, glq_offset / (int) sizeof (glqvert_t));
 	Restore_State (&glq_state);
+	if (GLV_LegacyDepth () > 0)		// a draw inside a bracket leaves the vertex state as fixed-function code expects
+		GLV_Reset ();
 }
 
 void GLQ_Shutdown (void)

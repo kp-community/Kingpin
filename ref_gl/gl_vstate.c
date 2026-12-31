@@ -59,6 +59,8 @@ static attrptr_t     want[GLA_COUNT];		// recorded by GLV_SetStream since the la
 static int           want_on[GLA_COUNT];
 static int           legacy_depth;
 static const char   *legacy_where = "";		// the outermost open bracket's call site
+static glvtarget_t   target_gl = { 0, 1, true, false };	// what GLV_SetTarget last put in GL
+static qboolean      target_set;			// a target other than the frame's own is in force
 
 static void Forget_VertexArray (vertexarray_t *va)
 {
@@ -260,6 +262,57 @@ void GLV_Reset (void)
 	GLP_Use (NULL);
 }
 
+// the target in force: the one GLV_SetTarget was given, else the frame's own
+static void Current_Target (glvtarget_t *t)
+{
+	if (target_set)
+	{
+		*t = target_gl;
+		return;
+	}
+	t->depth_near = gldepthmin;
+	t->depth_far = gldepthmax;
+	if (gldepthmin == gldepthmax)		// both 0 until the first 3D frame sets them: GL's default range
+	{
+		t->depth_near = 0;
+		t->depth_far = 1;
+	}
+	t->color_write = true;
+	t->stencil_once = false;
+}
+
+// Flushes the queue, then sets the depth range, colour mask and stencil test where they differ from what was last set.
+void GLV_SetTarget (const glvtarget_t *t)
+{
+	glvtarget_t frame;
+
+	GLQ_Flush ();
+	target_set = false;
+	if (!t)
+	{
+		Current_Target (&frame);
+		t = &frame;
+	}
+	else
+		target_set = true;
+	if (t->depth_near != target_gl.depth_near || t->depth_far != target_gl.depth_far)
+		qglDepthRange (t->depth_near, t->depth_far);
+	if (t->color_write != target_gl.color_write)
+		qglColorMask (t->color_write, t->color_write, t->color_write, t->color_write);
+	if (t->stencil_once != target_gl.stencil_once)
+	{
+		if (t->stencil_once)
+		{
+			qglEnable (GL_STENCIL_TEST);
+			qglStencilFunc (GL_EQUAL, 0, ~0u);
+			qglStencilOp (GL_KEEP, GL_KEEP, GL_INCR);
+		}
+		else
+			qglDisable (GL_STENCIL_TEST);
+	}
+	target_gl = *t;
+}
+
 void GLV_Invalidate (void)
 {
 	bound_vao = bound_array = UNKNOWN;
@@ -444,16 +497,17 @@ static void Audit_Textures (const char *where)
 	}
 }
 
-// Where the draw lands: the framebuffer GLT_Bind left bound, with the viewport, depth range and blend function the
-// renderer set, the whole colour mask, and the scissor, polygon offset and stencil tests off.
+// Where the draw lands: the framebuffer GLT_Bind left bound, with the viewport and blend function the renderer set, and
+// the depth range, colour mask and stencil test of the target in force (GLV_SetTarget); the scissor and polygon offset
+// tests off.
 static void Audit_Target (const char *where)
 {
 	static const char *const viewport[4] = { "the viewport's x", "the viewport's y", "the viewport's width", "the viewport's height" };
 	const glframe_t *f = GLF_Frame ();
+	glvtarget_t      want;
 	GLint            vp[4];
 	GLboolean        mask[4];
 	GLfloat          range[2];
-	float            depth_near = gldepthmin, depth_far = gldepthmax;
 	GLenum           src, dst;
 	int              i;
 
@@ -467,18 +521,14 @@ static void Audit_Target (const char *where)
 	for (i = 0; i < 4; i++)
 		Audit_Int (where, viewport[i], vp[i], (int) f->viewport[i]);
 	Audit_Int (where, "the scissor test", qglIsEnabled (GL_SCISSOR_TEST), GL_FALSE);
+	Current_Target (&want);
 	qglGetBooleanv (GL_COLOR_WRITEMASK, mask);
-	Audit_Int (where, "the colour mask", mask[0] && mask[1] && mask[2] && mask[3], GL_TRUE);
-	if (depth_near == depth_far)		// both 0 until the first 3D frame sets them: GL's default range
-	{
-		depth_near = 0;
-		depth_far = 1;
-	}
+	Audit_Int (where, "the colour mask", mask[0] && mask[1] && mask[2] && mask[3], want.color_write);
 	qglGetFloatv (GL_DEPTH_RANGE, range);
-	Audit_Float (where, "the depth range's near", range[0], depth_near);
-	Audit_Float (where, "the depth range's far", range[1], depth_far);
+	Audit_Float (where, "the depth range's near", range[0], want.depth_near);
+	Audit_Float (where, "the depth range's far", range[1], want.depth_far);
 	Audit_Int (where, "the polygon offset", qglIsEnabled (GL_POLYGON_OFFSET_FILL), GL_FALSE);
-	Audit_Int (where, "the stencil test", qglIsEnabled (GL_STENCIL_TEST), GL_FALSE);
+	Audit_Int (where, "the stencil test", qglIsEnabled (GL_STENCIL_TEST), want.stencil_once);
 }
 
 // GL's matrix against the stacks; the first element that differs is reported, under the matrix's name

@@ -651,7 +651,7 @@ static void RM_SetSpec (const rmodel_t *rm, rmg_draw_t *g, int mat, int spec_ok)
 		// env = engine (the reflection map) / PATH (the material's image) / none
 		if (m->env == RMP_ENV_ENGINE)
 			g->env = rm_env_engine;
-		else if (m->env == RMP_ENV_PATH && m->env_image && qglSelectTextureSGIS && !rm_test_hook)
+		else if (m->env == RMP_ENV_PATH && m->env_image && !rm_test_hook)
 			g->env = m->env_image;
 		else
 			g->env = NULL;
@@ -678,7 +678,7 @@ static void RM_SetSpec (const rmodel_t *rm, rmg_draw_t *g, int mat, int spec_ok)
 		g->spec_mat[1] = n;
 		g->spec_mat[2] = 1.0f;
 		g->spec_mat[3] = g->env ? m->env_strength * m->metallic : 0;		// env strength: how much of the environment replaces the lit skin
-		g->mr = (m->mr_image && qglSelectTextureSGIS) ? m->mr_image : NULL;
+		g->mr = m->mr_image;
 		g->mr_rough = m->roughness;
 		if (g->mr)
 			g->spec_mat[3] = g->env ? m->env_strength : 0;				// the shader multiplies by the pixel's metallic
@@ -924,7 +924,7 @@ static void RM_SetMatx (const rmodel_t *rm, rmg_draw_t *g, int gx, int own, int 
 	memcpy (g->xf[1], gm->xf[RM_TEX_MR], sizeof(ident));
 	memcpy (g->xf[2], gm->xf[RM_TEX_EMIS], sizeof(ident));
 	// emission: the image holds texture x factor x strength (Mod_PropsImages); without multitexture there is no emission
-	g->emis_tex = (gm->emis_image && qglSelectTextureSGIS && !rm_test_hook) ? gm->emis_image : NULL;
+	g->emis_tex = (gm->emis_image && !rm_test_hook) ? gm->emis_image : NULL;
 	for (k = 0; k < 3; k++)
 		g->emis[k] = g->emis_tex ? 1.0f : 0.0f;
 	g->ffront = cull_mode < 0 ? 2 : cull_mode == GL_BACK;		// 2: a single-sided run, every drawn face is a front face
@@ -1160,46 +1160,60 @@ static void RM_Blend3Check (const rmodel_t *rm, const entity_t *ent, const int *
 		ent->anim, frames[0], frames[1], frames[2], weights[0], weights[1], weights[2], count, max_diff);
 }
 
-// r_showbbox: one box, as translucent quads
-static void RM_DrawBox (const float *mins, const float *maxs)
+// Draws gl's queue, then puts back the depth test and the depth mask that the queue leaves as 2D wants them.
+void RM_QueueEnd (qboolean depth_write)
 {
-	float	x0 = mins[0], y0 = mins[1], z0 = mins[2], x1 = maxs[0], y1 = maxs[1], z1 = maxs[2];
+	GLQ_Flush ();
+	qglEnable (GL_DEPTH_TEST);
+	qglDepthMask (depth_write ? GL_TRUE : GL_FALSE);
+}
 
-	qglDisable (GL_BLEND);
-	qglBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-	qglEnable (GL_BLEND);
-	qglColor4f (0.5f, 0.5f, 0.5f, 0.3f);
-	qglBegin (GL_QUADS);
-	qglTexCoord2f (0.4f, 0.4f);
-	qglVertex3f (x0, y0, z0); qglVertex3f (x1, y0, z0); qglVertex3f (x1, y0, z1); qglVertex3f (x0, y0, z1);
-	qglVertex3f (x0, y1, z0); qglVertex3f (x0, y0, z0); qglVertex3f (x0, y0, z1); qglVertex3f (x0, y1, z1);
-	qglVertex3f (x1, y1, z0); qglVertex3f (x0, y1, z0); qglVertex3f (x0, y1, z1); qglVertex3f (x1, y1, z1);
-	qglVertex3f (x1, y0, z0); qglVertex3f (x1, y1, z0); qglVertex3f (x1, y1, z1); qglVertex3f (x1, y0, z1);
-	qglVertex3f (x0, y0, z1); qglVertex3f (x1, y0, z1); qglVertex3f (x1, y1, z1); qglVertex3f (x0, y1, z1);
-	qglVertex3f (x0, y0, z0); qglVertex3f (x0, y1, z0); qglVertex3f (x1, y1, z0); qglVertex3f (x1, y0, z0);
-	qglEnd ();
+// r_showbbox: one box, as translucent quads
+static void RM_DrawBox (const float *mins, const float *maxs, qboolean depth_write)
+{
+	float			x0 = mins[0], y0 = mins[1], z0 = mins[2], x1 = maxs[0], y1 = maxs[1], z1 = maxs[2];
+	glqstate_t		state = { 0, GLE_TEXTURE | GLE_FOG, 0, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, 1, 0 };
+	glqvert_t		*v;
+	int				i;
+	const float		corners[24][3] = {
+		{ x0, y0, z0 }, { x1, y0, z0 }, { x1, y0, z1 }, { x0, y0, z1 },
+		{ x0, y1, z0 }, { x0, y0, z0 }, { x0, y0, z1 }, { x0, y1, z1 },
+		{ x1, y1, z0 }, { x0, y1, z0 }, { x0, y1, z1 }, { x1, y1, z1 },
+		{ x1, y0, z0 }, { x1, y1, z0 }, { x1, y1, z1 }, { x1, y0, z1 },
+		{ x0, y0, z1 }, { x1, y0, z1 }, { x1, y1, z1 }, { x0, y1, z1 },
+		{ x0, y0, z0 }, { x0, y1, z0 }, { x1, y1, z0 }, { x1, y0, z0 } };
+
+	state.texnum = r_particletexture->texnum;
+	state.depth_write = depth_write;
+	v = GLQ_Quads (&state, 6);
+	for (i = 0; i < 24; i++, v++)
+	{
+		VectorCopy (corners[i], v->xyz);
+		v->st[0] = v->st[1] = 0.4f;
+		v->rgba[0] = v->rgba[1] = v->rgba[2] = 0.5f;
+		v->rgba[3] = 0.3f;
+	}
 }
 
 // r_showbbox: the box of the entity's pose, else the boxes of the sub-objects in this frame
 static void RM_ShowBoxes (const rmodel_t *rm, const entity_t *ent, const rm_posed_t *posed)
 {
-	int		object;
+	GLboolean	depth_write;
+	int			object;
 
 	if (!posed && !rm->object_bounds)
 		return;
-	GL_Bind (r_particletexture->texnum);
-	GL_TexEnv (GL_MODULATE);
+	qglGetBooleanv (GL_DEPTH_WRITEMASK, &depth_write);
 	if (posed)
-	{
-		RM_DrawBox (posed->mins, posed->maxs);
-		return;
-	}
-	for (object = 0; object < rm->num_objects; object++)
-	{
-		const dmdxbbox_t	*box = &rm->object_bounds[(size_t)rm->num_frames * object + ent->frame];
+		RM_DrawBox (posed->mins, posed->maxs, depth_write);
+	else
+		for (object = 0; object < rm->num_objects; object++)
+		{
+			const dmdxbbox_t	*box = &rm->object_bounds[(size_t)rm->num_frames * object + ent->frame];
 
-		RM_DrawBox (box->mins, box->maxs);
-	}
+			RM_DrawBox (box->mins, box->maxs, depth_write);
+		}
+	RM_QueueEnd (depth_write);
 }
 
 // the pose of the draw for the vertices the CPU reads (RM_PoseVert)
@@ -1299,19 +1313,40 @@ static int RM_DrawsDepthFirst (const entity_t *ent, int pass)
 	return pass == 0 && (ent->renderfx2 & RF2_SURF_ALPHA) && (ent->flags & RF_REFL_MAP) && !(ent->flags & RF_TRANSLUCENT);
 }
 
+// the frame's own target: its depth range, colour written, no stencil test
+static void RM_FrameTarget (glvtarget_t *target)
+{
+	target->depth_near = gldepthmin;
+	target->depth_far = gldepthmax;
+	target->color_write = true;
+	target->stencil_once = false;
+}
+
+// the target the entity's model is drawn to: a depth-hack entity's range is the frame's nearest 30 percent
+static void RM_EntityTarget (const entity_t *ent, glvtarget_t *target)
+{
+	RM_FrameTarget (target);
+	if (ent->flags & RF_DEPTHHACK)
+		target->depth_far = gldepthmin + 0.3 * (gldepthmax - gldepthmin);
+}
+
 // draws only the model's depth, where its skin is at least as opaque as alpha = mask's default cutoff
 static void RM_SubmitDepthFirst (const rmodel_t *rm, entity_t *ent, rmg_draw_t *draw, int has_parts, int spec_ok)
 {
 	GLboolean	depth_write;
+	glvtarget_t	target;
 
 	qglGetBooleanv (GL_DEPTH_WRITEMASK, &depth_write);
-	qglColorMask (GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+	RM_EntityTarget (ent, &target);
+	target.color_write = false;
+	GLV_SetTarget (&target);
 	qglDepthMask (GL_TRUE);
 	rm_default_cutoff = RMP_MASK_CUTOFF;
 	RM_SubmitRuns (rm, ent, draw, has_parts, rm->has_objects, ent->invisible_objects, 1, spec_ok);
 	rm_default_cutoff = -1;
 	GL_Bind (rm_base_skin->texnum);		// a run may have bound a material's image: the colour pass expects the entity's skin
-	qglColorMask (GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+	target.color_write = true;
+	GLV_SetTarget (&target);
 	qglDepthMask (depth_write);
 }
 
@@ -1434,11 +1469,10 @@ static void RM_SubmitMesh (rmodel_t *rm, entity_t *ent, int pass, const rm_posed
 	rm_cur_req = req;
 	if (req && RM_AnimDebug ())
 	{
-		float	modelview[16];
-		char	text[512];
-		int		used = 0;
+		const float	*modelview = GLM_ModelView ();
+		char		text[512];
+		int			used = 0;
 
-		qglGetFloatv (GL_MODELVIEW_MATRIX, modelview);
 		text[0] = 0;
 		for (i = 0; i < 16 && used < (int)sizeof(text) - 32; i++)
 		{
@@ -1548,8 +1582,8 @@ static void RM_SubmitMesh (rmodel_t *rm, entity_t *ent, int pass, const rm_posed
 					rm_spec_max = light_col[1];
 				if (light_col[2] > rm_spec_max)
 					rm_spec_max = light_col[2];
-				rm_env_engine = (env_refl_image && qglSelectTextureSGIS && !rm_test_hook) ? env_refl_image : NULL;
-				if (rm_warm && qglSelectTextureSGIS && !rm_env_engine)
+				rm_env_engine = (env_refl_image && !rm_test_hook) ? env_refl_image : NULL;
+				if (rm_warm && !rm_env_engine)
 					rm_env_engine = r_notexture;		// so the program with the environment is the one built
 				draw->env = rm_env_engine;
 				VectorSubtract (em_vieworg, em_trans, eye_delta);
@@ -1926,6 +1960,7 @@ static void RM_DrawEntity_ (entity_t *ent, int pass)
 	float				shadow_alpha = 1;
 	const rm_posed_t	*posed;
 	float				scale;
+	glvtarget_t			target;
 	vec3_t				light_point;
 	const int			shadow_blend = gl_shadowstyle->value != 0;		// the community patch's shadow (blended); else the opaque one of Kingpin 1.21
 	int					c;
@@ -2080,8 +2115,8 @@ static void RM_DrawEntity_ (entity_t *ent, int pass)
 	c_alias_polys += rm->num_tris;
 
 	// GL set-up
-	if (ent->flags & RF_DEPTHHACK)
-		qglDepthRange (gldepthmin, gldepthmin + 0.3 * (gldepthmax - gldepthmin));
+	RM_EntityTarget (ent, &target);
+	GLV_SetTarget (&target);
 	if (is_weapon)
 	{
 		double	frustum[16];
@@ -2125,8 +2160,6 @@ static void RM_DrawEntity_ (entity_t *ent, int pass)
 	GL_Bind (skin->texnum);
 	rm_base_skin = skin;
 
-	qglShadeModel (GL_SMOOTH);
-	GL_TexEnv (GL_MODULATE);
 	GLS_BlendFunc (&saved_src, &saved_dst);
 	if (ent->flags & RF_REFL_MAP)
 	{
@@ -2148,8 +2181,6 @@ static void RM_DrawEntity_ (entity_t *ent, int pass)
 
 	RM_ModelLights (rm, ent, pass, light_point, glow);
 
-	if (r_debug_lighting->value)
-		qglDisable (GL_TEXTURE_2D);
 	if (scale)
 	{
 		float	grow = scale + 1;
@@ -2165,10 +2196,6 @@ static void RM_DrawEntity_ (entity_t *ent, int pass)
 
 	if (scale)
 		qglPopMatrix ();
-	if (r_debug_lighting->value)
-		qglEnable (GL_TEXTURE_2D);
-	GL_TexEnv (GL_REPLACE);
-	qglShadeModel (GL_FLAT);
 	qglPopMatrix ();
 
 	if (is_weapon)
@@ -2179,8 +2206,7 @@ static void RM_DrawEntity_ (entity_t *ent, int pass)
 		if (left_handed)
 			qglCullFace (GL_FRONT);
 	}
-	if (ent->flags & RF_DEPTHHACK)
-		qglDepthRange (gldepthmin, gldepthmax);
+	GLV_SetTarget (NULL);
 
 	// the planar shadow
 	if (props->shadow != RMP_SHADOW_NONE && (rm_warm || (!(ent->renderfx2 & RF2_NOSHADOW) && (lightspot[0] || lightspot[1] || lightspot[2])
@@ -2217,7 +2243,6 @@ static void RM_DrawEntity_ (entity_t *ent, int pass)
 				qglPushMatrix ();
 				R_RotateForEntity (ent);
 			}
-			qglDisable (GL_TEXTURE_2D);
 			RMG_SetAlphaMask (-1);
 			if (shadow_blend)
 			{
@@ -2228,9 +2253,9 @@ static void RM_DrawEntity_ (entity_t *ent, int pass)
 				qglEnable (GL_BLEND);
 				qglGetBooleanv (GL_DEPTH_WRITEMASK, &depth_write);
 				qglDepthMask (GL_FALSE);
-				qglEnable (GL_STENCIL_TEST);
-				qglStencilFunc (GL_EQUAL, 0, ~0u);
-				qglStencilOp (GL_KEEP, GL_KEEP, GL_INCR);
+				RM_FrameTarget (&target);
+				target.stencil_once = true;
+				GLV_SetTarget (&target);
 			}
 			else
 				qglDisable (GL_BLEND);
@@ -2239,10 +2264,9 @@ static void RM_DrawEntity_ (entity_t *ent, int pass)
 			RM_SubmitShadow (rm, rm->has_objects ? ent->invisible_objects : 0, rm_warm ? 1 : shadow_alpha, shadow_blend, light_point);
 			if (shadow_blend)
 			{
-				qglDisable (GL_STENCIL_TEST);
+				GLV_SetTarget (NULL);
 				qglDepthMask (depth_write);
 			}
-			qglEnable (GL_TEXTURE_2D);
 			qglDisable (GL_BLEND);
 			if (shadow_blend || !ml_directional)
 				qglPopMatrix ();
@@ -2251,7 +2275,6 @@ static void RM_DrawEntity_ (entity_t *ent, int pass)
 
 	qglDisable (GL_BLEND);
 	qglBlendFunc (saved_src, saved_dst);
-	qglColor4f (1, 1, 1, 1);
 }
 
 /*
