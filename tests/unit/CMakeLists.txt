@@ -99,6 +99,8 @@ kp_unit_test(kppose ../../client/kppose.c)
 kp_unit_test(sndmix ../../client/snd_mix.c ../../client/snd_reverb.c ../../client/snd_dsp.c fakes_cm.c)
 # the core of each voice's processing (snd_dsp.c), which needs nothing of the engine
 kp_unit_test(snddsp ../../client/snd_dsp.c)
+# each voice's targets (snd_spatial.c), against a fake core and a fake world that record what they are asked
+kp_unit_test(sndspatial ../../client/snd_spatial.c)
 
 # the movement modules: the check, the bridge and the runtime seam with the runtime (fakes_fs.c: zone memory and files);
 # the determinism test (movecode_tape) runs a test module; movelevel picks the movement each side runs
