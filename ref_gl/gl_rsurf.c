@@ -124,17 +124,18 @@ static void LM_BindPage (int page)
 	GL_Bind (gl_lms.textures[page]);
 }
 
-// the pages' format for each gl_monolightmap letter (the first, upper-cased); any other value takes the last row. A
-// one-channel page holds the value in red, and its swizzle reads it as luminance or intensity
+// a lightmap page format gl_monolightmap can choose. A one-channel page holds its value in red, and the swizzle reads
+// it as luminance or intensity
 typedef struct
 {
 	char		letter;
 	GLint		internal_format;
 	GLint		swizzle[4];
 	qboolean	has_alpha;
-	const char	*channels;		// for the developer line
+	const char	*description;	// the format in words, printed on the developer console
 } lmformat_t;
 
+// by the first letter of gl_monolightmap, upper-cased; any other value takes the last row
 static const lmformat_t lm_formats[] = {
 	{ 'A', GL_RGBA8, { GL_RED, GL_GREEN, GL_BLUE, GL_ALPHA }, true, "four channels" },
 	{ 'C', GL_RGBA8, { GL_RED, GL_GREEN, GL_BLUE, GL_ALPHA }, true, "four channels" },
@@ -155,7 +156,7 @@ static void LM_SetPageFormat (void)
 	gl_lms.internal_format = f->internal_format;
 	memcpy (gl_lms.swizzle, f->swizzle, sizeof (gl_lms.swizzle));
 	gl_lms.page_has_alpha = f->has_alpha;
-	R_Printf (PRINT_DEVELOPER, "lightmap pages: gl_monolightmap %s, %s\n", gl_monolightmap->string, f->channels);
+	R_Printf (PRINT_DEVELOPER, "lightmap pages: gl_monolightmap %s, %s\n", gl_monolightmap->string, f->description);
 }
 
 // a page's texture made from w by h luxels in the pages' format, linearly filtered (bgra NULL: its texels undefined)
@@ -450,11 +451,9 @@ static void R_BrushEntityToWorld (const entity_t *ent, const vec3_t point, vec3_
 ================
 R_DrawAlphaSurfaces
 
-The translucent faces back to front (the world walk, front to back, puts each at the head of the chain), with the
-translucent entities between them. The faces of brush entities are sorted in first (R_SortAlphaSurfaces) and drawn
-with their entity's matrix. An entity of the translucent list (R_DrawEntitiesOnList, far to near) is drawn before the
-first face that hides it from the eye; the entities no face hides come last. Only the map overlay's group and the
-fixed-function pieces are drawn in legacy brackets.
+The translucent faces back to front, with brush entities' faces sorted in among them (R_SortAlphaSurfaces). Each
+translucent entity is drawn before the first face that hides it from the eye, and the rest last. Only the map
+overlay's group and the fixed-function pieces run in legacy brackets.
 ================
 */
 static void R_DrawAlphaSurface (msurface_t *surf, float intensity);
@@ -618,7 +617,7 @@ static qboolean R_AlphaSurfaceIsLit (const msurface_t *surf)
 	return !r_fullbright->value && !(surf->flags & SURF_OVERLAY) && R_SurfaceHasLightmap (surf);
 }
 
-// the alpha pass's blend, set again after anything that may change it
+// blending on, with the alpha pass's blend function
 static void R_AlphaState (void)
 {
 	qglDisable (GL_BLEND);
@@ -651,7 +650,9 @@ static void R_DrawAlphaEntity (r_transent_t *te, int depthmask, float intensity)
 	msurface_t	*chained = r_alpha_surfaces, *s;
 
 	R_AlphaSpace (NULL);
-	GL_SelectTexture (GL_TEXTURE0_SGIS);		// a lit face leaves unit 1 active, and a model binds its skin on the active unit
+	// a lit face leaves unit 1 active; inside the overlay group's bracket nothing else makes unit 0 active before a model
+	// binds its skin
+	GL_SelectTexture (GL_TEXTURE0_SGIS);
 	qglDepthMask (0);
 	R_DrawTranslucentEntity (te->ent);
 	te->ent = NULL;
@@ -778,8 +779,8 @@ static void R_DrawFlatSky (const msurface_t *surf, float alpha)
 	c_brush_polys++;
 }
 
-// the colour and alpha test of a face the alpha pass draws with its texture: the material's colour, scaled back by
-// intensity when unlit (a lit face's lightmap holds that scale). A fence is alpha-tested at full opacity; any other face
+// in *face, the colour and alpha test of a face the alpha pass draws with its texture. An unlit face's colour is scaled
+// back by intensity (a lit face's lightmap holds that scale). A fence is alpha-tested at full opacity; any other face
 // takes the material's alpha
 static void R_AlphaFace (const rm_wmat_t *mat, qboolean lit, float intensity, rwface_t *face)
 {
@@ -817,8 +818,7 @@ static void R_DrawAlphaWarped (msurface_t *surf, const image_t *image, const rwf
 	GLV_LegacyEnd ();
 }
 
-// one face of the translucent chain: the map overlay's water, a brush entity's sky face, a warped face, or a lit or
-// unlit face from the world's buffers
+// one translucent face, drawn by the path its kind needs; intensity scales an unlit face's colour
 static void R_DrawAlphaSurface (msurface_t *surf, float intensity)
 {
 	const rm_wmat_t	*mat = surf->texinfo->wmat;
@@ -830,7 +830,7 @@ static void R_DrawAlphaSurface (msurface_t *surf, float intensity)
 		return;
 	PROF_COUNT (PROFC_ALPHA_SURFS, 1);
 
-	// only a brush entity's sky face reaches the alpha pass; it is drawn as R_DrawInlineBModel draws an opaque one
+	// only a brush entity's sky face reaches the alpha pass
 	if (surf->texinfo->flags & SURF_SKY)
 	{
 		R_DrawFlatSky (surf, mat->alpha == RMW_ALPHA_MASK ? 1 : mat->alpha_value);
