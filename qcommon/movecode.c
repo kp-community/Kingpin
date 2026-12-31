@@ -767,7 +767,7 @@ static qboolean MC_CheckEffects (mcwalk_t *w, const kpm_present_t *p, int i)
 	if (!MC_CheckSpan (w, name, &p->effects, sizeof(kpm_effect_t), INT_MAX, &table))
 		return false;
 	effects = table;
-	for (j = 0 ; j < p->effects.count ; j++)
+	for (j = 0 ; effects && j < p->effects.count ; j++)
 	{
 		snprintf (name, sizeof(name), "present[%d].effects[%d]", i, j);
 		if (!MC_CheckEffect (w, name, &effects[j]))

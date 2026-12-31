@@ -2998,7 +2998,7 @@ static void test_present_refusals (void)
 			BC EF1 ".rate has no points, which it needs" },
 		{ "rate y 0", { FXON, TF (P_RATE0 + 4, 0) }, NULL },
 		{ "rate y -0", { FXON, TF (P_RATE0 + 4, -0.0f) }, NULL },
-		{ "rate y below 0", { FXON, TF (P_RATE0 + 4, nextafterf (0, -1)) }, BC EF0 ".rate's point 0 has y -1.4" },
+		{ "rate y below 0", { FXON, TF (P_RATE0 + 4, -0x1p-149f) }, BC EF0 ".rate's point 0 has y -1.4" },
 		{ "rate y -1", { FXON, TF (P_RATE0 + 4, -1) }, BC EF0 ".rate's point 0 has y -1 (0, at most " },
 		{ "rate y FLT_MAX", { FXON, TF (P_RATE0 + 4, FLT_MAX) }, NULL },
 		{ "rate y infinite", { FXON, TF (P_RATE0 + 4, INFINITY) }, BC EF0 ".rate's point 0 is not finite" },

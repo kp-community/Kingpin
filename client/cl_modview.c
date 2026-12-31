@@ -219,7 +219,12 @@ void CL_ModuleEffects (const clpresent_t *p)
 	double		*due;
 	int			i;
 
-	due = p ? CL_ModuleCarry (p->effects, p->num_effects) : CL_ModuleCarry (NULL, 0);
+	if (!p)
+	{
+		CL_ModuleCarry (NULL, 0);
+		return;
+	}
+	due = CL_ModuleCarry (p->effects, p->num_effects);
 	if (!due)
 		return;
 
