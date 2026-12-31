@@ -1147,12 +1147,14 @@ def warpsky_all(*, qbsp: bool = False) -> bytes:
     return plate_map(mins, maxs, plates, qbsp=qbsp)
 
 
-WARPSKY_OVERLAY_WATER = 96  # the height of the overlay's water piece in gen_warpsky_ovl
+WARPSKY_OVERLAY_WATER = 96  # the height of the overlay's water piece in gen_warpsky_ovl and gen_warpsky_ovl2
+WARPSKY_OVERLAY_UPPER = 144  # the height of the still water piece over the water in gen_warpsky_ovl2
 
 
 def warpsky_overlay_room(*, qbsp: bool = False) -> bytes:
-    """gen_warpsky_ovl: a plain room with two brush entities, *1 a slab whose top is a trans66 warped face and *2 one
-    whose top is a plain warped face; the scene puts them under the overlay's water piece (z = WARPSKY_OVERLAY_WATER)"""
+    """gen_warpsky_ovl and gen_warpsky_ovl2: a plain room with two brush entities, *1 a slab whose top is a trans66
+    warped face and *2 one whose top is a plain warped face; the scenes put them about the overlay's water piece
+    (z = WARPSKY_OVERLAY_WATER)"""
     mins, maxs = (0, 0, 0), (512, 512, 192)
     slabs = [_slab(72, ("warpsky/flow", SURF_WARP | SURF_TRANS66)), _slab(72, ("warpsky/flow", SURF_WARP))]
     return plate_map(mins, maxs, _plain_hall(mins, maxs), boxes=slabs, qbsp=qbsp)

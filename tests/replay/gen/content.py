@@ -152,6 +152,7 @@ LIMIT_MAPS: dict[str, tuple[Callable[..., bytes], int, bool]] = {
     "gen_farwater": (bsp.far_water_room, 30000, True),
 }
 WARPSKY_OVERLAY_MAP = "gen_warpsky_ovl"  # the map of world_warp_sky's overlay (_warp_sky)
+WARPSKY_OVERLAY2_MAP = "gen_warpsky_ovl2"  # the same room; its overlay has a still water piece over half the water
 # maps made for one or two scenes, written in the IBSP layout: the twin of each is its builder's QBSP form
 SCENE_MAPS: dict[str, Callable[..., bytes]] = {
     "gen_skydoor": bsp.sky_door_room,
@@ -162,6 +163,7 @@ SCENE_MAPS: dict[str, Callable[..., bytes]] = {
     "gen_warpsky_far": bsp.warpsky_far,
     "gen_warpsky_all": bsp.warpsky_all,
     WARPSKY_OVERLAY_MAP: bsp.warpsky_overlay_room,
+    WARPSKY_OVERLAY2_MAP: bsp.warpsky_overlay_room,
     "gen_waterrefl": bsp.water_reflect_hall,
 }
 
@@ -205,7 +207,7 @@ def _fence_props(root: Path) -> None:
 
 def _warp_sky(root: Path) -> None:
     """the textures of world_warp_sky's maps whose .props sets what a warped face takes from it (a flow speed, a
-    lighting colour, a blend, an alpha test), and the overlay of gen_warpsky_ovl: a water piece over the brush entity"""
+    lighting colour, a blend, an alpha test), and the overlays of gen_warpsky_ovl and gen_warpsky_ovl2"""
     write(root, "textures/warpsky/flow.tga", texture((30, 70, 150), (170, 210, 240), cell=16))
     write(root, "textures/warpsky/flow.tga.props", b"flow speed = 48\n")
     grey = texture((250, 250, 250), (70, 70, 70), cell=16)
@@ -215,6 +217,13 @@ def _warp_sky(root: Path) -> None:
     write(root, "textures/warpsky/blend.tga.props", b"alpha = blend 0.5\n")
     write(root, "textures/warpsky/mask.tga", formats.fence(border=True, wire_colour=(240, 220, 80, 255)))
     write(root, "textures/warpsky/mask.tga.props", b"alpha = mask 0.2\n")
+    write(root, f"maps/{WARPSKY_OVERLAY_MAP}.overlay.glb", _warp_sky_overlay(WARPSKY_OVERLAY_MAP))
+    write(root, f"maps/{WARPSKY_OVERLAY2_MAP}.overlay.glb", _warp_sky_overlay(WARPSKY_OVERLAY2_MAP, upper=True))
+
+
+def _warp_sky_overlay(name: str, *, upper: bool = False) -> bytes:
+    """the overlay of a bsp.warpsky_overlay_room map: a water piece over the brush entities; with upper, a second
+    water piece, still, at WARPSKY_OVERLAY_UPPER over the first one's half at y > 256"""
     g = formats.Glb()
     base = g.texture("water", overlay.checker_png((60, 110, 150), (40, 80, 120), cell=16))
     material = g.material_pbr(
@@ -226,7 +235,14 @@ def _warp_sky(root: Path) -> None:
     )
     z, lo, hi = bsp.WARPSKY_OVERLAY_WATER, 128, 384
     overlay.quad(g, "water", [(lo, lo, z), (hi, lo, z), (hi, hi, z), (lo, hi, z)], (0, 0, 1), material, tile=128.0)
-    write(root, f"maps/{WARPSKY_OVERLAY_MAP}.overlay.glb", overlay.pack(SCENE_MAPS[WARPSKY_OVERLAY_MAP](), g))
+    if upper:
+        base = g.texture("upper", overlay.checker_png((150, 170, 60), (100, 120, 40), cell=16))
+        still: dict[str, object] = {"kingpin": {"water": {"flow": 0}}}  # a layer of scum over the flowing water
+        material = g.material_pbr("ovl_upper", base=base, factor=(1.0, 1.0, 1.0, 0.5), mode="BLEND", extras=still)
+        z, lo_y = bsp.WARPSKY_OVERLAY_UPPER, (lo + hi) // 2
+        corners = [(lo, lo_y, z), (hi, lo_y, z), (hi, hi, z), (lo, hi, z)]
+        overlay.quad(g, "upper", corners, (0, 0, 1), material, tile=128.0)
+    return overlay.pack(SCENE_MAPS[name](), g)
 
 
 def _water_reflect(root: Path) -> None:

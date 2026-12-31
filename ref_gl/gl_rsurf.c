@@ -575,14 +575,22 @@ static void R_DrawAlphaEntity (r_transent_t *te, int depthmask, float intensity)
 	r_alpha_surfaces = chained;
 }
 
-// the entities of the translucent list that the surface hides from the eye
-static void R_DrawEntitiesBehind (const msurface_t *surf, int depthmask, float intensity)
+// the entities of the translucent list that any of the surfaces hides from the eye, in the list's order
+static void R_DrawEntitiesBehind (msurface_t *const *surfs, int count, int depthmask, float intensity)
 {
-	int		i;
+	int		i, j;
 
 	for (i = 0; alpha_ents_left && i < r_num_transents; i++)
-		if (r_transents[i].ent && R_SurfaceBlocks (surf, r_origin, r_transents[i].center))
-			R_DrawAlphaEntity (&r_transents[i], depthmask, intensity);
+	{
+		if (!r_transents[i].ent)
+			continue;
+		for (j = 0; j < count; j++)
+			if (R_SurfaceBlocks (surfs[j], r_origin, r_transents[i].center))
+			{
+				R_DrawAlphaEntity (&r_transents[i], depthmask, intensity);
+				break;
+			}
+	}
 }
 
 /*
@@ -590,8 +598,8 @@ static void R_DrawEntitiesBehind (const msurface_t *surf, int depthmask, float i
 R_DrawAlphaSurfaces
 
 The translucent faces back to front, with brush entities' faces sorted in among them (R_SortAlphaSurfaces). Each
-translucent entity is drawn before the first face that hides it from the eye, and the rest last. Only the map
-overlay's group and the pieces still drawn with fixed function run in legacy brackets.
+translucent entity goes just before the first faces that hide it (the overlay's surfaces at one distance count as one
+face), the rest last. Only the overlay's group and the pieces still drawn with fixed function run in legacy brackets.
 ================
 */
 void R_DrawAlphaSurfaces (void)
@@ -620,13 +628,17 @@ void R_DrawAlphaSurfaces (void)
 	if (n)
 	{
 		glpoly_t	*p;
+		int			j, count;
 
 		GLV_LegacyBegin ("R_DrawAlphaSurfaces");
 		qglDepthMask (0);
-		for (i = 0; i < n; i++)
+		for (i = 0; i < n; i += count)
 		{
-			R_DrawEntitiesBehind (group[i], 0, intens);
-			R_DrawAlphaSurfaceInSpace (group[i], intens);
+			// the surfaces at one distance from the eye are drawn as one: first the entities any of them hides, then the surfaces
+			count = OVL_AlphaSameDistance (i, n);
+			R_DrawEntitiesBehind (group + i, count, 0, intens);
+			for (j = 0; j < count; j++)
+				R_DrawAlphaSurfaceInSpace (group[i + j], intens);
 		}
 		R_AlphaSpace (NULL);
 		qglDepthMask (1);
@@ -640,7 +652,7 @@ void R_DrawAlphaSurfaces (void)
 
 	for (s=r_alpha_surfaces ; s ; s=s->texturechain)
 	{
-		R_DrawEntitiesBehind (s, 1, intens);
+		R_DrawEntitiesBehind (&s, 1, 1, intens);
 		R_DrawAlphaSurfaceInSpace (s, intens);
 	}
 

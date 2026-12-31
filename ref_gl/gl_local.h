@@ -469,6 +469,7 @@ void OVL_ShotLine (int frame);
 void OVL_LightPaint (lightpaint_t *lp, msurface_t *f);
 int OVL_QueueAlpha (msurface_t *s);		// a visible blended overlay surface joins the frame's translucent group; 0 = not taken
 msurface_t **OVL_AlphaSorted (int *n);		// the group back to front (handed over once per frame)
+int OVL_AlphaSameDistance (int first, int n);	// how many of the group's surfaces, from first on, are at first's distance from the eye
 int OVL_DrawAlpha (msurface_t *s);			// a water surface of the overlay in the translucent pass (lit); 0 = not one
 int OVL_Fog (float *color, float *density);	// the overlay's fog: 0 the map's own, 1 color / density, 2 off
 int OVL_Bloom (float *v);			// the overlay's asset.extras.kingpin.bloom over v (strength, threshold, radius); 0 none
