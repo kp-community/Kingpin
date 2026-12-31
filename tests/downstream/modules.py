@@ -69,6 +69,7 @@ REFUSED = "example refused "  # the module's line for a reassembly it asked for 
 POSE = "example pose "  # the module's lines about the entity pose data: not calls
 IMAGE = "example image "  # the module's line about the picture it makes from pixels at each renderer load: not a call
 POST = "example r_pass "  # the renderer part's lines about its post passes: not calls
+LIGHT = "example light "  # the module's line once its light joins a scene (this test draws none): not a call
 # what the renderer part says after each start of the renderer: its three refused passes, then the first draw of its
 # view pass and of its screen pass, in the order a frame runs the two stages
 POST_START = ["refused 3", "view", "screen"]
@@ -151,7 +152,7 @@ def tagged(lines: list[str]) -> list[str]:
 
 def calls(lines: list[str]) -> list[str]:
     """the recorded calls, in order (the module's lines about what a call did are not calls)"""
-    return [c for c in tagged(lines) if not c.startswith((REFUSED, POSE, IMAGE, POST))]
+    return [c for c in tagged(lines) if not c.startswith((REFUSED, POSE, IMAGE, POST, LIGHT))]
 
 
 def said(lines: list[str], prefix: str) -> list[str]:
