@@ -31,8 +31,10 @@ See the GNU General Public License for more details.
 //
 //   Movecode_Open  the vehicle module                   opens; runs 16 and 17, not 0; 3 values, 18 words  module_opens
 //   Movecode_View  the presentation: the car's camera as curves over the speed, the local yaw rate
-//                  and the record's shake, its field of view; the bike's view flags and no camera    presentation
-//   Movecode_Local the car's local word: its yaw rate in degrees a second                            local_words
+//                  and the record's shake, its field of view; the bike's view flags and no camera                 presentation
+//                  the wheels' effects: the car's four smoke, the bike's two dust, each at its wheel,
+//                  gated by its contact bit, at a rate over the slip word                            presentation
+//   Movecode_Local the car's local words: its yaw rate in degrees a second, its slip (0 straight on, more in a turn, 0 in the air) and its contact bits     local_words
 //                  the bike's vehicle_vec[1]: its heading in degrees, the record's                  bike_heading
 //   Movecode_Run   the tape on a new instance           the blessed digest, no step refused               tape_digest
 //                  a step's sweeps                      the body's oriented; the wheels' and the head's spheres, one
@@ -774,9 +776,34 @@ static void points_are (const movecode_view_t *view, const kpm_curve_t *c, int s
 	}
 }
 
+// the wheels' points, forward and left of the origin, in the order of the contact bits 0 to 3
+static const float	car_wheels[] = { 20, 16, 20, -16, -20, 16, -20, -16 };
+static const float	bike_wheels[] = { 22, 0, -22, 0 };
+
+// the entry's count effects are all of kind, one for each wheel at its point 24 below the origin, while its contact
+// bit (in order from 0) is set, emitting over the slip word (local float 2) from 0 a second at a slip of 0.05 to 40 at 1.05
+static void effects_are (const movecode_view_t *view, int count, int kind, const float *wheels)
+{
+	static const float	rate[] = { 0.05f, 0, 1.05f, 40 };
+	const kpm_effect_t	*e;
+	int					i;
+
+	TEST_ASSERT (view->present->effects.count == count && view->present->effects.size == (int)sizeof(kpm_effect_t));
+	e = (const kpm_effect_t *)(view->image + view->present->effects.offset);
+	for (i = 0; i < count; i++)
+	{
+		TEST_CASE_ ("effect %d", i);
+		TEST_CHECK (e[i].effect == kind);
+		TEST_CHECK (e[i].point[0] == wheels[2 * i] && e[i].point[1] == wheels[2 * i + 1] && e[i].point[2] == -24);
+		TEST_CHECK (e[i].gate.source == KPM_SIGNAL_LOCAL_INT && e[i].gate.index == 0 && e[i].gate_bit == i);
+		points_are (view, &e[i].rate, KPM_SIGNAL_LOCAL, 2, rate, 2);
+	}
+}
+
 // the module's presentation through Movecode_View: the car has a camera, whose distance, height and rates and whose
 // field of view are curves over the speed between 200 and 1200 units a second, whose course fades in up to 200, whose
-// look is over the local yaw rate and whose shake is the record's shake word; the bike has view flags and no camera
+// look is over the local yaw rate and whose shake is the record's shake word, and four wheels that give off smoke; the
+// bike has view flags, no camera and two wheels that give off dust
 static void test_presentation (void)
 {
 	static const float	distance[] = { 200, 100, 1200, 150 }, height[] = { 200, 24, 1200, 32 };
@@ -799,7 +826,7 @@ static void test_presentation (void)
 	Movecode_View (m, MODE_CAR, &view);
 	TEST_ASSERT (view.present != NULL);
 	TEST_CHECK (view.state_floats == NUM_FLOATS && view.state_ints == NUM_WORDS - NUM_FLOATS);
-	TEST_CHECK (view.local_floats == 1 && view.local_ints == 0);
+	TEST_CHECK (view.local_floats == 2 && view.local_ints == 1);
 	TEST_CHECK (view.present->mode == MODE_CAR && view.present->view == 0);
 	points_are (&view, &view.present->fov, KPM_SIGNAL_SPEED, 0, fov, 2);
 	TEST_ASSERT (view.present->camera.count == 1 && view.present->camera.size == (int)sizeof(kpm_camera_t));
@@ -812,22 +839,27 @@ static void test_presentation (void)
 	points_are (&view, &camera->look_ahead, KPM_SIGNAL_LOCAL, 0, look, 2);
 	points_are (&view, &camera->shake, KPM_SIGNAL_RECORD, WORD_SHAKE, shake, 2);
 	TEST_CHECK (camera->roll == 0 && camera->shake_hz == 7);
+	effects_are (&view, 4, KPM_EFFECT_SMOKE, car_wheels);
 
 	Movecode_View (m, MODE_BIKE, &view);
 	TEST_ASSERT (view.present != NULL);
 	TEST_CHECK (view.present->mode == MODE_BIKE && view.present->view == (KPM_VIEW_ROLL | KPM_VIEW_PITCH | KPM_VIEW_HEADING));
 	TEST_CHECK (view.present->camera.count == 0 && view.present->fov.points.count == 0);
+	effects_are (&view, 2, KPM_EFFECT_DUST, bike_wheels);
+	TEST_CHECK (view.local_floats == 3 && view.local_ints == 1);
 	Movecode_Close (m);
 	TEST_CHECK (fake_zone_blocks == blocks);
 }
 
-// the car's one local word after a step is its yaw rate, in degrees a second where the record has radians; before
-// any step there are none
+// the car's local words after a step: its yaw rate in degrees a second, its slip (0 straight
+// on, above 0 in a turn, at most 1) and its contact bits as the record's; none after none; the slip 0 and no contact
+// bit in the air; the bike's two bits
 static void test_local_words (void)
 {
 	const movecode_local_t	*local;
 	tape_step_t				t;
 	movecode_t				*m;
+	float					straight = 0;
 	int						i;
 
 	Fake_Reset ();
@@ -840,13 +872,49 @@ static void test_local_words (void)
 		t.pm.cmd.forwardmove = 400;
 		t.pm.cmd.sidemove = (short)(i < 80 ? 0 : 400);			// straight on, then turning
 		TEST_CHECK (step (m, &t));
+		if (i == 79)
+		{
+			local = Movecode_Local (m);
+			TEST_ASSERT (local != NULL);
+			straight = from_bits ((uint32_t)local->words[1]);
+		}
 	}
 	local = Movecode_Local (m);
-	TEST_ASSERT (local != NULL && local->floats == 1 && local->ints == 0);
+	TEST_ASSERT (local != NULL && local->floats == 2 && local->ints == 1);
 	TEST_CHECK_ (fabsf (from_bits ((uint32_t)local->words[0]) - word_float (&t.state, WORD_YAWRATE) * (180 / (float)M_PI))
 		< 1e-3f, "yaw rate %g degrees a second, the record's %g radians", from_bits ((uint32_t)local->words[0]),
 		word_float (&t.state, WORD_YAWRATE));
 	TEST_CHECK (fabsf (from_bits ((uint32_t)local->words[0])) > 1);		// it is turning
+	TEST_CHECK_ (straight >= 0 && straight < 0.01f, "the slip straight on: %g", straight);
+	TEST_CHECK_ (from_bits ((uint32_t)local->words[1]) > straight && from_bits ((uint32_t)local->words[1]) <= 1,
+		"the slip in the turn: %g", from_bits ((uint32_t)local->words[1]));
+	TEST_CHECK_ (local->words[2] != 0 && local->words[2] == (t.state.words[WORD_CONTACT] & 15), "contact %d, the record's %d",
+		local->words[2], t.state.words[WORD_CONTACT] & 15);
+
+	// well above the floor: no wheel touches it, the slip is 0
+	base_record (&t, MODE_CAR);
+	t.pm.trace = floor_trace;
+	t.world.trace_shape = floor_shape;
+	t.pm.s.origin[2] = 6400;
+	TEST_CHECK (step (m, &t));
+	local = Movecode_Local (m);
+	TEST_ASSERT (local != NULL);
+	TEST_CHECK_ (local->words[1] == 0 && local->words[2] == 0, "slip bits %#x, contact %d", local->words[1], local->words[2]);
+	Movecode_Close (m);
+
+	// the bike has two wheels: bits 0 and 1
+	m = open_module ();
+	TEST_ASSERT (m != NULL);
+	on_floor (&t, MODE_BIKE);
+	for (i = 0; i < 40; i++)
+	{
+		t.pm.cmd.forwardmove = 400;
+		TEST_CHECK (step (m, &t));
+	}
+	local = Movecode_Local (m);
+	TEST_ASSERT (local != NULL && local->floats == 2 && local->ints == 1);
+	TEST_CHECK_ (local->words[2] != 0 && !(local->words[2] & ~3) && local->words[2] == (t.state.words[WORD_CONTACT] & 15),
+		"contact %d, the record's %d", local->words[2], t.state.words[WORD_CONTACT] & 15);
 	Movecode_Close (m);
 }
 

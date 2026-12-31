@@ -23,6 +23,7 @@ See the GNU General Public License for more details.
 //                     the view bits                                                                    present_heading
 //                     the velocity: the last sent command's prediction while one ran, else the frame's present_velocity
 //                     the camera: resolved from the entry's span, or none                              present_camera
+//                     the effects: the entry's table and its count, or none                            present_effects
 //   CL_CurveAt        below the first x, above the last, between two points (exact), at a point's x    curve_at_edges
 //                     shared x: the later point's y holds from that x                                  curve_at_shared
 //                     one segment, and every segment of nine points (the binary search)                curve_at_segments
@@ -33,6 +34,12 @@ See the GNU General Public License for more details.
 //                     local words of another movement type, none, an index past the copy's counts      curve_local_unreadable
 //                     a record of another movement type, an index past the declared words              curve_record_unreadable
 //                     a signal that is not a number or infinite; an unknown source                     curve_not_finite
+//   CL_PresentEffect  no gate: always true, the kind and point copied, the rate from the curve     effect_no_gate
+//                     the gate's bit (0, 5, 31) set and clear, from a local and a record integer      effect_gate_bits
+//                     a gate that cannot be read: another movement type, none, an index past the
+//                     counts: false, the effect all 0                                                  effect_gate_unreadable
+//                     the rate: its curve over the signal, below, between and above the points,
+//                     none (0), a signal that cannot be read; the effect picked by its index           effect_rate
 #include <float.h>
 #include <math.h>
 #include <string.h>
@@ -85,6 +92,7 @@ const movecode_local_t *Movelevel_ClientLocalWords (int *mode)
 #define OFF_ENTRY		0			// a kpm_present_t
 #define OFF_CAMERA		64			// a kpm_camera_t
 #define OFF_POINTS		256			// the points of the curves under test
+#define OFF_EFFECTS		512			// the entry's kpm_effect_t table
 
 static union { byte bytes[IMAGE_SIZE]; double aligned; } store;	// the image, aligned for the records in it
 #define IMAGE			(store.bytes)
@@ -260,6 +268,31 @@ static void test_present_camera (void)
 	entry->camera.count = 0;
 	entry->camera.offset = 12345;										// any offset with no entry
 	TEST_CHECK (CL_ModulePresent (&p) && p.camera == NULL);
+}
+
+// the effects are the entry's table where its span puts it in the image, with its count, or none
+static void test_present_effects (void)
+{
+	clpresent_t	p;
+
+	reset ();
+	TEST_CHECK (CL_ModulePresent (&p) && p.effects == NULL && p.num_effects == 0);
+
+	entry->effects.offset = OFF_EFFECTS;
+	entry->effects.count = 3;
+	entry->effects.size = sizeof(kpm_effect_t);
+	TEST_CHECK (CL_ModulePresent (&p));
+	TEST_CHECK (p.effects == (const kpm_effect_t *)(IMAGE + OFF_EFFECTS) && p.num_effects == 3);
+
+	entry->effects.offset = OFF_EFFECTS + 4;
+	TEST_CHECK (CL_ModulePresent (&p) && p.effects == (const kpm_effect_t *)(IMAGE + OFF_EFFECTS + 4));
+
+	entry->effects.count = 0;
+	entry->effects.offset = 12345;										// any offset with no entries
+	TEST_CHECK (CL_ModulePresent (&p) && p.effects == NULL && p.num_effects == 0);
+
+	fake_runs = false;													// not presented: no effects either
+	TEST_CHECK (!CL_ModulePresent (&p) && p.effects == NULL && p.num_effects == 0);
 }
 
 // ---- CL_CurveAt ----
@@ -586,12 +619,212 @@ static void test_curve_not_finite (void)
 	TEST_CHECK (!CL_PresentCurve (&p, &c, 3, &v) && v == 3);
 }
 
+// ---- CL_PresentEffect ----
+
+// an effect of kind at (1, 2, 3) with the gate bit of the signal (source, index), and the rate curve given
+static kpm_effect_t effect_of (int kind, int source, int index, int bit, const kpm_curve_t *rate)
+{
+	kpm_effect_t	e;
+
+	memset (&e, 0, sizeof(e));
+	e.effect = kind;
+	VectorSet (e.point, 1, 2, 3);
+	e.gate.source = source;
+	e.gate.index = index;
+	e.gate_bit = bit;
+	e.rate = *rate;
+	return e;
+}
+
+// the presentation of the effects, as CL_ModulePresent gives it
+static clpresent_t present_with (const kpm_effect_t *effects, int count)
+{
+	clpresent_t	p = present_of ();
+
+	p.effects = effects;
+	p.num_effects = count;
+	return p;
+}
+
+// an effect of the fake's local words: 2 floats, then the integer word 0, which is bits
+static void local_bits (int32_t bits)
+{
+	fake_has_local = true;
+	fake_local.floats = 2;
+	fake_local.ints = 1;
+	fake_local.words = fake_words;
+	fake_words[2] = bits;
+}
+
+// with no gate the effect is always there: its kind, point and rate are the effect's, the gate's bit is not looked at
+static void test_effect_no_gate (void)
+{
+	static const kpm_point_t	one[] = { { 0, 12 } };
+	kpm_curve_t					rate;
+	kpm_effect_t				e;
+	clpresent_t					p;
+	cleffect_t					out;
+
+	reset ();
+	rate = curve_of (KPM_SIGNAL_NONE, 0, one, 1);
+	e = effect_of (KPM_EFFECT_DUST, KPM_SIGNAL_NONE, 0, 0, &rate);
+	p = present_with (&e, 1);
+	memset (&out, 0xFF, sizeof(out));
+	TEST_CHECK (CL_PresentEffect (&p, 0, &out));
+	TEST_CHECK (out.effect == KPM_EFFECT_DUST && out.point[0] == 1 && out.point[1] == 2 && out.point[2] == 3
+		&& out.rate == 12);
+
+	e.effect = KPM_EFFECT_SMOKE;										// local words or none make no difference
+	TEST_CHECK (CL_PresentEffect (&p, 0, &out) && out.effect == KPM_EFFECT_SMOKE);
+	fake_has_local = false;
+	cl.pred.state.mode = MODE + 1;
+	TEST_CHECK (CL_PresentEffect (&p, 0, &out) && out.rate == 12);
+
+	memset (&rate, 0, sizeof(rate));									// a curve with no points: a rate of 0
+	rate.points.offset = 12345;
+	e.rate = rate;
+	memset (&out, 0xFF, sizeof(out));
+	TEST_CHECK (CL_PresentEffect (&p, 0, &out) && out.rate == 0 && out.effect == KPM_EFFECT_SMOKE);
+}
+
+// the gate's bit of an integer word: set is true and clear is false, for the first, a middle and the last bit, from a
+// local word and from the record's
+static void test_effect_gate_bits (void)
+{
+	static const kpm_point_t	one[] = { { 0, 5 } };
+	static const int			bits[] = { 0, 5, 31 };
+	static const int32_t		words[] = { 0, 1, 32, INT32_MIN, -1, INT32_MAX, -2, (int32_t)0xFFFFFFDF };
+	kpm_curve_t					rate;
+	kpm_effect_t				e;
+	clpresent_t					p;
+	cleffect_t					out;
+	int							i, j, source;
+
+	reset ();
+	rate = curve_of (KPM_SIGNAL_NONE, 0, one, 1);
+	for (source = 0; source < 2; source++)
+		for (i = 0; i < 3; i++)
+		{
+			e = effect_of (KPM_EFFECT_SMOKE, source ? KPM_SIGNAL_RECORD_INT : KPM_SIGNAL_LOCAL_INT, 0, bits[i], &rate);
+			p = present_with (&e, 1);
+			for (j = 0; j < (int)(sizeof(words) / sizeof(words[0])); j++)
+			{
+				const qboolean	set = (((uint32_t)words[j] >> bits[i]) & 1) != 0;
+
+				local_bits (words[j]);
+				cl.pred.state.words[2] = words[j];
+				memset (&out, 0xFF, sizeof(out));
+				TEST_CASE_ ("%s bit %d of %#x", source ? "record" : "local", bits[i], (unsigned)words[j]);
+				TEST_CHECK (CL_PresentEffect (&p, 0, &out) == set);
+				if (set)
+					TEST_CHECK (out.effect == KPM_EFFECT_SMOKE && out.rate == 5 && out.point[2] == 3);
+				else
+					TEST_CHECK (out.effect == 0 && out.rate == 0 && out.point[0] == 0 && out.point[1] == 0
+						&& out.point[2] == 0);
+			}
+		}
+}
+
+// a gate signal that cannot be read: the last step ran another movement type, there are no local words, the index is
+// past the copy's counts, or the record is another type's: false, and the effect all 0
+static void test_effect_gate_unreadable (void)
+{
+	static const kpm_point_t	one[] = { { 0, 5 } };
+	cleffect_t					zero, out;
+	kpm_curve_t					rate;
+	kpm_effect_t				e;
+	clpresent_t					p;
+
+	reset ();
+	memset (&zero, 0, sizeof(zero));
+	rate = curve_of (KPM_SIGNAL_NONE, 0, one, 1);
+	e = effect_of (KPM_EFFECT_DUST, KPM_SIGNAL_LOCAL_INT, 0, 0, &rate);
+	p = present_with (&e, 1);
+	local_bits (1);
+	TEST_CHECK (CL_PresentEffect (&p, 0, &out) && out.rate == 5);
+
+	fake_local_mode = MODE + 1;											// the last step was another type's
+	memset (&out, 0xFF, sizeof(out));
+	TEST_CHECK (!CL_PresentEffect (&p, 0, &out) && !memcmp (&out, &zero, sizeof(out)));
+	fake_local_mode = MODE;
+
+	fake_has_local = false;												// none at all
+	memset (&out, 0xFF, sizeof(out));
+	TEST_CHECK (!CL_PresentEffect (&p, 0, &out) && !memcmp (&out, &zero, sizeof(out)));
+	local_bits (1);
+
+	e.gate.index = 1;													// the copy has one integer word
+	memset (&out, 0xFF, sizeof(out));
+	TEST_CHECK (!CL_PresentEffect (&p, 0, &out) && !memcmp (&out, &zero, sizeof(out)));
+	e.gate.index = 0;
+
+	e.gate.source = KPM_SIGNAL_RECORD_INT;
+	cl.pred.state.words[2] = 1;
+	TEST_CHECK (CL_PresentEffect (&p, 0, &out) && out.rate == 5);
+	cl.pred.state.mode = MODE + 1;										// a record of another type
+	memset (&out, 0xFF, sizeof(out));
+	TEST_CHECK (!CL_PresentEffect (&p, 0, &out) && !memcmp (&out, &zero, sizeof(out)));
+	cl.pred.state.mode = MODE;
+	e.gate.index = 1;													// the record has one integer word
+	memset (&out, 0xFF, sizeof(out));
+	TEST_CHECK (!CL_PresentEffect (&p, 0, &out) && !memcmp (&out, &zero, sizeof(out)));
+}
+
+// the rate is the curve at the signal, held at the first and last y; a curve with a signal that cannot be read gives
+// no effect (rate 0, false), as does a clear gate; the effect is picked by its index
+static void test_effect_rate (void)
+{
+	static const kpm_point_t	line[] = { { 0.05f, 0 }, { 1.05f, 40 } };
+	kpm_curve_t					rate, none;
+	kpm_effect_t				e[2];
+	clpresent_t					p;
+	cleffect_t					out;
+
+	reset ();
+	local_bits (1);
+	rate = curve_of (KPM_SIGNAL_LOCAL, 1, line, 2);						// over local float 1
+	memset (&none, 0, sizeof(none));
+	e[0] = effect_of (KPM_EFFECT_SMOKE, KPM_SIGNAL_LOCAL_INT, 0, 0, &rate);
+	e[1] = effect_of (KPM_EFFECT_DUST, KPM_SIGNAL_NONE, 0, 0, &none);
+	e[1].point[0] = 9;
+	p = present_with (e, 2);
+
+	set_float (&fake_words[1], 0.55f);
+	TEST_CHECK (CL_PresentEffect (&p, 0, &out) && fabsf (out.rate - 20) < 1e-3f);
+	set_float (&fake_words[1], 0);										// below the first point: its y
+	TEST_CHECK (CL_PresentEffect (&p, 0, &out) && out.rate == 0);
+	set_float (&fake_words[1], 0.05f);
+	TEST_CHECK (CL_PresentEffect (&p, 0, &out) && out.rate == 0);
+	set_float (&fake_words[1], 1.05f);
+	TEST_CHECK (CL_PresentEffect (&p, 0, &out) && out.rate == 40);
+	set_float (&fake_words[1], 100);									// above the last
+	TEST_CHECK (CL_PresentEffect (&p, 0, &out) && out.rate == 40 && out.effect == KPM_EFFECT_SMOKE);
+
+	TEST_CHECK (CL_PresentEffect (&p, 1, &out) && out.rate == 0 && out.effect == KPM_EFFECT_DUST && out.point[0] == 9);
+
+	set_float (&fake_words[1], NAN);									// a rate signal that is not a number
+	memset (&out, 0xFF, sizeof(out));
+	TEST_CHECK (!CL_PresentEffect (&p, 0, &out) && out.rate == 0 && out.effect == 0);
+	set_float (&fake_words[1], 0.55f);
+	fake_words[2] = 0;
+	e[0].gate_bit = 3;													// a gate clear: no effect, whatever the rate
+	TEST_CHECK (!CL_PresentEffect (&p, 0, &out) && out.rate == 0);
+	TEST_CHECK (CL_PresentEffect (&p, 1, &out));
+
+	fake_local_mode = MODE + 1;											// the signal's words are another type's
+	e[0].gate.source = KPM_SIGNAL_NONE;									// ungated: the rate alone cannot be read
+	e[0].gate_bit = 0;
+	memset (&out, 0xFF, sizeof(out));
+	TEST_CHECK (!CL_PresentEffect (&p, 0, &out) && out.rate == 0 && out.effect == 0 && out.point[0] == 0);
+}
+
 TEST_LIST = {
 	{ "present_none", test_present_none },
 	{ "present_no_entry", test_present_no_entry },
 	{ "present_heading", test_present_heading },
 	{ "present_velocity", test_present_velocity },
 	{ "present_camera", test_present_camera },
+	{ "present_effects", test_present_effects },
 	{ "curve_at_edges", test_curve_at_edges },
 	{ "curve_at_shared", test_curve_at_shared },
 	{ "curve_at_segments", test_curve_at_segments },
@@ -601,5 +834,9 @@ TEST_LIST = {
 	{ "curve_local_unreadable", test_curve_local_unreadable },
 	{ "curve_record_unreadable", test_curve_record_unreadable },
 	{ "curve_not_finite", test_curve_not_finite },
+	{ "effect_no_gate", test_effect_no_gate },
+	{ "effect_gate_bits", test_effect_gate_bits },
+	{ "effect_gate_unreadable", test_effect_gate_unreadable },
+	{ "effect_rate", test_effect_rate },
 	{ NULL, NULL }
 };
