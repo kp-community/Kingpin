@@ -153,7 +153,7 @@ typedef struct
 	int				answered;		// curtime of the first accepting answer of the identifier: its HELLO is due within
 									// a time, which an answer repeated for a lost one does not restart
 	qboolean		hello;			// the client's HELLO has arrived (the library's CONNECTED)
-	qboolean		wide;			// its HELLO offered NETKPNP_EXT_MOVEWIDE: it can play a wide level
+	qboolean		wide;			// its HELLO offered NETKPNP_EXT_MOVE_WIDE: it can play a wide level
 	qboolean		level_due;		// its level did not fit the connection yet: queued again after the next poll
 	uint32_t		max_entities;	// entity numbers the client can hold: its view is cut below this
 	uint64_t		input_applied;	// the number of the newest command taken from the client
@@ -736,4 +736,11 @@ trace_t SV_Trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, edict_t *p
 // to an open area
 
 // passedict is explicitly excluded from clipping checks (normally NULL)
+
+//============================================================
+
+// the server's world for a movement module's shaped traces (pmshapefn_t): the map and the solid entities as gi.trace
+// sees them, with mover's entity (client slot mover, from 0) as the pass entity; mover -1 clips no entity box but still
+// the brush models
+trace_t SV_MoveShapeTrace (const vec3_t start, const vec3_t end, const cmshape_t *shape, int mask, int mover);
 

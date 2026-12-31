@@ -19,7 +19,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from gen import bsp, bspxlight, formats, kindwall, limits, overlay, tiles
+from gen import bsp, bspxlight, formats, kerb, kindwall, limits, overlay, ramp, tiles
 from gen.formats import RGB
 
 ICON_RADIUS = 14
@@ -173,6 +173,10 @@ def _world(root: Path) -> None:
         write(root, f"maps/{name}.bsp", data)
     for name, builder in SCENE_MAPS.items():
         write(root, f"maps/{name}.bsp", builder())
+    for name, data in ramp.maps().items():
+        write(root, f"maps/{name}.bsp", data)
+    for name, data in kerb.maps().items():
+        write(root, f"maps/{name}.bsp", data)
     _overlays(root)
     _images(root)
     _limits(root)

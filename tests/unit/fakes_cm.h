@@ -27,6 +27,27 @@ extern int		fake_slab_contents;
 // the last box CM_HeadnodeForBox was given
 extern vec3_t	fake_box_mins, fake_box_maxs;
 
+// the shaped traces (CM_ShapeTrace, CM_TransformedShapeTrace) record each call and answer from a table of the
+// head nodes the test gave an answer for: any other head node is a miss. The map is head node 0
+#define FAKE_MAX_SHAPECALLS	32
+typedef struct
+{
+	qboolean	transformed;		// CM_TransformedShapeTrace (origin and angles are its)
+	int			headnode;
+	vec3_t		origin, angles;
+	cmobox_t	box;				// the shape's box; all zeros for a sphere
+	qboolean	sphere;				// the shape has no box: a sphere, of radius 0 too
+	float		radius;				// a sphere's radius; 0 for a box
+	vec3_t		start, end;
+	int			mask;
+} fake_shapecall_t;
+
+extern fake_shapecall_t	fake_shapecalls[FAKE_MAX_SHAPECALLS];	// in the order made, since FakeCM_Reset
+extern int				fake_shapecall_count;
+
+void FakeCM_ShapeAnswer (int headnode, float fraction, int contents);	// a trace through head node hits at this fraction
+void FakeCM_ShapeSolid (int headnode, qboolean allsolid);	// that answer starts in solid; allsolid: it never leaves
+
 void FakeCM_Reset (void);										// no wall, no boxes
 int FakeCM_Box (vec3_t mins, vec3_t maxs, int contents);		// an inline model's head node: a box with these contents
 

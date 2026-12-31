@@ -22,6 +22,11 @@ See the GNU General Public License for more details.
 //
 //   load FILE [cl=0|1] [flush=0|1]   CM_LoadMap; FILE is . (the case's map), - (the empty name), NULL or a name
 //   trace S E MINS MAXS head=H mask=M      CM_BoxTrace         ttrace: the same with org=O ang=A (CM_TransformedBoxTrace)
+//   otrace S E MINS MAXS A0 A1 A2 head=H mask=M    CM_ShapeTrace, the box MINS..MAXS along its axes A0, A1 and A2,
+//                                          answered as a trace is; totrace: the same with org=O ang=A
+//                                          (CM_TransformedShapeTrace)
+//   strace S E R head=H mask=M             CM_ShapeTrace, the sphere of radius R, answered as a trace is; tstrace: the
+//                                          same with org=O ang=A (CM_TransformedShapeTrace)
 //   point P head=H                         CM_PointContents    tpoint: with org=O ang=A (CM_TransformedPointContents)
 //   leaf P                                 CM_PointLeafnum
 //   leafs MINS MAXS n=N top=1|0            CM_BoxLeafnums with room for N leaves, the world's head node or NULL as topnode
@@ -230,12 +235,38 @@ static const char *Quote (const char *s)
 
 // ---- the queries ----
 
+// the place of the model of a transformed query: org= and ang= (0,0,0 for one the line lacks)
+static void Placement (vec3_t origin, vec3_t angles)
+{
+	ParseVec (Key ("org") ? Key ("org") : "0,0,0", origin);
+	ParseVec (Key ("ang") ? Key ("ang") : "0,0,0", angles);
+}
+
+// the answer line of a trace of this kind
+static void TraceAnswer (const char *kind, const trace_t *tr)
+{
+	const cplane_t	*p = &tr->plane;
+
+	fprintf (out, "%s ss=%d as=%d fr=", kind, tr->startsolid, tr->allsolid);
+	Bits (tr->fraction);
+	fprintf (out, " end=");
+	BitsVec (tr->endpos);
+	fprintf (out, " pn=");
+	BitsVec (p->normal);
+	fprintf (out, " pd=");
+	Bits (p->dist);
+	fprintf (out, " pt=%d ps=%d pr=%02x%02x:%x:%x:%02x%02x", p->type, p->signbits, p->pad[0], p->pad[1],
+		(unsigned)p->spec_updateframe, (unsigned)p->spec_updateframe_backface, p->spec_render, p->spec_render_back);
+	fprintf (out, " sn=\"%s\" sf=%x sv=%d ct=%x ent=%d\n", tr->surface ? Quote (tr->surface->name) : "(null)",
+		tr->surface ? (unsigned)tr->surface->flags : 0, tr->surface ? tr->surface->value : 0, (unsigned)tr->contents,
+		tr->ent != NULL);
+}
+
 static void Trace (qboolean transformed)
 {
-	vec3_t	start, end, mins, maxs, origin = {0, 0, 0}, angles = {0, 0, 0};
+	vec3_t	start, end, mins, maxs, origin, angles;
 	int		head, mask = KeyInt ("mask", 0);
 	trace_t	tr;
-	const cplane_t	*p;
 
 	if (nwords < 5)
 		Fail ("a trace needs S E MINS MAXS");
@@ -246,38 +277,75 @@ static void Trace (qboolean transformed)
 	ParseVec (words[4], maxs);
 	if (transformed)
 	{
-		ParseVec (Key ("org") ? Key ("org") : "0,0,0", origin);
-		ParseVec (Key ("ang") ? Key ("ang") : "0,0,0", angles);
+		Placement (origin, angles);
 		tr = CM_TransformedBoxTrace (start, end, mins, maxs, head, mask, origin, angles);
 	}
 	else
 		tr = CM_BoxTrace (start, end, mins, maxs, head, mask);
-	p = &tr.plane;
-	fprintf (out, "%s ss=%d as=%d fr=", transformed ? "ttrace" : "trace", tr.startsolid, tr.allsolid);
-	Bits (tr.fraction);
-	fprintf (out, " end=");
-	BitsVec (tr.endpos);
-	fprintf (out, " pn=");
-	BitsVec (p->normal);
-	fprintf (out, " pd=");
-	Bits (p->dist);
-	fprintf (out, " pt=%d ps=%d pr=%02x%02x:%x:%x:%02x%02x", p->type, p->signbits, p->pad[0], p->pad[1],
-		(unsigned)p->spec_updateframe, (unsigned)p->spec_updateframe_backface, p->spec_render, p->spec_render_back);
-	fprintf (out, " sn=\"%s\" sf=%x sv=%d ct=%x ent=%d\n", tr.surface ? Quote (tr.surface->name) : "(null)",
-		tr.surface ? (unsigned)tr.surface->flags : 0, tr.surface ? tr.surface->value : 0, (unsigned)tr.contents,
-		tr.ent != NULL);
+	TraceAnswer (transformed ? "ttrace" : "trace", &tr);
+}
+
+// the box MINS..MAXS along the axes A0, A1, A2 (otrace), through a model's place (totrace)
+static void OrientedTrace (qboolean transformed)
+{
+	vec3_t		start, end, origin, angles;
+	cmobox_t	box;
+	cmshape_t	shape = { &box, 0 };
+	int			head, mask = KeyInt ("mask", 0), i;
+	trace_t		tr;
+
+	if (nwords < 8)
+		Fail ("an oriented trace needs S E MINS MAXS A0 A1 A2");
+	head = Head ();
+	ParseVec (words[1], start);
+	ParseVec (words[2], end);
+	ParseVec (words[3], box.mins);
+	ParseVec (words[4], box.maxs);
+	for (i = 0; i < 3; i++)
+		ParseVec (words[5 + i], box.axis[i]);
+	if (transformed)
+	{
+		Placement (origin, angles);
+		tr = CM_TransformedShapeTrace (start, end, &shape, head, mask, origin, angles);
+	}
+	else
+		tr = CM_ShapeTrace (start, end, &shape, head, mask);
+	TraceAnswer (transformed ? "totrace" : "otrace", &tr);
+}
+
+// the sphere of radius R (strace), through a model's place (tstrace)
+static void SphereTrace (qboolean transformed)
+{
+	vec3_t		start, end, origin, angles;
+	cmshape_t	shape = { NULL, 0 };
+	int			head, mask = KeyInt ("mask", 0);
+	trace_t		tr;
+
+	if (nwords < 4)
+		Fail ("a sphere trace needs S E R");
+	head = Head ();
+	ParseVec (words[1], start);
+	ParseVec (words[2], end);
+	shape.radius = ParseFloat (words[3]);
+	if (transformed)
+	{
+		Placement (origin, angles);
+		tr = CM_TransformedShapeTrace (start, end, &shape, head, mask, origin, angles);
+	}
+	else
+		tr = CM_ShapeTrace (start, end, &shape, head, mask);
+	TraceAnswer (transformed ? "tstrace" : "strace", &tr);
 }
 
 static void Point (qboolean transformed)
 {
-	vec3_t	p, origin = {0, 0, 0}, angles = {0, 0, 0};
+	vec3_t	p, origin, angles;
 	int		head = Head (), c;
 
 	ParseVec (words[1], p);
 	if (transformed)
 	{
-		ParseVec (Key ("org") ? Key ("org") : "0,0,0", origin);
-		ParseVec (Key ("ang") ? Key ("ang") : "0,0,0", angles);
+		Placement (origin, angles);
 		c = CM_TransformedPointContents (p, head, origin, angles);
 	}
 	else
@@ -557,6 +625,10 @@ static void SetCvar (void)
 
 static void TraceQuery (void) { Trace (false); }
 static void TransformedTrace (void) { Trace (true); }
+static void OrientedQuery (void) { OrientedTrace (false); }
+static void TransformedOriented (void) { OrientedTrace (true); }
+static void SphereQuery (void) { SphereTrace (false); }
+static void TransformedSphere (void) { SphereTrace (true); }
 static void PointQuery (void) { Point (false); }
 static void TransformedPoint (void) { Point (true); }
 static void PvsQuery (void) { Visibility ("pvs"); }
@@ -573,7 +645,8 @@ static const struct
 	{"phs", PhsQuery}, {"rows", Rows}, {"cluster", LeafCluster}, {"area", LeafArea}, {"conn", Connected},
 	{"portal", SetPortal}, {"areabits", AreaBits}, {"hvis", HeadnodeVisible}, {"inline", Inline},
 	{"counts", Counts}, {"surfaces", Surfaces}, {"wportal", WritePortals}, {"rportal", ReadPortals}, {"cvar", SetCvar},
-	{"selfvis", SelfVisible},
+	{"selfvis", SelfVisible}, {"otrace", OrientedQuery}, {"totrace", TransformedOriented}, {"strace", SphereQuery},
+	{"tstrace", TransformedSphere},
 };
 
 // one query; an ERR_DROP leaves it through the abortframe of the caller

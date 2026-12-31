@@ -52,10 +52,46 @@ fake_ack_t		fake_ack;
 const char		*fake_software;
 int				fake_close_count;
 uint64_t		fake_close_reason;
+char			fake_close_text[MAX_STRING_CHARS];
 
 static int		fake_event_next;	// the index in fake_events of the next event to hand out
+qboolean		fake_module;
+qboolean		fake_declares;
+const char		*fake_imports;
+const char		*const *fake_hello_ext;
 
 static int		fake_server;		// what the server object points at
+static kpnp_limits	fake_limits;	// what a queued HELLO states: 256 entities, 25000 bytes a second, 10 snapshots a second
+
+void FakeSv_Reset (void)
+{
+	fake_module = false;
+	fake_declares = false;
+	fake_imports = NULL;
+	fake_hello_ext = NULL;
+	fake_close_count = 0;
+	fake_close_reason = 0;
+	fake_close_text[0] = 0;
+	fake_event_count = 0;
+	fake_event_next = 0;
+}
+
+void Fake_Connected (uint32_t id)
+{
+	kpnp_server_event	*ev;
+
+	if (fake_event_count == FAKE_MAX_EVENTS)
+		abort ();
+	ev = &fake_events[fake_event_count++];
+	memset (ev, 0, sizeof(*ev));
+	ev->size = sizeof(*ev);
+	ev->kind = KPNP_SEV_CONNECTED;
+	ev->conn = kpnp_conn_id_of (id);
+	fake_limits.max_entities = 256;
+	fake_limits.rate.v = 25000;
+	fake_limits.snap_interval.v = 100000;
+	ev->u.connected.limits = &fake_limits;
+}
 
 // ---- the library ----
 
@@ -155,9 +191,9 @@ kpnp_result kpnp_server_close (kpnp_server *s, kpnp_conn_id c, kpnp_close_reason
 {
 	(void)s;
 	(void)c;
-	(void)text;
 	fake_close_count++;
 	fake_close_reason = r.v;
+	Com_sprintf (fake_close_text, sizeof(fake_close_text), "%s", text ? text : "");
 	return KPNP_OK;
 }
 
@@ -321,18 +357,21 @@ void Netkpnp_Send (netsrc_t sock, const void *data, size_t len, netadr_t to)
 	(void)to;
 }
 
-const kpnp_ext_offer *Netkpnp_Extensions (qboolean movecode, qboolean modes, size_t *count)
+const kpnp_ext_offer *Netkpnp_Extensions (int offers, size_t *count)
 {
-	(void)movecode;
-	(void)modes;
+	(void)offers;
 	*count = 0;
 	return NULL;
 }
 
 qboolean Netkpnp_HasExtension (const kpnp_ev_hello *hello, const char *name)
 {
+	const char *const	*e;
+
 	(void)hello;
-	(void)name;
+	for (e = fake_hello_ext; e && *e; e++)
+		if (!strcmp (*e, name))
+			return true;
 	return false;
 }
 
@@ -456,6 +495,20 @@ const byte *Movelevel_ServerFile (int *length, const byte **hash)
 
 qboolean Movelevel_ServerDeclares (void)
 {
+	return fake_declares;
+}
+
+qboolean Movelevel_ServerImports (const char *name)
+{
+	const char	*at = fake_imports;
+	size_t		n = strlen (name);
+
+	while (at && (at = strstr (at, name)) != NULL)
+	{
+		if ((at == fake_imports || at[-1] == ' ') && (at[n] == ' ' || !at[n]))
+			return true;
+		at += n;
+	}
 	return false;
 }
 
@@ -470,7 +523,7 @@ void Movecode_StorePath (const byte hash[SHA256_BYTES], char *path, int size)
 
 qboolean SV_MovementModule (void)
 {
-	return false;
+	return fake_module;
 }
 
 qboolean SV_LevelWide (void)
@@ -501,7 +554,7 @@ void SV_DropClient (client_t *drop)
 
 void SV_ClosedLevelText (char *text, int size)
 {
-	Com_sprintf (text, size, "closed");
+	Com_sprintf (text, size, "%s", FAKE_CLOSED);
 }
 
 void SV_BroadcastPrintf (int level, char *fmt, ...)

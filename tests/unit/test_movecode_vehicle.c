@@ -19,22 +19,34 @@ See the GNU General Public License for more details.
 // gravity, and state records of extreme words), then TAPE_RANDOM records from a seeded integer generator, of both
 // modes. One state record is carried from step to step as the server carries it, and becomes zeros of the new mode
 // where the tape changes mode; most random records also carry the previous step's movement state. The world answers
-// each trace from a hash of the call's argument bits (the calls' number and order are hashed too), with no floating
-// point arithmetic: every float it returns is built from bits and is finite. Every step's result, its outputs and the
-// record's words are hashed with SHA-256; the hash must be the blessed one on every compiler and every platform.
+// each trace, the body's oriented sweeps and the wheels' and the head's sphere sweeps too, from a hash of the call's
+// argument bits (the calls' number and order are hashed too), with no floating point arithmetic: every float it
+// returns is built from bits and is finite. Every step's result, its outputs and the record's words are hashed with
+// SHA-256; the hash must be the blessed one on every compiler and every platform.
 //
 // To bless (after a change of the module or of the tape): run test_movecode_vehicle, copy the digest that tape_digest
 // reports into BLESSED_DIGEST, run it again, and say in the commit why it changed.
 //
 // Partitions (what, partition, case):
 //
-//   Movecode_Open  the vehicle module                   opens; runs 16 and 17, not 0; 3 values, 16 words  module_opens
+//   Movecode_Open  the vehicle module                   opens; runs 16 and 17, not 0; 3 values, 17 words  module_opens
 //   Movecode_Run   the tape on a new instance           the blessed digest, no step refused               tape_digest
+//                  a step's sweeps                      the body's oriented; the wheels' and the head's spheres, one
+//                                                       each a body sweep                                  step_traces
 //                  the tape again on the same instance  the same digest                          tape_same_instance
 //                  a flat floor, three power to weight  speeds ordered as power over weight, all above 0  three_cars
 //                  the record zeroed before each step   another end position than with it kept       record_matters
+//                  the bike up a ramp's foot and crest  onto the platform, no sweep from a solid      bike_climbs
+//                  the body's sweeps                    oriented: no kp_trace                              bike_climbs
 //                  the bike turning, then straight on   leans into the turn, then stands up               bike_leans
 //                  traces of the largest finite floats  every step taken, every float word finite    nonfinite_world
+//                  the bike over a kerb lower than a    the wheel's height rises smoothly, its normal tilts and comes
+//                  wheel's radius; a floor of two       back, no sweep from a solid, ends on the kerb; the seam
+//                  brushes; steps of 4 and 12, and of   changes nothing; it climbs 4 and 12 at speed; it stops at 14
+//                  14 and 18, crawling and at speed     and 18 crawling, and crashes at them at speed      wheel_kerb
+//                  the bike under an overhang above     at speed: a crash where the head meets it, held; crawling:
+//                  its box: at speed, crawling, and     blocked, no crash; brushing its side at speed: no crash
+//                  brushing its side                                                                       head_crash
 #include <float.h>
 #include <limits.h>
 #include <stdio.h>
@@ -43,22 +55,36 @@ See the GNU General Public License for more details.
 #include "fakes.h"
 #include "fakes_fs.h"
 #include "../../qcommon/movecode.h"
+#include "../../qcommon/kpmovecode.h"
 #include "../movecode/vehicle/vehicle_wasm.h"
 
-#define BLESSED_DIGEST	"7b4692f74557582886ce12368c92edbf4b84711eed088b32bce248a8ed9ae901"
+#define BLESSED_DIGEST	"49739f7ad1796b7693535568f5e493b330d162359afb45d33e84e78f14a4a0cb"
 
 #define MODE_CAR		16
 #define MODE_BIKE		17
 #define NUM_VALUES		3			// the values the module declares
-#define NUM_WORDS		16			// its record's words: 14 floats, 2 integers
-#define NUM_FLOATS		14
+#define NUM_WORDS		17			// its record's words: 15 floats, 2 integers
+#define NUM_FLOATS		15
+#define WORD_VELREM		4			// the record's words: the velocity's remainder (3), the position's (3)
+#define WORD_POSREM		7
 #define WORD_LEAN		12			// the bike's lean, radians, to the right
+#define WORD_CONTACT	16			// the wheels' contact bits, KEPT, CRASHED
+#define CRASHED			0x200		// word WORD_CONTACT: a crash holds the bike
 #define EDGE_COUNT		24			// records of edge values, before the random ones
 #define TAPE_RANDOM		20000		// records from the generator
 #define REPEAT_RECORDS	2000		// the repeat run uses this many random records
 #define TAPE_SEED		0x76656869636C6573ULL
 #define NUM_ENTS		8			// the entities the world's traces can name
+#define RAMP_X0			256			// the ramp (bike_climbs) rises a quarter of a unit a unit from here to RAMP_X1
+#define RAMP_X1			512
+#define RAMP_TOP		64			// the platform's height from RAMP_X1 on
 #define FLOOR_Z			194			// eighths: a body's bottom a quarter unit above a floor at 0
+#define WHEEL_RADIUS	13			// the module's spheres: a wheel's, and the bike rider's head's
+#define HEAD_RADIUS		12
+#define HEAD_HEIGHT		64			// the head's centre above the origin
+#define BODY_TOP		48			// the body's box: its top above the origin, its bottom below it
+#define BODY_BOTTOM		24
+#define CRASH_SPEED		250			// units a second into what the head or a wheel meets: faster is a crash
 
 // ---- the integer generator ----
 
@@ -146,24 +172,23 @@ static void some_normal (rng_t *r, trace_t *tr)
 			tr->plane.normal[i] = some_float (r, 100, 40);
 }
 
-// a miss, a solid, a floor where the trace ends (a wheel touching) or starts, or anything finite
-static trace_t world_trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
+// the answer for a call whose argument bits seeded r: a miss, a solid, a floor where the trace ends (a wheel touching)
+// or starts, or anything finite
+static trace_t world_answer (rng_t *r, const vec3_t start, const vec3_t end)
 {
 	trace_t		tr;
-	rng_t		r;
 	uint32_t	kind;
 	int			i;
 
-	r.s = fold (fold (fold (fold (0x5645484943ULL, start), mins), maxs), end);
-	world_chain = scramble (world_chain ^ r.s);
+	world_chain = scramble (world_chain ^ r->s);
 	world_calls++;
 	memset (&tr, 0, sizeof(tr));
 	tr.surface = &world_surface;
 	tr.fraction = 1;
 	VectorCopy (end, tr.endpos);
-	kind = below (&r, 8);
-	if (below (&r, 3) == 0)
-		tr.ent = (struct edict_s *)&world_ents[below (&r, NUM_ENTS)];
+	kind = below (r, 8);
+	if (below (r, 3) == 0)
+		tr.ent = (struct edict_s *)&world_ents[below (r, NUM_ENTS)];
 	if (kind < 2)
 		return tr;
 	tr.contents = CONTENTS_SOLID;
@@ -173,20 +198,50 @@ static trace_t world_trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
 		tr.startsolid = true;
 		tr.fraction = 0;
 		VectorCopy (start, tr.endpos);
-		some_normal (&r, &tr);
+		some_normal (r, &tr);
 		return tr;
 	}
 	if (kind < 6)
 	{	// a floor where the trace ends: a fraction of 0.5 to 1
-		tr.fraction = from_bits (0x3F000000 | (uint32_t)(next (&r) & 0x7FFFFF));
+		tr.fraction = from_bits (0x3F000000 | (uint32_t)(next (r) & 0x7FFFFF));
 		VectorSet (tr.plane.normal, 0, 0, 1);
 		return tr;
 	}
-	tr.fraction = below (&r, 4) == 0 ? 0 : from_bits (0x3F7FFFFF & (uint32_t)(next (&r) | 0x3000000));
+	tr.fraction = below (r, 4) == 0 ? 0 : from_bits (0x3F7FFFFF & (uint32_t)(next (r) | 0x3000000));
 	for (i = 0; i < 3; i++)
-		tr.endpos[i] = some_float (&r, 100, 40);
-	some_normal (&r, &tr);
+		tr.endpos[i] = some_float (r, 100, 40);
+	some_normal (r, &tr);
 	return tr;
+}
+
+static trace_t world_trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
+{
+	rng_t	r;
+
+	r.s = fold (fold (fold (fold (0x5645484943ULL, start), mins), maxs), end);
+	return world_answer (&r, start, end);
+}
+
+static trace_t world_shape (const vec3_t start, const vec3_t end, const cmshape_t *shape, int mask, int mover)
+{
+	const cmobox_t	*box = shape->box;
+	rng_t			r;
+	int				i;
+
+	if (!box)
+	{	// a sphere: its radius's bits
+		const vec3_t	radius = { shape->radius, 0, 0 };
+
+		r.s = fold (fold (fold (0x535048455245ULL, start), end), radius);
+	}
+	else
+	{
+		r.s = fold (fold (fold (fold (0x4F5249454E54ULL, start), end), box->mins), box->maxs);
+		for (i = 0; i < 3; i++)
+			r.s = fold (r.s, box->axis[i]);
+	}
+	r.s = scramble (scramble (r.s ^ (uint32_t)mask) ^ (uint32_t)mover);
+	return world_answer (&r, start, end);
 }
 
 static int world_pointcontents (vec3_t point)
@@ -206,6 +261,7 @@ typedef struct
 	pmstep_t	step;
 	pmwide_t	w;
 	pmstate_t	state;
+	pmworld_t	world;
 } tape_step_t;
 
 // a car standing on a floor at 0 with zeros in its record, full throttle ahead
@@ -219,6 +275,8 @@ static void base_record (tape_step_t *t, int mode)
 	t->pm.cmd.forwardmove = 400;
 	t->pm.trace = world_trace;
 	t->pm.pointcontents = world_pointcontents;
+	t->world.trace_shape = world_shape;
+	t->world.mover = -1;
 	t->state.mode = mode;
 }
 
@@ -433,7 +491,7 @@ static qboolean step (movecode_t *m, tape_step_t *t)
 		memset (t->state.words, 0, sizeof(t->state.words));
 		t->state.mode = t->pm.s.pm_type;
 	}
-	return Movecode_Run (m, &t->pm, &t->step, &t->state, why, sizeof(why));
+	return Movecode_Run (m, &t->pm, &t->step, &t->state, &t->world, why, sizeof(why));
 }
 
 typedef struct
@@ -502,6 +560,28 @@ static trace_t floor_trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
 	return tr;
 }
 
+// the floor's answer to a box turned to any axes or a sphere: the box's lowest corner, or the sphere's lowest point, is
+// what meets it
+static trace_t floor_shape (const vec3_t start, const vec3_t end, const cmshape_t *shape, int mask, int mover)
+{
+	const cmobox_t	*box = shape->box;
+	vec3_t			mins = { 0, 0, 0 }, maxs = { 0, 0, 0 }, from, to;
+	float			a, b;
+	int				i;
+
+	if (!box)
+		mins[2] = -shape->radius;
+	for (i = 0; box && i < 3; i++)
+	{
+		a = box->mins[i] * box->axis[i][2];
+		b = box->maxs[i] * box->axis[i][2];
+		mins[2] += a < b ? a : b;
+	}
+	VectorCopy (start, from);
+	VectorCopy (end, to);
+	return floor_trace (from, mins, maxs, to);
+}
+
 // count commands of 25 ms on the floor with the given command, from where t is; the record kept, or zeroed before each
 static void drive (movecode_t *m, tape_step_t *t, int count, int forward, int side, qboolean keep)
 {
@@ -522,6 +602,7 @@ static void on_floor (tape_step_t *t, int mode)
 {
 	base_record (t, mode);
 	t->pm.trace = floor_trace;
+	t->world.trace_shape = floor_shape;
 }
 
 static float speed_of (const tape_step_t *t)
@@ -532,6 +613,12 @@ static float speed_of (const tape_step_t *t)
 static float word_float (const pmstate_t *state, int i)
 {
 	return from_bits ((uint32_t)state->words[i]);
+}
+
+// the true position (the origin written and the record's remainder), units
+static float true_at (const tape_step_t *t, int axis)
+{
+	return t->pm.s.origin[axis] / 8.0f + word_float (&t->state, WORD_POSREM + axis);
 }
 
 // ---- the cases ----
@@ -657,6 +744,171 @@ static void test_bike_leans (void)
 	TEST_MSG ("lean %.3f (roll %.1f) turning, %.4f straight on", turning, roll, straight);
 }
 
+// ---- a ramp: solid below z = 0, and below the slope z = (x - RAMP_X0) / 4 up to the platform at RAMP_TOP ----
+
+// the shape's lowest reach along the unit n: a box's support of its corners, from mins, maxs and axes; a sphere's
+// radius
+static float low_along (const float *n, const cmshape_t *shape)
+{
+	const cmobox_t	*box = shape->box;
+	float			low = 0, a, b;
+	int				i;
+
+	if (!box)
+		return -shape->radius;
+	for (i = 0; i < 3; i++)
+	{
+		float	along = DotProduct (n, box->axis[i]);
+
+		a = box->mins[i] * along;
+		b = box->maxs[i] * along;
+		low += a < b ? a : b;
+	}
+	return low;
+}
+
+// how far above the ramp the shape is when its origin is at p: clear of the floor and of the slope or the platform
+// (the planes moved out by the shape: a sphere meets the crest's edge a little early)
+static float ramp_gap (const vec3_t p, const cmshape_t *shape, vec3_t normal)
+{
+	static const float	up[3] = { 0, 0, 1 }, slope[3] = { -0.2425356f, 0, 0.9701425f };	// the slope's unit normal
+	float	flat = p[2] + low_along (up, shape);
+	float	ramp = DotProduct (slope, p) + 0.2425356f * RAMP_X0 + low_along (slope, shape);
+	float	top = p[2] - RAMP_TOP + low_along (up, shape);
+
+	if (flat <= (ramp > top ? ramp : top))
+	{
+		VectorSet (normal, 0, 0, 1);
+		return flat;
+	}
+	if (ramp > top)
+		VectorCopy (slope, normal);
+	else
+		VectorSet (normal, 0, 0, 1);
+	return ramp > top ? ramp : top;
+}
+
+static int	ramp_solid;		// ramp_sweep's answers that start inside the solid
+static int	ramp_boxes;		// ramp_trace's calls with a box of some size: the body's, which must be oriented
+static int	ramp_oriented_calls;
+
+// a shape swept from start to end: where the gap above the ramp first goes below 0 (found by sampling, then halving)
+static trace_t ramp_sweep (const vec3_t start, const vec3_t end, const cmshape_t *shape)
+{
+	trace_t	tr;
+	vec3_t	p, normal;
+	float	lo = 0, hi = 1, t;
+	int		i, k;
+
+	memset (&tr, 0, sizeof(tr));
+	tr.surface = &world_surface;
+	tr.fraction = 1;
+	VectorCopy (end, tr.endpos);
+	if (ramp_gap (start, shape, normal) < 0)
+	{
+		ramp_solid++;
+		tr.startsolid = true;
+		tr.fraction = 0;
+		VectorCopy (start, tr.endpos);
+		VectorCopy (normal, tr.plane.normal);
+		tr.contents = CONTENTS_SOLID;
+		return tr;
+	}
+	for (k = 1; k <= 64; k++)
+	{
+		for (i = 0; i < 3; i++)
+			p[i] = start[i] + (float)k / 64 * (end[i] - start[i]);
+		if (ramp_gap (p, shape, normal) < 0)
+		{
+			hi = (float)k / 64;
+			lo = (float)(k - 1) / 64;
+			break;
+		}
+	}
+	if (hi == 1 && lo == 0)
+		return tr;
+	for (k = 0; k < 24; k++)
+	{
+		t = (lo + hi) / 2;
+		for (i = 0; i < 3; i++)
+			p[i] = start[i] + t * (end[i] - start[i]);
+		if (ramp_gap (p, shape, normal) < 0)
+			hi = t;
+		else
+			lo = t;
+	}
+	for (i = 0; i < 3; i++)
+	{
+		tr.endpos[i] = start[i] + lo * (end[i] - start[i]);
+		p[i] = start[i] + hi * (end[i] - start[i]);
+	}
+	ramp_gap (p, shape, tr.plane.normal);
+	tr.fraction = lo;
+	tr.contents = CONTENTS_SOLID;
+	tr.ent = (struct edict_s *)&world_ents[0];
+	return tr;
+}
+
+// an upright box: one with identity axes
+static void upright (cmobox_t *box, cmshape_t *shape, const vec3_t mins, const vec3_t maxs)
+{
+	memset (box, 0, sizeof(*box));
+	VectorSet (box->axis[0], 1, 0, 0);
+	VectorSet (box->axis[1], 0, 1, 0);
+	VectorSet (box->axis[2], 0, 0, 1);
+	VectorCopy (mins, box->mins);
+	VectorCopy (maxs, box->maxs);
+	shape->box = box;
+	shape->radius = 0;
+}
+
+static trace_t ramp_trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
+{
+	cmobox_t	box;
+	cmshape_t	shape;
+
+	if (mins[0] || mins[1] || mins[2] || maxs[0] || maxs[1] || maxs[2])
+		ramp_boxes++;
+	upright (&box, &shape, mins, maxs);
+	return ramp_sweep (start, end, &shape);
+}
+
+static trace_t ramp_shape (const vec3_t start, const vec3_t end, const cmshape_t *shape, int mask, int mover)
+{
+	ramp_oriented_calls += shape->box != NULL;
+	return ramp_sweep (start, end, shape);
+}
+
+// the bike at full throttle from rest on the flat, over the ramp's foot and its crest and on to the platform: it ends
+// at the platform's height, 24.25 above it (the body rides that far above the ground), and no sweep of any step
+// starts inside the solid
+static void test_bike_climbs (void)
+{
+	tape_step_t	t;
+	movecode_t	*m;
+	float		z;
+	int			i;
+
+	Fake_Reset ();
+	m = open_module ();
+	TEST_ASSERT (m != NULL);
+	base_record (&t, MODE_BIKE);
+	t.pm.trace = ramp_trace;
+	t.world.trace_shape = ramp_shape;
+	t.pm.s.origin[0] = 64 * 8;
+	ramp_solid = ramp_boxes = ramp_oriented_calls = 0;
+	for (i = 0; i < 260; i++)
+		drive (m, &t, 1, 400, 0, true);
+	Movecode_Close (m);
+	z = t.pm.s.origin[2] / 8.0f;
+	TEST_CHECK (t.pm.s.origin[0] > (RAMP_X1 + 64) * 8);
+	TEST_CHECK (z > RAMP_TOP + 23 && z < RAMP_TOP + 26);
+	TEST_CHECK (ramp_solid == 0);
+	TEST_CHECK (ramp_oriented_calls > 0 && ramp_boxes == 0);
+	TEST_MSG ("ends at x %.1f, z %.2f, speed %.1f; %d traces from a solid; %d oriented sweeps, %d upright boxes",
+		t.pm.s.origin[0] / 8.0f, z, speed_of (&t), ramp_solid, ramp_oriented_calls, ramp_boxes);
+}
+
 // the largest finite floats in every float a trace gives
 static trace_t largest_trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
 {
@@ -670,6 +922,15 @@ static trace_t largest_trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end
 	VectorSet (tr.plane.normal, FLT_MAX, f, FLT_MAX);
 	tr.plane.dist = f;
 	return tr;
+}
+
+static trace_t largest_shape (const vec3_t start, const vec3_t end, const cmshape_t *shape, int mask, int mover)
+{
+	vec3_t	mins = { 0, 0, 0 }, maxs = { 0, 0, 0 }, from, to;
+
+	VectorCopy (start, from);
+	VectorCopy (end, to);
+	return largest_trace (from, mins, maxs, to);
 }
 
 static void test_nonfinite_world (void)
@@ -688,6 +949,7 @@ static void test_nonfinite_world (void)
 	{
 		random_record (&r, &t);
 		t.pm.trace = largest_trace;
+		t.world.trace_shape = largest_shape;
 		refused += !step (m, &t);
 		bad += Movecode_StateRefused (m, t.state.words) != -1;
 	}
@@ -696,7 +958,9 @@ static void test_nonfinite_world (void)
 	TEST_MSG ("%d steps refused, %d records with a word that is not finite", refused, bad);
 }
 
-static int	floor_traces;		// floor_trace's calls, through counted_trace
+static int	floor_traces;		// floor_trace's and floor_shape's calls, through counted_trace and counted_shape
+// counted_shape's calls: boxes, and spheres of a wheel's and of the head's radius
+static int	floor_bodies, floor_wheels, floor_heads;
 
 static trace_t counted_trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
 {
@@ -704,8 +968,19 @@ static trace_t counted_trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end
 	return floor_trace (start, mins, maxs, end);
 }
 
+static trace_t counted_shape (const vec3_t start, const vec3_t end, const cmshape_t *shape, int mask, int mover)
+{
+	floor_traces++;
+	floor_bodies += shape->box != NULL;
+	floor_wheels += !shape->box && shape->radius == WHEEL_RADIUS;
+	floor_heads += !shape->box && shape->radius == HEAD_RADIUS;
+	return floor_shape (start, end, shape, mask, mover);
+}
+
 // a step's traces as the server's movement watch reads them (Movecode_Traces): every one of the step counted, none of the
-// step before, the last one and its end, and on the floor a stopped one on the floor's plane
+// step before, the last one and its end, and on the floor a stopped one on the floor's plane. The bike's sweeps: for
+// each of the body's (kp_trace_oriented, one a substep: two in a command of 25 ms), one of its head's and one of each
+// wheel's (kp_trace_sphere)
 static void test_step_traces (void)
 {
 	const movecode_traces_t	*tr;
@@ -719,17 +994,413 @@ static void test_step_traces (void)
 	TEST_ASSERT (m != NULL);
 	on_floor (&t, MODE_BIKE);
 	t.pm.trace = counted_trace;
+	t.world.trace_shape = counted_shape;
 	for (i = 0; i < 3; i++)
 	{
-		floor_traces = 0;
+		floor_traces = floor_bodies = floor_wheels = floor_heads = 0;
 		drive (m, &t, 1, 400, 0, true);
 		tr = Movecode_Traces (m);
 		TEST_CHECK (tr->traces > 0 && tr->traces == floor_traces);
+		TEST_CHECK (floor_bodies == 2 && floor_heads == floor_bodies && floor_wheels == 2 * floor_bodies);
+		TEST_MSG ("%d body sweeps, %d of the head, %d of the wheels", floor_bodies, floor_heads, floor_wheels);
 		end = tr->ends[(tr->traces - 1) % MOVECODE_ENDS];
 		TEST_CHECK (tr->last.endpos[0] == end[0] && tr->last.endpos[1] == end[1] && tr->last.endpos[2] == end[2]);
 		TEST_CHECK (tr->stopped && tr->stop.fraction < 1 && tr->stop.normal[2] == 1);
 		TEST_MSG ("step %d: %d traces, %d counted", i, tr->traces, floor_traces);
 	}
+	Movecode_Close (m);
+}
+
+// ---- a world of upright blocks (wheel_kerb, head_crash): a floor below z = 0, and what a case adds ----
+
+#define MAX_SWEEPS		8192		// the wheels' sweeps block_shape keeps
+#define BLOCKS_FAR		4096		// the floor and the blocks reach this far
+#define RUN_UP			64			// where a ride starts: x, units
+#define KERB_X			512			// a kerb's or a step's face; the bike starts RUN_UP, its front wheel's sphere 30 on
+#define KERB_HEIGHT		6			// below a wheel's radius and the body box's lift
+#define OVERHANG_X		1024		// the overhang's face
+#define OVERHANG_Z		80			// its underside: above the body's box's top, below the head's centre
+
+_Static_assert (OVERHANG_Z > BODY_BOTTOM + BODY_TOP + 1 && OVERHANG_Z < BODY_BOTTOM + HEAD_HEIGHT,
+	"the overhang passes over the body's box and meets the head's face");
+#define CRAWL			100			// units a second: a crawl holds the throttle only below this speed
+#define FLAT_OUT		0			// a ride that holds the throttle at every speed
+#define SHALLOW_YAW		4			// degrees: the bike's heading toward the overhang's side
+
+typedef struct
+{
+	vec3_t	mins, maxs;
+} block_t;
+
+typedef struct
+{
+	float		height;			// a wheel's sphere's lowest point where it stopped
+	float		nz;				// the answer's normal's z
+	qboolean	hit;
+} wheel_sweep_t;
+
+#define GROUND	{ { -BLOCKS_FAR, -BLOCKS_FAR, -64 }, { BLOCKS_FAR, BLOCKS_FAR, 0 } }	// the floor, one brush
+
+static const block_t	*blocks;		// the case's world
+static int				num_blocks;
+static wheel_sweep_t	sweeps[MAX_SWEEPS];		// in order: a step's front wheel's, then its rear wheel's
+static int				num_sweeps;
+
+// how far the shape at p is from b (below 0: inside it), and the unit normal from b toward it: a sphere's distance
+// less its radius, a box's largest separation along the world's axes (the upright bounds of its corners)
+static float block_gap (const block_t *b, const vec3_t p, const cmshape_t *shape, vec3_t normal)
+{
+	float	lo, hi, below, above, gap = -FLT_MAX;
+	vec3_t	d;
+	double	len;
+	int		i, j;
+
+	VectorSet (normal, 0, 0, 1);
+	if (!shape->box)
+	{
+		for (i = 0; i < 3; i++)
+			d[i] = p[i] < b->mins[i] ? p[i] - b->mins[i] : p[i] > b->maxs[i] ? p[i] - b->maxs[i] : 0;
+		len = sqrt ((double)DotProduct (d, d));
+		if (len > 0)
+			VectorScale (d, (float)(1 / len), normal);
+		return (float)len - shape->radius;
+	}
+	for (i = 0; i < 3; i++)
+	{
+		lo = hi = p[i];
+		for (j = 0; j < 3; j++)
+		{
+			float	a = shape->box->mins[j] * shape->box->axis[j][i], c = shape->box->maxs[j] * shape->box->axis[j][i];
+
+			lo += a < c ? a : c;
+			hi += a < c ? c : a;
+		}
+		below = b->mins[i] - hi;
+		above = lo - b->maxs[i];
+		if ((below > above ? below : above) > gap)
+		{
+			gap = below > above ? below : above;
+			VectorClear (normal);
+			normal[i] = below > above ? -1 : 1;
+		}
+	}
+	return gap;
+}
+
+// the shape's gap to the nearest block, and the normal there
+static float world_gap (const vec3_t p, const cmshape_t *shape, vec3_t normal)
+{
+	float	best = FLT_MAX, gap;
+	vec3_t	n;
+	int		i;
+
+	for (i = 0; i < num_blocks; i++)
+	{
+		gap = block_gap (&blocks[i], p, shape, n);
+		if (gap < best)
+		{
+			best = gap;
+			VectorCopy (n, normal);
+		}
+	}
+	return best;
+}
+
+// the point fraction f of the way from start to end
+static void along (const vec3_t start, const vec3_t end, float f, vec3_t p)
+{
+	int		i;
+
+	for (i = 0; i < 3; i++)
+		p[i] = start[i] + f * (end[i] - start[i]);
+}
+
+// a shape swept from start to end: where its gap first goes below KPM_TRACE_STOP (it stops that far before a block, as
+// the engine's sweep stops before a brush), or below the start's when that is less (found by sampling, then halving),
+// so that a sweep from a surface along it or away is not stopped; one that starts inside a block stops at once, a start
+// in a solid
+static trace_t block_sweep (const vec3_t start, const vec3_t end, const cmshape_t *shape)
+{
+	trace_t	tr;
+	vec3_t	p, normal;
+	float	lo = 0, hi = 0, mid, gap, stop;
+	int		k;
+
+	memset (&tr, 0, sizeof(tr));
+	tr.surface = &world_surface;
+	tr.fraction = 1;
+	VectorCopy (end, tr.endpos);
+	gap = world_gap (start, shape, normal);
+	stop = gap < 0 ? 0 : gap < KPM_TRACE_STOP ? gap : KPM_TRACE_STOP;
+	for (k = 1; gap >= stop && k <= 64; k++)
+	{
+		lo = hi;
+		hi = (float)k / 64;
+		along (start, end, hi, p);
+		gap = world_gap (p, shape, normal);
+	}
+	if (gap >= stop)
+		return tr;
+	for (k = 0; hi > 0 && k < 24; k++)
+	{
+		mid = (lo + hi) / 2;
+		along (start, end, mid, p);
+		if (world_gap (p, shape, normal) < stop)
+			hi = mid;
+		else
+			lo = mid;
+	}
+	along (start, end, hi, p);
+	world_gap (p, shape, tr.plane.normal);
+	along (start, end, lo, tr.endpos);
+	tr.fraction = lo;
+	tr.startsolid = world_gap (start, shape, normal) < 0;
+	tr.allsolid = tr.startsolid && world_gap (end, shape, normal) < 0;
+	tr.contents = CONTENTS_SOLID;
+	tr.ent = (struct edict_s *)&world_ents[0];
+	return tr;
+}
+
+static trace_t block_trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
+{
+	cmobox_t	box;
+	cmshape_t	shape;
+
+	upright (&box, &shape, mins, maxs);
+	return block_sweep (start, end, &shape);
+}
+
+// a sweep of the world; a wheel's is kept in sweeps
+static trace_t block_shape (const vec3_t start, const vec3_t end, const cmshape_t *shape, int mask, int mover)
+{
+	trace_t	tr = block_sweep (start, end, shape);
+
+	if (!shape->box && shape->radius == WHEEL_RADIUS && num_sweeps < MAX_SWEEPS)
+	{
+		sweeps[num_sweeps].height = tr.endpos[2] - WHEEL_RADIUS;
+		sweeps[num_sweeps].nz = tr.plane.normal[2];
+		sweeps[num_sweeps].hit = tr.fraction < 1;
+		num_sweeps++;
+	}
+	return tr;
+}
+
+// the world of count blocks; no sweeps kept yet
+static void set_blocks (const block_t *world, int count)
+{
+	blocks = world;
+	num_blocks = count;
+	num_sweeps = 0;
+}
+
+// the bike standing on the floor at (x, y), heading yaw degrees from x, in the world of blocks
+static void on_blocks (tape_step_t *t, float x, float y, float yaw)
+{
+	base_record (t, MODE_BIKE);
+	t->pm.trace = block_trace;
+	t->world.trace_shape = block_shape;
+	t->pm.s.origin[0] = (short)(x * 8);
+	t->pm.s.origin[1] = (short)(y * 8);
+	t->pm.cmd.angles[1] = (short)(yaw * 65536 / 360);
+}
+
+typedef struct
+{
+	int		solid;			// the traces that started or stayed inside a solid
+	int		crashes;		// the commands after which CRASHED was set
+	float	speed;			// the greatest speed, units a second
+} ride_t;
+
+// count commands of 25 ms, full throttle while the bike is slower than top (FLAT_OUT: always), adding to what r saw
+static void ride_blocks (movecode_t *m, tape_step_t *t, int count, float top, ride_t *r)
+{
+	int		i;
+
+	for (i = 0; i < count; i++)
+	{
+		drive (m, t, 1, top == FLAT_OUT || speed_of (t) < top ? 400 : 0, 0, true);
+		r->solid += Movecode_Traces (m)->startsolid + Movecode_Traces (m)->allsolid;
+		r->crashes += (t->state.words[WORD_CONTACT] & CRASHED) != 0;
+		if (speed_of (t) > r->speed)
+			r->speed = speed_of (t);
+	}
+}
+
+// the front wheel's ground over the kerb, from its sweeps: the largest change between two steps, how many steps it
+// rose over, the least normal's z it met, and the last
+static void front_wheel (float *largest, int *rising, float *least, float *last)
+{
+	float	prev = 0;
+	int		i;
+
+	*largest = *last = 0;
+	*least = 1;
+	*rising = 0;
+	for (i = 0; i + 1 < num_sweeps; i += 2)
+	{
+		const wheel_sweep_t	*w = &sweeps[i];
+
+		if (!w->hit)
+			continue;
+		if (i && fabsf (w->height - prev) > *largest)
+			*largest = fabsf (w->height - prev);
+		*rising += w->height > prev + 0.01f && w->height > 0.1f;
+		if (w->nz < *least)
+			*least = w->nz;
+		prev = w->height;
+		*last = w->nz;
+	}
+}
+
+// the bike from rest at a step of height, crawling or (fast) at full throttle: a step lower than a wheel's radius it
+// climbs; a higher one stops it crawling, short of the step and on the floor, and crashes it at speed
+static void step_met (movecode_t *m, int height, int fast)
+{
+	const block_t	step[2] = { GROUND, { { KERB_X, -BLOCKS_FAR, 0 }, { BLOCKS_FAR, BLOCKS_FAR, (float)height } } };
+	tape_step_t		t;
+	ride_t			r;
+	float			z;
+
+	set_blocks (step, 2);
+	on_blocks (&t, RUN_UP, 0, 0);
+	memset (&r, 0, sizeof(r));
+	ride_blocks (m, &t, 240, fast ? FLAT_OUT : CRAWL, &r);
+	z = true_at (&t, 2);
+	if (height < WHEEL_RADIUS)
+		TEST_CHECK_ (r.crashes == 0 && z > height + 24, "a step of %d is climbed", height);
+	else if (!fast)
+		TEST_CHECK_ (r.crashes == 0 && z < 25 && true_at (&t, 0) < KERB_X, "a step of %d stops a crawl", height);
+	else
+		TEST_CHECK_ (r.crashes > 0, "a step of %d crashes the bike at speed", height);
+	TEST_MSG ("step %d, %s: at x %.1f, z %.2f, speed up to %.1f, %d commands crashed", height,
+		fast ? "at speed" : "crawling", true_at (&t, 0), z, r.speed, r.crashes);
+}
+
+// the bike over a kerb lower than a wheel's radius, crawling: its front wheel's ground rises smoothly (over several
+// steps, none more than half the kerb), its normal tilts at the lip and comes back, no sweep starts in a solid, and it
+// ends on the kerb, its body's bottom a quarter unit above it. Across a seam of two floor brushes nothing changes: the
+// same ride on a floor of one brush ends in the same state. The fake world answers each block on its own and has no
+// seam of its own, so this shows only that the module does not depend on how the floor is split (the engine's sphere
+// at a seam: loader.cmodel.cm_strace's chained sweeps). Steps of 4 and 12 it climbs at speed; at steps of 14 and 18
+// (above a wheel's radius) it stops crawling, short of the step and on the floor, and crashes at speed
+static void test_wheel_kerb (void)
+{
+	static const block_t	kerb[2] = { GROUND, { { KERB_X, -BLOCKS_FAR, 0 }, { BLOCKS_FAR, BLOCKS_FAR, KERB_HEIGHT } } };
+	static const block_t	seam[2] = { { { -BLOCKS_FAR, -BLOCKS_FAR, -64 }, { KERB_X, BLOCKS_FAR, 0 } },
+		{ { KERB_X, -BLOCKS_FAR, -64 }, { BLOCKS_FAR, BLOCKS_FAR, 0 } } };
+	static const block_t	one_floor[1] = { GROUND };
+	static const int		heights[4] = { 4, 12, 14, 18 };
+	tape_step_t	t, one;
+	ride_t		r;
+	movecode_t	*m;
+	float		largest, least, last, z;
+	int			i, k, rising;
+
+	Fake_Reset ();
+	m = open_module ();
+	TEST_ASSERT (m != NULL);
+
+	set_blocks (kerb, 2);
+	on_blocks (&t, RUN_UP, 0, 0);
+	memset (&r, 0, sizeof(r));
+	ride_blocks (m, &t, 400, CRAWL, &r);
+	front_wheel (&largest, &rising, &least, &last);
+	z = true_at (&t, 2);
+	TEST_CHECK (largest <= KERB_HEIGHT / 2.0f && rising >= 3 && least < 0.9f && last == 1 && r.solid == 0
+		&& r.crashes == 0 && r.speed < CRASH_SPEED && true_at (&t, 0) > KERB_X + 64 && z > KERB_HEIGHT + 24
+		&& z < KERB_HEIGHT + 24.5f);
+	TEST_MSG ("speed %.1f; the front wheel rose over %d steps, by %.2f at most, normal z %.3f at least, %.3f at the end; "
+		"ends at x %.1f, z %.2f; %d traces from a solid", r.speed, rising, largest, least, last, true_at (&t, 0), z,
+		r.solid);
+
+	// the seam: the floor as two brushes, then as one, the same ride
+	set_blocks (seam, 2);
+	on_blocks (&t, RUN_UP, 0, 0);
+	memset (&r, 0, sizeof(r));
+	ride_blocks (m, &t, 200, FLAT_OUT, &r);
+	set_blocks (one_floor, 1);
+	on_blocks (&one, RUN_UP, 0, 0);
+	ride_blocks (m, &one, 200, FLAT_OUT, &r);
+	TEST_CHECK (!memcmp (t.pm.s.origin, one.pm.s.origin, sizeof(t.pm.s.origin))
+		&& !memcmp (t.pm.s.velocity, one.pm.s.velocity, sizeof(t.pm.s.velocity))
+		&& !memcmp (t.state.words, one.state.words, sizeof(t.state.words)));
+	TEST_CHECK (true_at (&t, 0) > KERB_X + 64);
+	TEST_MSG ("over the seam: at x %.2f, on one brush at %.2f", true_at (&t, 0), true_at (&one, 0));
+
+	for (i = 0; i < 4; i++)
+		for (k = 0; k < 2; k++)
+			step_met (m, heights[i], k);
+	Movecode_Close (m);
+}
+
+// crawling into the overhang of face (its two blocks), the bike's head blocks it without a crash
+static void head_crawls (movecode_t *m, const block_t *face)
+{
+	tape_step_t	t;
+	ride_t		r;
+
+	set_blocks (face, 2);
+	on_blocks (&t, OVERHANG_X - 200, 0, 0);
+	memset (&r, 0, sizeof(r));
+	ride_blocks (m, &t, 400, CRAWL, &r);
+	TEST_CHECK (r.crashes == 0 && r.speed < CRASH_SPEED && true_at (&t, 0) > OVERHANG_X - HEAD_RADIUS - 0.5f
+		&& true_at (&t, 0) < OVERHANG_X - HEAD_RADIUS);
+	TEST_MSG ("crawling, up to %.1f units a second: at x %.3f", r.speed, true_at (&t, 0));
+}
+
+// the bike at full throttle heading SHALLOW_YAW toward an overhang's side: its head meets the side at speed, at an
+// impact speed below the crash's
+static void head_brushes (movecode_t *m)
+{
+	static const block_t	side[2] = { GROUND, { { -BLOCKS_FAR, 64, OVERHANG_Z }, { BLOCKS_FAR, BLOCKS_FAR, BLOCKS_FAR } } };
+	tape_step_t	t;
+	ride_t		r;
+
+	set_blocks (side, 2);
+	on_blocks (&t, RUN_UP, 0, SHALLOW_YAW);
+	memset (&r, 0, sizeof(r));
+	ride_blocks (m, &t, 120, FLAT_OUT, &r);
+	TEST_CHECK (r.crashes == 0 && r.speed > 2 * CRASH_SPEED && fabsf (true_at (&t, 1) - (64 - HEAD_RADIUS)) < 1);
+	TEST_MSG ("along the side, up to %.1f units a second: at x %.1f, y %.3f", r.speed, true_at (&t, 0), true_at (&t, 1));
+}
+
+// the bike's head under an overhang whose underside is above the body's box and below the head. At speed the head
+// meets its face: a crash, the bike stopped where the head met it (its head's radius short of the face) and held there
+// with the throttle on, then let go; crawling into it, the head blocks it without a crash; brushing the overhang's
+// side at speed at a shallow angle, the impact speed is below the crash's: no crash where the head meets it
+static void test_head_crash (void)
+{
+	static const block_t	face[2] = { GROUND, { { OVERHANG_X, -BLOCKS_FAR, OVERHANG_Z },
+		{ BLOCKS_FAR, BLOCKS_FAR, BLOCKS_FAR } } };
+	tape_step_t	t;
+	ride_t		r;
+	movecode_t	*m;
+	float		at, held;
+	int			i;
+
+	Fake_Reset ();
+	m = open_module ();
+	TEST_ASSERT (m != NULL);
+
+	set_blocks (face, 2);
+	on_blocks (&t, RUN_UP, 0, 0);
+	memset (&r, 0, sizeof(r));
+	for (i = 0; i < 400 && !r.crashes; i++)
+		ride_blocks (m, &t, 1, FLAT_OUT, &r);
+	at = true_at (&t, 0);
+	TEST_CHECK (r.crashes == 1 && r.speed > CRASH_SPEED && at > OVERHANG_X - HEAD_RADIUS - 0.5f
+		&& at < OVERHANG_X - HEAD_RADIUS && t.pm.s.velocity[0] == 0 && word_float (&t.state, WORD_VELREM) == 0);
+	TEST_MSG ("crashed at %.1f units a second, at x %.3f", r.speed, at);
+	ride_blocks (m, &t, 20, FLAT_OUT, &r);		// half a second, the throttle held
+	held = true_at (&t, 0);
+	TEST_CHECK (r.crashes == 21 && held == at);
+	TEST_MSG ("held at x %.3f, %d commands crashed", held, r.crashes);
+	ride_blocks (m, &t, 40, FLAT_OUT, &r);		// the hold over
+	TEST_CHECK (!(t.state.words[WORD_CONTACT] & CRASHED) && r.crashes < 61 && true_at (&t, 0) < OVERHANG_X - HEAD_RADIUS);
+	TEST_MSG ("after the hold at %.3f, %d commands crashed", true_at (&t, 0), r.crashes);
+
+	head_crawls (m, face);
+	head_brushes (m);
 	Movecode_Close (m);
 }
 
@@ -740,7 +1411,10 @@ TEST_LIST = {
 	{ "three_cars", test_three_cars },
 	{ "record_matters", test_record_matters },
 	{ "bike_leans", test_bike_leans },
+	{ "bike_climbs", test_bike_climbs },
 	{ "nonfinite_world", test_nonfinite_world },
 	{ "step_traces", test_step_traces },
+	{ "wheel_kerb", test_wheel_kerb },
+	{ "head_crash", test_head_crash },
 	{ NULL, NULL }
 };

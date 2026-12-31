@@ -15,9 +15,9 @@ See the GNU General Public License for more details.
 // movecode_wamr.c: the WebAssembly runtime seam (movecode_rt.h) on WAMR's fast interpreter, the only engine file that
 // includes its headers
 //
-// The runtime is started at the first load (the system allocator, its log off, the two host calls registered for every
-// module) and stays started. A function handle is an index into the module's table of looked-up exports, which is looked
-// up again in each new instance, so handles stay good across Mcrt_Reset.
+// The runtime is started at the first load (the system allocator, its log off, the four host calls registered for
+// every module) and stays started. A function handle is an index into the module's table of looked-up exports, which is
+// looked up again in each new instance, so handles stay good across Mcrt_Reset.
 #include "qcommon.h"
 #include "kpmovecode.h"
 #include "movecode_rt.h"
@@ -108,6 +108,36 @@ static void Mcrt_NativeTrace (wasm_exec_env_t env, uint64_t *slots)
 		wasm_runtime_set_exception (instance, "host call " KPM_IMPORT_TRACE " refused");
 }
 
+// a host call on a record in the module's memory, (offset, length): kp_trace_sphere's when sphere, else
+// kp_trace_oriented's
+static void Mcrt_NativeRecord (wasm_exec_env_t env, const uint64_t *slots, qboolean sphere)
+{
+	wasm_module_inst_t	instance = wasm_runtime_get_module_inst (env);
+	mcrt_t				*rt = Mcrt_Caller (instance);
+	uint32_t			args[2], size;
+	byte				*memory;
+	int					(*call) (void *, const uint32_t *, byte *, uint32_t);
+
+	if (!rt)
+		return;
+	call = sphere ? rt->host.trace_sphere : rt->host.trace_oriented;
+	memory = Mcrt_Memory (rt, &size);
+	Mcrt_Args (slots, args, 2);
+	if (!memory || call (rt->ctx, args, memory, size))
+		wasm_runtime_set_exception (instance, sphere ? "host call " KPM_IMPORT_TRACE_SPHERE " refused" :
+			"host call " KPM_IMPORT_TRACE_ORIENTED " refused");
+}
+
+static void Mcrt_NativeTraceOriented (wasm_exec_env_t env, uint64_t *slots)
+{
+	Mcrt_NativeRecord (env, slots, false);
+}
+
+static void Mcrt_NativeTraceSphere (wasm_exec_env_t env, uint64_t *slots)
+{
+	Mcrt_NativeRecord (env, slots, true);
+}
+
 static void Mcrt_NativePointContents (wasm_exec_env_t env, uint64_t *slots)
 {
 	wasm_module_inst_t	instance = wasm_runtime_get_module_inst (env);
@@ -130,6 +160,8 @@ static void Mcrt_NativePointContents (wasm_exec_env_t env, uint64_t *slots)
 static NativeSymbol	mcrt_natives[] = {
 	{ KPM_IMPORT_TRACE, (void *)Mcrt_NativeTrace, "(ffffffffffffii)", NULL },
 	{ KPM_IMPORT_POINTCONTENTS, (void *)Mcrt_NativePointContents, "(fff)i", NULL },
+	{ KPM_IMPORT_TRACE_ORIENTED, (void *)Mcrt_NativeTraceOriented, "(ii)", NULL },
+	{ KPM_IMPORT_TRACE_SPHERE, (void *)Mcrt_NativeTraceSphere, "(ii)", NULL },
 };
 
 /*

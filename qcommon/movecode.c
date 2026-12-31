@@ -43,6 +43,7 @@ struct movecode_s
 	int32_t			stack;
 	qboolean		running;				// a step is in the module: still set at the next step, it was left by longjmp
 	pmove_t			*pm;					// the world of the step running, NULL between steps
+	const pmworld_t	*world;					// the world of its shaped traces (NULL: they trap), NULL between steps
 	int				numtokens;				// tokens given by the step's traces; token n is tokens[n - 1]
 	struct edict_s	*tokens[KPM_MAX_TOKENS];
 	char			hostwhy[MOVECODE_WHY];	// why the step's last host call was refused
@@ -51,6 +52,7 @@ struct movecode_s
 	kpm_decl_t		decl;					// checked; without the export no mode is listed (every type runs, 0 to
 											// PM_FREEZE may be written), KPM_NUM_VALUES values are read, no words kept
 	int				words;					// the state record's words, decl's floats and integers together
+	int				imports;				// the host calls the module imports (Movecode_ImportBit's bits)
 };
 
 // the step's output fields that are 32-bit integers, and their ranges; on a wide step every value of a wide field is in
@@ -154,6 +156,27 @@ static void MC_Tally (movecode_traces_t *t, const trace_t *tr, const vec3_t star
 	}
 }
 
+// the answer to a trace of the step, as the module sees it: the entity it hit becomes the step's next token
+static void MC_TraceRecord (movecode_t *m, const trace_t *tr, kpm_trace_t *out)
+{
+	memset (out, 0, sizeof(*out));
+	out->allsolid = tr->allsolid != 0;
+	out->startsolid = tr->startsolid != 0;
+	out->fraction = tr->fraction;
+	VectorCopy (tr->endpos, out->endpos);
+	VectorCopy (tr->plane.normal, out->normal);
+	out->dist = tr->plane.dist;
+	out->plane_type = tr->plane.type;
+	out->signbits = tr->plane.signbits;
+	out->contents = tr->contents;
+	out->surface_flags = tr->surface ? tr->surface->flags : 0;
+	if (tr->ent)
+	{
+		m->tokens[m->numtokens++] = tr->ent;
+		out->ent = m->numtokens;
+	}
+}
+
 // KPM_IMPORT_TRACE: the record's place and the tokens left are checked before the world is asked
 static int MC_Trace (void *ctx, const uint32_t args[14], byte *memory, uint32_t memsize)
 {
@@ -179,23 +202,143 @@ static int MC_Trace (void *ctx, const uint32_t args[14], byte *memory, uint32_t 
 
 	tr = m->pm->trace (start, mins, maxs, end);
 	MC_Tally (&m->traces, &tr, start, mins, maxs, end);
-	memset (&out, 0, sizeof(out));
-	out.allsolid = tr.allsolid != 0;
-	out.startsolid = tr.startsolid != 0;
-	out.fraction = tr.fraction;
-	VectorCopy (tr.endpos, out.endpos);
-	VectorCopy (tr.plane.normal, out.normal);
-	out.dist = tr.plane.dist;
-	out.plane_type = tr.plane.type;
-	out.signbits = tr.plane.signbits;
-	out.contents = tr.contents;
-	out.surface_flags = tr.surface ? tr.surface->flags : 0;
-	if (tr.ent)
-	{
-		m->tokens[m->numtokens++] = tr.ent;
-		out.ent = m->numtokens;
-	}
+	MC_TraceRecord (m, &tr, &out);
 	memcpy (memory + offset, &out, sizeof(out));
+	return 0;
+}
+
+// whether each axis is of unit length and each pair is at right angles, within KPM_AXIS_TOLERANCE
+static qboolean MC_Axes (const float axis[3][3])
+{
+	int		i, j;
+
+	for (i = 0 ; i < 3 ; i++)
+		for (j = i ; j < 3 ; j++)
+			if (!(fabsf (DotProduct (axis[i], axis[j]) - (i == j)) <= KPM_AXIS_TOLERANCE))
+				return false;
+	return true;
+}
+
+// checks the oriented trace's record in kpmovecode.h's order: 0 with its start, end and box filled, or -1 with the
+// reason kept
+static int MC_OrientedRecord (movecode_t *m, const kpm_trace_oriented_t *rec, vec3_t start, vec3_t end, cmobox_t *box)
+{
+	uint32_t	words[21];		// the record's floats as bits, up to mask
+	int			i;
+
+	_Static_assert (offsetof (kpm_trace_oriented_t, mask) == sizeof(words),
+		"the record's floats are the words before mask");
+	memcpy (words, rec, sizeof(words));
+
+	if (!MC_Floats (words, start, 3, KPM_MAX_COORD) || !MC_Floats (words + 3, end, 3, KPM_MAX_COORD))
+		return MC_Refuse (m, "%s: a coordinate that is not a number from %d to %d", KPM_IMPORT_TRACE_ORIENTED,
+			-KPM_MAX_COORD, KPM_MAX_COORD);
+	if (!MC_Floats (words + 6, box->mins, 3, KPM_MAX_EXTENT) || !MC_Floats (words + 9, box->maxs, 3, KPM_MAX_EXTENT))
+		return MC_Refuse (m, "%s: a box value that is not a number from %d to %d", KPM_IMPORT_TRACE_ORIENTED,
+			-KPM_MAX_EXTENT, KPM_MAX_EXTENT);
+	for (i = 0 ; i < 3 ; i++)
+		if (box->mins[i] > box->maxs[i])
+			return MC_Refuse (m, "%s: mins[%d] of %g is above maxs[%d] of %g", KPM_IMPORT_TRACE_ORIENTED, i,
+				box->mins[i], i, box->maxs[i]);
+	for (i = 0 ; i < 3 ; i++)
+		if (!MC_Floats (words + 12 + 3 * i, box->axis[i], 3, 2))
+			return MC_Refuse (m, "%s: an axis component that is not a number from -2 to 2", KPM_IMPORT_TRACE_ORIENTED);
+	if (!MC_Axes (box->axis))
+		return MC_Refuse (m, "%s: the axes are not of unit length and at right angles within %g",
+			KPM_IMPORT_TRACE_ORIENTED, (double)KPM_AXIS_TOLERANCE);
+	return 0;
+}
+
+// the checks kp_trace_oriented and kp_trace_sphere share, in kpmovecode.h's order. args is the record's offset and
+// length in the module's memory, size what its length must be; kind names the traces in a refusal. 0, or -1 with the
+// reason kept
+static int MC_RecordBegin (movecode_t *m, const char *name, const char *kind, uint32_t size, const uint32_t args[2],
+	uint32_t memsize)
+{
+	uint32_t	offset = args[0], length = args[1];
+
+	if (!m->pm)
+		return MC_Refuse (m, "%s called outside a step", name);
+	if (!m->world || !m->world->trace_shape)
+		return MC_Refuse (m, "%s: the step has no world for %s traces", name, kind);
+	if (length != size || (uint64_t)offset + length > memsize)
+		return MC_Refuse (m, "%s: a record of %u bytes at %u (%d bytes inside the memory of %u)", name, length, offset,
+			(int)size, memsize);
+	if (m->numtokens == KPM_MAX_TOKENS)
+		return MC_Refuse (m, "%s: the step's %d entity tokens are used up", name, KPM_MAX_TOKENS);
+	return 0;
+}
+
+// the world's answer to the shape swept from start to end, counted in the step and written as a kpm_trace_t at out
+static void MC_RecordAnswer (movecode_t *m, const cmshape_t *shape, const vec3_t start, const vec3_t end, int mask,
+	byte *out)
+{
+	vec3_t		mins, maxs;
+	kpm_trace_t	rec;
+	trace_t		tr;
+
+	if (shape->box)
+	{
+		VectorCopy (shape->box->mins, mins);
+		VectorCopy (shape->box->maxs, maxs);
+	}
+	else
+	{
+		VectorSet (mins, -shape->radius, -shape->radius, -shape->radius);
+		VectorSet (maxs, shape->radius, shape->radius, shape->radius);
+	}
+	tr = m->world->trace_shape (start, end, shape, mask, m->world->mover);
+	MC_Tally (&m->traces, &tr, start, mins, maxs, end);
+	MC_TraceRecord (m, &tr, &rec);
+	memcpy (out, &rec, sizeof(rec));
+}
+
+// KPM_IMPORT_TRACE_ORIENTED: the checks run in kpmovecode.h's order, and only the record's out is written
+static int MC_TraceOriented (void *ctx, const uint32_t args[2], byte *memory, uint32_t memsize)
+{
+	movecode_t				*m = ctx;
+	kpm_trace_oriented_t	rec;
+	cmobox_t				box = { 0 };
+	cmshape_t				shape = { &box, 0 };
+	vec3_t					start, end;
+
+	if (MC_RecordBegin (m, KPM_IMPORT_TRACE_ORIENTED, "oriented", sizeof(rec), args, memsize))
+		return -1;
+
+	memcpy (&rec, memory + args[0], sizeof(rec));
+	if (MC_OrientedRecord (m, &rec, start, end, &box))
+		return -1;
+
+	MC_RecordAnswer (m, &shape, start, end, rec.mask, memory + args[0] + offsetof (kpm_trace_oriented_t, out));
+	return 0;
+}
+
+// KPM_IMPORT_TRACE_SPHERE: the checks run in kpmovecode.h's order, and only the record's out is written
+static int MC_TraceSphere (void *ctx, const uint32_t args[2], byte *memory, uint32_t memsize)
+{
+	movecode_t			*m = ctx;
+	kpm_trace_sphere_t	rec;
+	cmshape_t			shape = { NULL, 0 };
+	uint32_t			words[7];		// the record's floats as bits, up to mask
+	vec3_t				start, end;
+
+	_Static_assert (offsetof (kpm_trace_sphere_t, mask) == sizeof(words),
+		"the record's floats are the words before mask");
+	if (MC_RecordBegin (m, KPM_IMPORT_TRACE_SPHERE, "sphere", sizeof(rec), args, memsize))
+		return -1;
+
+	memcpy (&rec, memory + args[0], sizeof(rec));
+	memcpy (words, &rec, sizeof(words));
+	if (!MC_Floats (words, start, 3, KPM_MAX_COORD) || !MC_Floats (words + 3, end, 3, KPM_MAX_COORD))
+		return MC_Refuse (m, "%s: a coordinate that is not a number from %d to %d", KPM_IMPORT_TRACE_SPHERE,
+			-KPM_MAX_COORD, KPM_MAX_COORD);
+	if (!MC_Floats (words + 6, &shape.radius, 1, KPM_MAX_EXTENT) || shape.radius < 0)
+		return MC_Refuse (m, "%s: a radius that is not a number from 0 to %d", KPM_IMPORT_TRACE_SPHERE,
+			KPM_MAX_EXTENT);
+	if (shape.radius == 0)
+		shape.radius = 0;		// -0.0 as +0
+
+	MC_RecordAnswer (m, &shape, start, end, rec.mask, memory + args[0] + offsetof (kpm_trace_sphere_t, out));
 	return 0;
 }
 
@@ -365,12 +508,14 @@ Movecode_Open
 */
 movecode_t *Movecode_Open (const byte *data, int length, char *why, int whysize)
 {
-	static const mcrt_host_t	host = { MC_Trace, MC_PointContents };
+	static const mcrt_host_t	host = { MC_Trace, MC_PointContents, MC_TraceOriented, MC_TraceSphere };
 	movecode_t					*m;
+	int							imports;
 
-	if (!Movecode_Check (data, length, why, whysize))
+	if (!Movecode_Check (data, length, &imports, why, whysize))
 		return NULL;
 	m = Z_Malloc (sizeof(*m));
+	m->imports = imports;
 	m->rt = Mcrt_Load (data, length, &host, m, why, whysize);
 	if (!m->rt || !MC_Start (m, why, whysize))
 	{
@@ -605,7 +750,8 @@ static qboolean MC_Take (movecode_t *m, pmove_t *pm, pmstep_t *step, pmstate_t *
 Movecode_Run
 =================
 */
-qboolean Movecode_Run (movecode_t *m, pmove_t *pm, pmstep_t *step, pmstate_t *state, char *why, int whysize)
+qboolean Movecode_Run (movecode_t *m, pmove_t *pm, pmstep_t *step, pmstate_t *state, const pmworld_t *world,
+	char *why, int whysize)
 {
 	byte		*memory = MC_Restore (m, why, whysize);
 	qboolean	called;
@@ -615,6 +761,7 @@ qboolean Movecode_Run (movecode_t *m, pmove_t *pm, pmstep_t *step, pmstate_t *st
 	MC_Write (m, memory, pm, step, state);
 
 	m->pm = pm;
+	m->world = world;
 	m->numtokens = 0;
 	m->traces.traces = m->traces.startsolid = m->traces.allsolid = 0;
 	m->traces.stopped = false;
@@ -622,6 +769,7 @@ qboolean Movecode_Run (movecode_t *m, pmove_t *pm, pmstep_t *step, pmstate_t *st
 	called = MC_Call (m, m->move, NULL, why, whysize);
 	m->running = false;
 	m->pm = NULL;
+	m->world = NULL;
 	return called && MC_Take (m, pm, step, state, why, whysize);
 }
 
@@ -703,4 +851,14 @@ Movecode_Declares
 qboolean Movecode_Declares (const movecode_t *m)
 {
 	return m->declares;
+}
+
+/*
+=================
+Movecode_Imports
+=================
+*/
+qboolean Movecode_Imports (const movecode_t *m, const char *name)
+{
+	return (m->imports & Movecode_ImportBit (name)) != 0;
 }

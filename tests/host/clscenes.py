@@ -5149,3 +5149,83 @@ def kpnp_vehicle_bike_chase() -> Scene:
     s = vehicle_drive(kpnp_vehicle_bike_chase, PM_BIKE)
     s.sv(ENTER, "ps", "pm_flags", PMF_CHASECAM)
     return s
+
+
+# a floor, a ramp that rises 64 units over x 256 to 512, a platform from there on and walls: x 0 to 1,280, y 0 to 256
+MAP_RAMP = "gen_ramp"
+
+
+@scene
+def kpnp_vehicle_oriented() -> Scene:
+    """The example vehicle module's body is swept as a box turned with the vehicle (kp_trace_oriented), so the bike
+    drives up a ramp whose crest meets the side of a separate platform brush, over the crest onto the platform, and
+    through a turn to the left that brings its body against the wall: the server runs the module over KPNP and the
+    local client predicts every command with it, through the oriented sweeps of its own world (the snapshot's
+    entities and the map). The prediction misses nothing: cl_showmiss is on after the placement, as in
+    kpnp_vehicle, and no line of it may appear. The twin is the local protocol 32 client, which predicts with the
+    module and its oriented sweeps too. The prints pin where the view is (viewpos): on the floor at the start, on the
+    platform past the crest in the turn, and at the wall twice, 40 frames apart, where the bike has stopped; on the
+    platform the view is 64 units higher, the platform's height."""
+    s = new_kpnp(kpnp_vehicle_oriented, frames=620)
+    s.map = MAP_RAMP
+    with_vehicle(s)
+    in_vehicle(s, PM_BIKE, VEHICLE_START)
+    s.cl(130, "set cl_showmiss 1")
+    for frame, command in (
+        (135, "viewpos"),
+        (140, "+forward"),
+        (360, "+moveleft"),
+        (400, "viewpos"),
+        (470, "-moveleft"),
+        (500, "-forward"),
+    ):
+        s.cl(frame, command)
+    s.cl(560, "viewpos")
+    s.cl(600, "viewpos")
+    s.prints += ["(64 128 64) : 0", "(1068 148 128) : 0", "(1249 197 128) : 0"]
+    s.never.append("prediction miss")
+    return s
+
+
+# a floor, a kerb 6 units high across the path at x 320, a deck 6 high from x 400 to a ledge at 720, a beam across the
+# path at x 1,024 (its underside 80 above the floor, its top 96) and the end wall at 1,280; y 0 to 256: kerb.py of
+# tests/replay/gen
+MAP_KERB = "gen_kerb"
+
+
+@scene
+def kpnp_vehicle_sphere() -> Scene:
+    """The example vehicle module's wheels are spheres swept down (kp_trace_sphere) and its rider's head is a sphere
+    swept along each step: on gen_kerb the bike rides at full throttle over a kerb lower than its wheels, up onto the
+    deck, along it and off its ledge, then into a beam whose underside is above the body's box and below the head, at
+    speed: the head meets the beam's face and the module crashes the bike there, short of the beam, where the body
+    alone would have passed under it, and holds it a second: the throttle is let go and back is held during the hold,
+    and the bike does not move until the hold ends, then reverses. The server runs the module over KPNP and the local
+    client predicts every command with it, through the sphere sweeps of its own world: the prediction misses nothing,
+    through the kerb, the ledge, the crash and the reverse (cl_showmiss is on after the placement, as in kpnp_vehicle,
+    and no line of it may appear). The twin is the local protocol 32 client, which predicts with the module and its
+    sphere sweeps too. viewpos pins where the view is: at the foot, before the throttle; on the deck (6 units higher);
+    past the ledge, back on the floor; stopped short of the beam, the beam's face a head's radius ahead; during the
+    hold, back held, at the same place; and after the hold, back still held, farther from the beam."""
+    s = new_kpnp(kpnp_vehicle_sphere, frames=580)
+    s.map = MAP_KERB
+    with_vehicle(s)
+    in_vehicle(s, PM_BIKE, VEHICLE_START)
+    s.cl(130, "set cl_showmiss 1")
+    for frame, command in (
+        (135, "viewpos"),  # at the foot
+        (140, "+forward"),
+        (290, "viewpos"),  # on the deck
+        (360, "viewpos"),  # past the ledge
+        (400, "viewpos"),  # stopped short of the beam (the crash is about 250 frames after the throttle)
+        (405, "-forward"),
+        (410, "+back"),
+        (460, "viewpos"),  # held, back held: at the stop (the hold is 100 frames)
+        (540, "viewpos"),  # after the hold, back still held: reversed, a smaller x
+        (550, "-back"),
+    ):
+        s.cl(frame, command)
+    # the foot, the deck, past the ledge, the stop (12 short of the beam at x 1,024; in the hold too), reversed
+    s.prints += ["(64 128 64) : 0", "(464 128 70) : 0", "(829 128 64) : 0", "(1012 128 64) : 0", "(993 128 64) : 0"]
+    s.never.append("prediction miss")
+    return s

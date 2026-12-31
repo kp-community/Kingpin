@@ -45,6 +45,7 @@ static struct
 	byte		*file;			// the module's bytes as read (FS_LoadFile), for the clients that fetch it
 	int			length;
 	byte		hash[SHA256_BYTES];
+	pmshapefn_t	trace_shape;	// the server's world for the module's shaped traces; NULL: none
 	movewatch_player_t	who;			// the player whose command runs, for the movement watch; who.record NULL: none
 	const int	*values;		// the movement values of the player whose command runs (borrowed from its slot); NULL: none
 	pmstate_t	*state;			// its movement state record (borrowed from its slot); NULL: none
@@ -56,10 +57,10 @@ static struct
 								// local client
 } ml_server;
 
-// the engine's own step as a step function; it reads and keeps no state record. Only the hovercar on the ground and
-// the bike set the vehicle angles: for any other type PM_Step copies what an earlier vehicle step left, so they are
-// cleared
-static void Movelevel_Native (pmove_t *pm, pmstep_t *step, pmstate_t *state)
+// the engine's own step as a step function; it reads and keeps no state record and traces no shape. Only
+// the hovercar on the ground and the bike set the vehicle angles: for any other type PM_Step copies what an
+// earlier vehicle step left, so they are cleared
+static void Movelevel_Native (pmove_t *pm, pmstep_t *step, pmstate_t *state, const pmworld_t *world)
 {
 	PM_Step (pm, step);
 	if (pm->s.pm_type != PM_HOVERCAR_GROUND && pm->s.pm_type != PM_BIKE)
@@ -157,9 +158,9 @@ static void Movelevel_Failed (mlmodule_t *m, const pmove_t *pm, const pmstep_t *
 
 // runs one step in m and returns which kind ran. A movement type the module does not run gets the engine's own step.
 // The module steps a copy of state (NULL: none), kept only if the step succeeds; a failed step holds the player in
-// place
+// place. The module's shaped traces go through world (NULL: they trap)
 static movewatch_ran_t Movelevel_Run (mlmodule_t *m, pmove_t *pm, pmstep_t *step, pmstate_t *state, qboolean server,
-	const movewatch_player_t *who)
+	const movewatch_player_t *who, const pmworld_t *world)
 {
 	char		why[MOVELEVEL_WHY];
 	pmstate_t	stepped;
@@ -167,12 +168,12 @@ static movewatch_ran_t Movelevel_Run (mlmodule_t *m, pmove_t *pm, pmstep_t *step
 	Movelevel_StateFor (state, pm->s.pm_type);
 	if (!Movecode_Runs (m->code, pm->s.pm_type))
 	{
-		Movelevel_Native (pm, step, state);
+		Movelevel_Native (pm, step, state, world);
 		return MOVEWATCH_PMOVE;
 	}
 	if (state)
 		stepped = *state;
-	if (Movecode_Run (m->code, pm, step, state ? &stepped : NULL, why, sizeof(why)))
+	if (Movecode_Run (m->code, pm, step, state ? &stepped : NULL, world, why, sizeof(why)))
 	{
 		if (state)
 			*state = stepped;
@@ -187,14 +188,15 @@ static movewatch_ran_t Movelevel_Run (mlmodule_t *m, pmove_t *pm, pmstep_t *step
 static void Movelevel_ServerRun (pmove_t *pm, pmstep_t *step, pmstate_t *state, const movewatch_player_t *who)
 {
 	movewatch_step_t	s;
+	pmworld_t			world = { ml_server.trace_shape, who && who->record ? who->slot : -1 };
 
 	if (!who || !who->record)
 	{
-		Movelevel_Run (&ml_server.m, pm, step, state, true, who);
+		Movelevel_Run (&ml_server.m, pm, step, state, true, who, &world);
 		return;
 	}
 	Movewatch_Before (&s, pm, step, state);
-	s.ran = Movelevel_Run (&ml_server.m, pm, step, state, true, who);
+	s.ran = Movelevel_Run (&ml_server.m, pm, step, state, true, who, &world);
 	if (s.ran != MOVEWATCH_PMOVE)
 		s.traces = Movecode_Traces (ml_server.m.code);
 	Movelevel_ServerRecords (&s.values, &s.words);
@@ -309,7 +311,7 @@ static qboolean Movelevel_ServerLoad (mlload_t *load)
 	return true;
 }
 
-pmovefn_t Movelevel_ServerStart (const char *path)
+pmovefn_t Movelevel_ServerStart (const char *path, pmshapefn_t trace_shape)
 {
 	mlload_t	load;
 	qboolean	loaded;
@@ -320,6 +322,7 @@ pmovefn_t Movelevel_ServerStart (const char *path)
 	Movelevel_LoadBegin (&load, LA_SERVER, "server", path);
 	loaded = Movelevel_ServerLoad (&load);
 	Movelevel_LoadEnd (&load, loaded);
+	ml_server.trace_shape = trace_shape;
 	return loaded ? Movelevel_Server : Pmove;
 }
 
@@ -330,6 +333,7 @@ void Movelevel_ServerStop (void)
 		FS_FreeFile (ml_server.file);
 	ml_server.file = NULL;
 	ml_server.length = 0;
+	ml_server.trace_shape = NULL;
 	Movelevel_ServerPlayer (NULL, false, NULL, NULL);
 	memset (&ml_server.local, 0, sizeof(ml_server.local));
 }
@@ -372,7 +376,7 @@ void Movelevel_ServerStep (pmove_t *pm, pmstep_t *step, pmstate_t *state, const 
 	if (ml_server.m.code)
 		Movelevel_ServerRun (pm, step, state, who);
 	else
-		Movelevel_Native (pm, step, state);
+		Movelevel_Native (pm, step, state, NULL);
 }
 
 qboolean Movelevel_ServerRecords (int *values, int *words)
@@ -405,6 +409,11 @@ qboolean Movelevel_ServerRuns (int pm_type)
 int Movelevel_ServerStateFloats (void)
 {
 	return ml_server.m.code ? Movecode_StateFloats (ml_server.m.code) : 0;
+}
+
+qboolean Movelevel_ServerImports (const char *name)
+{
+	return ml_server.m.code && Movecode_Imports (ml_server.m.code, name);
 }
 
 const char *Movelevel_ServerMovement (const byte **id, int *idlen)
@@ -464,9 +473,9 @@ static mlmodule_t *Movelevel_ClientModule (void)
 	return Movelevel_LocalModule () ? &ml_server.m : &ml_client.m;
 }
 
-static void Movelevel_ClientStep (pmove_t *pm, pmstep_t *step, pmstate_t *state)
+static void Movelevel_ClientStep (pmove_t *pm, pmstep_t *step, pmstate_t *state, const pmworld_t *world)
 {
-	Movelevel_Run (Movelevel_ClientModule (), pm, step, state, false, NULL);
+	Movelevel_Run (Movelevel_ClientModule (), pm, step, state, false, NULL, world);
 }
 
 void Movelevel_ClientLocal (qboolean local)

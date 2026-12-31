@@ -189,6 +189,7 @@ void CL_PredictMovement (void)
 	in.move = Movelevel_Client (cl_predict->value != 0);
 	in.trace = CL_PMTrace;
 	in.pointcontents = CL_PMpointcontents;
+	in.world = (pmworld_t){ CL_PMShapeTrace, cl.playernum };
 
 	if (!CL_Predict (&in, &cl.pred) && cl_showmiss->value)
 		Com_Printf ("exceeded CMD_BACKUP\n");
@@ -230,6 +231,23 @@ trace_t		CL_PMTrace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)
 
 	CL_WorldView (&w);
 	return CL_WorldTrace (&w, start, mins, maxs, end, &clip);
+}
+
+/*
+================
+CL_PMShapeTrace
+
+A movement module's shaped trace: the map and the solid entities other than the moving player, both stopping the shape
+at mask.
+================
+*/
+trace_t		CL_PMShapeTrace (const vec3_t start, const vec3_t end, const cmshape_t *shape, int mask, int mover)
+{
+	cl_world_t	w;
+	cl_clip_t	clip = {mask, mask, mover + 1};
+
+	CL_WorldView (&w);
+	return CL_WorldShapeTrace (&w, start, end, shape, &clip);
 }
 
 int		CL_PMpointcontents (vec3_t point)

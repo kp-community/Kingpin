@@ -33,9 +33,23 @@ int			fake_wall_contents;
 float		fake_slab_x, fake_slab_x2;
 int			fake_slab_contents;
 vec3_t		fake_box_mins, fake_box_maxs;
+fake_shapecall_t	fake_shapecalls[FAKE_MAX_SHAPECALLS];
+int			fake_shapecall_count;
+
+#define FAKE_MAX_SHAPEANSWERS	16
+
+typedef struct
+{
+	int		headnode;
+	float	fraction;
+	int		contents;
+	qboolean	startsolid, allsolid;
+} fake_shapeanswer_t;
 
 static fake_box_t	fake_boxes[FAKE_MAX_BOXES];
 static int			fake_box_count;
+static fake_shapeanswer_t	fake_shapeanswers[FAKE_MAX_SHAPEANSWERS];
+static int			fake_shapeanswer_count;
 
 void FakeCM_Reset (void)
 {
@@ -47,6 +61,37 @@ void FakeCM_Reset (void)
 	VectorClear (fake_box_maxs);
 	memset (fake_boxes, 0, sizeof(fake_boxes));
 	fake_box_count = 0;
+	memset (fake_shapecalls, 0, sizeof(fake_shapecalls));
+	fake_shapecall_count = 0;
+	fake_shapeanswer_count = 0;
+}
+
+void FakeCM_ShapeAnswer (int headnode, float fraction, int contents)
+{
+	if (fake_shapeanswer_count == FAKE_MAX_SHAPEANSWERS)
+		Com_Error (ERR_FATAL, "FakeCM_ShapeAnswer: too many answers");
+	fake_shapeanswers[fake_shapeanswer_count].headnode = headnode;
+	fake_shapeanswers[fake_shapeanswer_count].fraction = fraction;
+	fake_shapeanswers[fake_shapeanswer_count].contents = contents;
+	fake_shapeanswers[fake_shapeanswer_count].startsolid = fake_shapeanswers[fake_shapeanswer_count].allsolid = false;
+	fake_shapeanswer_count++;
+}
+
+void FakeCM_ShapeSolid (int headnode, qboolean allsolid)
+{
+	int		i;
+
+	for (i = 0 ; i < fake_shapeanswer_count ; i++)
+	{
+		if (fake_shapeanswers[i].headnode != headnode)
+			continue;
+		fake_shapeanswers[i].startsolid = true;
+		fake_shapeanswers[i].allsolid = allsolid;
+		if (allsolid)
+			fake_shapeanswers[i].fraction = 0;
+		return;
+	}
+	Com_Error (ERR_FATAL, "FakeCM_ShapeSolid: no answer for head node %i", headnode);
 }
 
 int FakeCM_Box (vec3_t mins, vec3_t maxs, int contents)
@@ -198,4 +243,70 @@ int CM_TransformedPointContents (vec3_t p, int headnode, vec3_t origin, vec3_t a
 			return 0;
 	}
 	return b->contents;
+}
+
+// the call recorded, and the answer the test gave for its head node: a hit at that fraction along the sweep, or a miss
+static trace_t fake_shape (const fake_shapecall_t *made)
+{
+	trace_t	t;
+	int		i, j;
+
+	if (fake_shapecall_count == FAKE_MAX_SHAPECALLS)
+		Com_Error (ERR_FATAL, "fake_shape: too many calls");
+	fake_shapecalls[fake_shapecall_count++] = *made;
+
+	memset (&t, 0, sizeof(t));
+	t.fraction = 1;
+	VectorCopy (made->end, t.endpos);
+	for (i = 0 ; i < fake_shapeanswer_count ; i++)
+	{
+		if (fake_shapeanswers[i].headnode != made->headnode)
+			continue;
+		t.fraction = fake_shapeanswers[i].fraction;
+		t.contents = fake_shapeanswers[i].contents;
+		t.startsolid = fake_shapeanswers[i].startsolid;
+		t.allsolid = fake_shapeanswers[i].allsolid;
+		t.plane.normal[0] = -1;
+		for (j = 0 ; j < 3 ; j++)
+			t.endpos[j] = made->start[j] + (made->end[j] - made->start[j]) * t.fraction;
+		break;
+	}
+	return t;
+}
+
+// the shape's box when it has one, else its radius, into the call
+static void fake_shape_of (const cmshape_t *shape, fake_shapecall_t *call)
+{
+	if (shape->box)
+		call->box = *shape->box;
+	else
+	{
+		call->sphere = true;
+		call->radius = shape->radius;
+	}
+}
+
+trace_t CM_ShapeTrace (const vec3_t start, const vec3_t end, const cmshape_t *shape, int headnode, int brushmask)
+{
+	fake_shapecall_t	call = {false, headnode};
+
+	fake_shape_of (shape, &call);
+	VectorCopy (start, call.start);
+	VectorCopy (end, call.end);
+	call.mask = brushmask;
+	return fake_shape (&call);
+}
+
+trace_t CM_TransformedShapeTrace (const vec3_t start, const vec3_t end, const cmshape_t *shape, int headnode, int brushmask,
+	const vec3_t origin, const vec3_t angles)
+{
+	fake_shapecall_t	call = {true, headnode};
+
+	VectorCopy (origin, call.origin);
+	VectorCopy (angles, call.angles);
+	fake_shape_of (shape, &call);
+	VectorCopy (start, call.start);
+	VectorCopy (end, call.end);
+	call.mask = brushmask;
+	return fake_shape (&call);
 }

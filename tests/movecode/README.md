@@ -19,12 +19,23 @@ fdlibm's notice.
 The example vehicle module (`tests/unit/test_movecode_vehicle.c`, the vehicle scenes) is in `vehicle/`, under the MIT
 licence and with maths of its own, so it can be copied as the start of a module of one's own. It declares two movement
 types, 16 a car and 17 a bike, three movement values (power in kilowatts, weight in kilograms, grip in thousandths; 0
-is the default) and a state record of 14 float and 2 integer words; `vehicle.c`'s first comment says what each word
-holds:
+is the default) and a state record of 15 float and 2 integer words; `vehicle.c`'s first comment says what each word
+holds. It imports `kp_trace_oriented` and `kp_trace_sphere`. The module sweeps its body as a box turned with the
+vehicle (`kp_trace_oriented`: its heading and the ground's pitch and roll). Its wheels are spheres of radius 13, each
+swept straight down (`kp_trace_sphere`): the ground under a wheel is where its sphere comes to rest, which rises
+smoothly over a kerb's lip or a crest, with a normal that turns, where a ray would jump; a wheel rolls onto an edge
+lower than its hub, and an edge as high as the hub or higher is a step too high. The bike's rider has a head, a sphere
+of radius 12 above the body's box, swept along each substep, so a beam the box passes under stops the bike where the
+head meets it. A crash is the module's own decision from a sweep's fraction and normal: when the head, or a wheel at a
+step too high, meets a surface faster than 250 units a second into it (the impact speed, minus the velocity along the
+normal), the vehicle stops, its record's crash bit is set and it is held for a second; slower, its velocity is turned
+along the surface and the rest of that substep's travel is not made. The step's `mins` and `maxs` stay an upright box
+inside the turned one, which other entities and the stuck watch see, so another player can stand in the turned body's
+corners:
 
 | File | What |
 |---|---|
-| `vehicle/vehicle.c` | the module: its declaration, `kp_io_offset`, `kp_decl_offset` and `kp_move`, a bicycle model with slip on rays down from the wheels, the body swept as a box |
+| `vehicle/vehicle.c` | the module: its declaration, `kp_io_offset`, `kp_decl_offset` and `kp_move`, a bicycle model with slip on wheels that are spheres swept down (`kp_trace_sphere`), the body swept as a box turned with the vehicle (`kp_trace_oriented`), the bike rider's head swept as a sphere, and the crash |
 | `vehicle/vmath.c`, `vmath.h` | its sin, cos and atan2 (written for it; their accuracy is in `vmath.c`); sqrt and floor are WebAssembly instructions |
 | `vehicle/vehicle_wasm.h` | the built module as a C header: `vehicle_wasm`, `VEHICLE_WASM_LENGTH` and `VEHICLE_WASM_SHA256`, with the same first comment |
 

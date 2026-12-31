@@ -36,7 +36,7 @@ typedef struct
 } fake_event_t;
 
 #define FAKE_MAX_UNITS	16
-#define FAKE_MAX_EVENTS	1
+#define FAKE_MAX_EVENTS	8
 #define FAKE_MAX_SENT_EVENTS	8
 #define FAKE_MAX_ITEMS	16
 
@@ -47,6 +47,10 @@ typedef struct
 	edict_t		*player;
 	int			acked, interval;
 } fake_ack_t;
+
+// the sentence SV_ClosedLevelText writes, as the engine's does on a KPNP server whose game runs a movement module
+#define FAKE_CLOSED	"This level needs movement-module support: use a Community Kingpin client over KPNP with " \
+						"cl_movecode 1."
 
 extern fake_unit_t	fake_units[FAKE_MAX_UNITS];	// in the order given
 extern int			fake_unit_count;
@@ -65,7 +69,15 @@ extern kpnp_server_event	fake_events[FAKE_MAX_EVENTS];	// what kpnp_server_next_
 extern int			fake_event_count;			// set to 0 once they are all handed out
 extern fake_ack_t	fake_ack;
 extern const char	*fake_software;				// the software text kpnp_server_create was given
+extern qboolean		fake_module;				// what SV_MovementModule answers: the game runs a movement module
+extern qboolean		fake_declares;				// what Movelevel_ServerDeclares answers
+extern const char	*fake_imports;				// the imports Movelevel_ServerImports finds, space-separated, or NULL
+extern const char	*const *fake_hello_ext;		// the extensions every HELLO lists, NULL-terminated, or NULL for none
 extern int			fake_close_count;			// the calls of kpnp_server_close
-extern uint64_t		fake_close_reason;			// the reason of the last call
+extern uint64_t		fake_close_reason;			// the reason of the last
+extern char			fake_close_text[MAX_STRING_CHARS];	// its text
+
+void	FakeSv_Reset (void);					// the module, the HELLO's extensions, the close and the queued events: none
+void	Fake_Connected (uint32_t id);			// queues the library's CONNECTED event of connection id, taken at the next drain
 
 #endif

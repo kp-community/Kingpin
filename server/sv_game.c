@@ -685,7 +685,7 @@ void SV_InitGameProgs (qboolean nogame)
 	import.setmodel = PF_setmodel;
 	import.inPVS = PF_inPVS;
 	import.inPHS = PF_inPHS;
-	import.Pmove = Movelevel_ServerStart (sv_movement->string);
+	import.Pmove = Movelevel_ServerStart (sv_movement->string, SV_MoveShapeTrace);
 
 	import.modelindex = SV_ModelIndex;
 	import.soundindex = SV_SoundIndex;

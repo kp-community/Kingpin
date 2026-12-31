@@ -764,6 +764,7 @@ CMODEL
 
 #include "../qcommon/qfiles.h"
 #include "../qcommon/q_shsys.h"
+#include "../qcommon/cmobox.h"
 
 cmodel_t	*CM_LoadMap (char *name, qboolean clientload, unsigned *checksum);
 void		CM_SourcesChanged (void);
@@ -793,6 +794,22 @@ trace_t		CM_TransformedBoxTrace (vec3_t start, vec3_t end,
 						  vec3_t mins, vec3_t maxs,
 						  int headnode, int brushmask,
 						  vec3_t origin, vec3_t angles);
+
+// a shape swept by CM_ShapeTrace: a box with axes of its own, or a sphere
+typedef struct
+{
+	const cmobox_t	*box;		// a box with axes of its own; NULL: a sphere
+	float			radius;		// with box NULL: the sphere's radius, 0 or more (0: a point)
+} cmshape_t;
+
+// the shape swept from start to end through the tree under headnode, stopped by brushmask: CM_BoxTrace's answer for
+// it, a position test when start equals end; a box of no size and a radius of 0 are a point, answered as CM_BoxTrace
+// answers one
+trace_t		CM_ShapeTrace (const vec3_t start, const vec3_t end, const cmshape_t *shape, int headnode, int brushmask);
+// CM_ShapeTrace through a moved and turned brush model: the points (and a box's axes) are taken into the model's frame
+// and the plane's normal back out; a box hull is not turned
+trace_t		CM_TransformedShapeTrace (const vec3_t start, const vec3_t end, const cmshape_t *shape, int headnode,
+						  int brushmask, const vec3_t origin, const vec3_t angles);
 
 // a row is readable as (CM_NumClusters () + 31) >> 5 four-byte words (SV_FatPVS reads whole words); only the bits of the
 // map's clusters mean anything
@@ -886,9 +903,22 @@ static inline void PM_SetType (pmove_state_t *s, int pm_type)
 	s->pm_type = (pmtype_t)pm_type;	// NOLINT(clang-analyzer-optin.core.EnumCastOutOfRange): a module's own types
 }
 
+// a shape (a box with axes of its own or a sphere) swept from start to end through a step's world, stopped by mask;
+// mover is the moving player's client slot (from 0), whose entity the sweep leaves out, or -1 for a step that is no
+// player's command
+typedef trace_t (*pmshapefn_t) (const vec3_t start, const vec3_t end, const cmshape_t *shape, int mask, int mover);
+
+// the world a step's shaped traces go through, beside pm->trace for its upright ones
+typedef struct
+{
+	pmshapefn_t	trace_shape;	// NULL: a module's oriented and sphere traces trap
+	int			mover;			// the moving player's client slot (from 0); -1: no player's step
+} pmworld_t;
+
 // one movement step: the engine's or a movement module's; state is the player's record, which a module's step reads
-// and writes (NULL: none, the module reads zeros and nothing is kept)
-typedef void (*pmstepfn_t) (pmove_t *pm, pmstep_t *step, pmstate_t *state);
+// and writes (NULL: none, the module reads zeros and nothing is kept); world is the world of a module's shaped traces
+// (NULL allowed: they trap)
+typedef void (*pmstepfn_t) (pmove_t *pm, pmstep_t *step, pmstate_t *state, const pmworld_t *world);
 
 // Pmove with snap_nearest set from step and pm_vehicle_vec copied to it; with step->wide, PM_MoveState on it, not narrow
 void PM_Step (pmove_t *pm, pmstep_t *step);
