@@ -267,20 +267,10 @@ void GL_BindUnit (int unit, int texnum)
 		qglActiveTexture (GLC_TEXTURE0 + gl_state.currenttmu);
 }
 
-void GL_MBind( GLenum target, int texnum )
+void GL_MBind (GLenum target, int texnum)
 {
-	GL_SelectTexture( target );
-	if ( target == GL_TEXTURE0_SGIS )
-	{
-		if ( gl_state.currenttextures[0] == texnum )
-			return;
-	}
-	else
-	{
-		if ( gl_state.currenttextures[1] == texnum )
-			return;
-	}
-	GL_Bind( texnum );
+	GL_SelectTexture (target);
+	GL_Bind (texnum);
 }
 
 #ifdef KP_GL_CHECKS
