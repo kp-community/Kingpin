@@ -204,8 +204,7 @@ def _fence_props(root: Path) -> None:
 def _warp_sky(root: Path) -> None:
     """the textures of world_warp_sky's maps whose .props sets what a warped face takes from it (a flow speed, a
     lighting colour, a blend, an alpha test), and the overlay of gen_warpsky_ovl: a water piece over the brush entity"""
-    water = formats.checker(64, 64, (30, 70, 150), (170, 210, 240), cell=16)
-    write(root, "textures/warpsky/flow.tga", formats.tga(64, 64, water))
+    write(root, "textures/warpsky/flow.tga", texture((30, 70, 150), (170, 210, 240), cell=16))
     write(root, "textures/warpsky/flow.tga.props", b"flow speed = 48\n")
     grey = texture((250, 250, 250), (70, 70, 70), cell=16)
     write(root, "textures/warpsky/tint.tga", grey)
@@ -225,7 +224,7 @@ def _warp_sky(root: Path) -> None:
     )
     z, lo, hi = bsp.WARPSKY_OVERLAY_WATER, 128, 384
     overlay.quad(g, "water", [(lo, lo, z), (hi, lo, z), (hi, hi, z), (lo, hi, z)], (0, 0, 1), material, tile=128.0)
-    write(root, f"maps/{WARPSKY_OVERLAY_MAP}.overlay.glb", overlay.pack(bsp.warpsky_overlay_room(), g))
+    write(root, f"maps/{WARPSKY_OVERLAY_MAP}.overlay.glb", overlay.pack(SCENE_MAPS[WARPSKY_OVERLAY_MAP](), g))
 
 
 REFLECTION_SKY = "genrefl"  # a sky with a window reflection image (env/genreflwinrefl.tga)

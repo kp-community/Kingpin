@@ -994,13 +994,15 @@ class Plate:
 
 
 # a box model's faces in box_tree's order (-x, +x, -y, +y, -z, +z): each one's texture and flags
+ModelRecord = tuple[Vec, Vec, Vec, int, int, int]  # an inline model's bounds, origin, head node, first face, face count
 BoxFaces = Sequence[tuple[str, int]]
 Box = tuple[Vec, Vec, BoxFaces]  # an inline box model: its bounds and its faces
 PLATE_STEP = 256  # the side of the squares a lit wall is cut into, so that each lightmap stays small
 
 
 def tiles(plate: Plate, step: int = PLATE_STEP) -> list[Plate]:
-    """the plate cut into squares of at most `step` units (whole numbers), which share whole edges"""
+    """the plate cut into rectangles of at most `step` units a side, on whole coordinates, so that neighbours share
+    whole edges"""
     u0, u1, v0, v1 = (int(v) for v in plate.rect)
     us, vs = [*range(u0, u1, step), u1], [*range(v0, v1, step), v1]
     return [
@@ -1023,7 +1025,7 @@ def hall(mins: Vec, maxs: Vec, surfaces: Mapping[str, tuple[str, int]]) -> list[
     return plates
 
 
-def _box_model(b: Bsp, mins: Vec, maxs: Vec, kinds: BoxFaces) -> tuple[Vec, Vec, Vec, int, int, int]:
+def _box_model(b: Bsp, mins: Vec, maxs: Vec, kinds: BoxFaces) -> ModelRecord:
     """an inline model that is the box from mins to maxs (box_tree) with the given faces; returns its model record"""
     first = len(b.faces)
     faces = []
@@ -1045,9 +1047,10 @@ def plate_map(
     offset: Vec = (0, 0, 0),
     qbsp: bool = False,
 ) -> bytes:
-    """a map of one room from mins to maxs whose faces are the plates: those on a wall's plane are that wall's, any
-    other plate lies free in the room. The room is one cluster. boxes: inline models *1, *2, ... (box_tree), each a
-    func_wall; offset: the map moved by it (Bsp.shift). qbsp: the QBSP map layout"""
+    """a map of one room from mins to maxs, in one cluster, whose faces are the plates: a plate on a wall's plane is
+    that wall's, any other lies free in the room and has a node of its own, the nodes in rising order of their planes.
+    boxes: inline models *1, *2, ... (box_tree), each a func_wall; offset: the map moved by it (Bsp.shift); qbsp: the
+    QBSP map layout"""
     b = Bsp()
     b.leaf(CONTENTS_SOLID, -1, 0, mins, mins, faces=[])
     b.leaf_brushes[0] = [b.brush((mins[0], mins[1], mins[2] - 16), (maxs[0], maxs[1], mins[2]))]
@@ -1060,14 +1063,15 @@ def plate_map(
         walls.append((axis, maxs[axis], False, groups.pop((axis, maxs[axis]), [])))
     every = sorted(f for fs in [*(w[3] for w in walls), *groups.values()] for f in fs)
     leaves = [b.leaf(0, 0, 1, mins, maxs, faces=every) for _ in range(len(groups) + 1)]
+    # the walls' nodes come first (the world is walked from node 0); wall_chain makes one node for each wall
     first_free = len(b.nodes) + len(walls)
     root = wall_chain(b, walls, first_free if groups else -(leaves[0] + 1), (mins, maxs))
     free = [b.node(axis, dist, mins, maxs, fs) for (axis, dist), fs in groups.items()]
     for k, node in enumerate(free):
         after = free[k + 1] if k + 1 < len(free) else -(leaves[-1] + 1)
-        b.nodes[node].children = [-(leaves[k] + 1), after]
+        b.nodes[node].children = [after, -(leaves[k] + 1)]
     world_faces = len(b.faces)
-    models: list[tuple[Vec, Vec, Vec, int, int, int]] = [(mins, maxs, (0, 0, 0), root, 0, world_faces)]
+    models: list[ModelRecord] = [(mins, maxs, (0, 0, 0), root, 0, world_faces)]
     models += [_box_model(b, bmins, bmaxs, kinds) for bmins, bmaxs, kinds in boxes]
     b.models = models
     ents = '{\n"classname" "worldspawn"\n"sky" "gen"\n}\n'
@@ -1076,10 +1080,7 @@ def plate_map(
     return b.pack(ents + START, ONE_CLUSTER, [(0, 0), (0, 0)], [], qbsp=qbsp)
 
 
-WARPSKY_HALL: tuple[Vec, Vec] = ((0, 0, 0), (1024, 1024, 256))  # gen_warpsky: four bays of 512 x 512 on one floor
-WARPSKY_SLAB = 16  # the height of the two brush entities' slabs in gen_warpsky
-WARPSKY_POOL, WARPSKY_POOL_HEIGHT = 96, 8  # a pool of the first bay: its side, and its height over the floor
-WATER = "gen/water"
+WARPSKY_SLAB = 16  # the height of the brush entities' slabs in gen_warpsky and gen_warpsky_ovl
 
 
 def _plain_hall(mins: Vec, maxs: Vec, floor: tuple[str, int] = ("gen/floor", 0)) -> list[Plate]:
@@ -1089,7 +1090,7 @@ def _plain_hall(mins: Vec, maxs: Vec, floor: tuple[str, int] = ("gen/floor", 0))
 
 
 def _square(at: tuple[float, float], size: float, height: float, texture: str, flags: int) -> Plate:
-    """a horizontal square of that side centred at (x, y), facing up, at that height"""
+    """a horizontal square of side `size` centred at `at` (x, y), facing up, at z = height"""
     x, y = at
     return Plate(2, height, 0, (x - size / 2, x + size / 2, y - size / 2, y + size / 2), texture, flags)
 
@@ -1102,62 +1103,56 @@ def _slab(half: float, top: tuple[str, int]) -> Box:
 
 def warpsky_hall(*, qbsp: bool = False) -> bytes:
     """gen_warpsky: a hall of four bays over one plain floor, each with its own water. Bay 1 (x, y 0..512): two pools,
-    one whose texture's .props sets a flow speed and one whose sets a lighting colour. Bay 2 (x 512..1024, y 0..512): a
-    floor of 256 x 256 that reflects the sky. Bay 3 (x 0..512, y 512..1024): three translucent faces stacked over one
-    another, a trans33 one, one blended and one masked by their textures' .props. Bay 4 (x, y 512..1024): two brush
-    entities, *1 and *2, slabs whose top is a warped face (*2's trans33), both to be moved off their model's origin"""
-    mins, maxs = WARPSKY_HALL
-    pool, rise = WARPSKY_POOL, WARPSKY_POOL_HEIGHT
+    one whose texture's .props sets a flow speed and one whose .props sets a lighting colour. Bay 2 (x 512..1024,
+    y 0..512): a floor of 256 x 256 that reflects the sky. Bay 3 (x 0..512, y 512..1024): three translucent faces
+    stacked over one another, a trans33 one, one blended and one masked by their textures' .props. Bay 4 holds no
+    face: the scene puts the two brush entities there, *1 and *2, slabs built about the origin whose top is a warped
+    face (*2's trans33)"""
+    mins, maxs = (0, 0, 0), (1024, 1024, 256)
+    pool, rise = 96, 8  # a pool's side, and its height over the floor
     plates = _plain_hall(mins, maxs)
     plates += [
         _square((260, 164), pool, rise, "warpsky/flow", SURF_WARP),
         _square((260, 348), pool, rise, "warpsky/tint", SURF_WARP),
-        _square((768, 256), 256, 4, WATER, SURF_WARP | SURF_REFLECT_STRONG),
-        _square((288, 768), 128, 24, WATER, SURF_WARP | SURF_TRANS33),
+        _square((768, 256), 256, 4, "gen/water", SURF_WARP | SURF_REFLECT_STRONG),
+        _square((288, 768), 128, 24, "gen/water", SURF_WARP | SURF_TRANS33),
         _square((320, 768), 128, 48, "warpsky/blend", SURF_WARP),
         _square((352, 768), 128, 72, "warpsky/mask", SURF_WARP | SURF_ALPHA),
     ]
-    boxes = [_slab(48, (WATER, SURF_WARP)), _slab(48, (WATER, SURF_WARP | SURF_TRANS33))]
+    boxes = [_slab(48, ("gen/water", SURF_WARP)), _slab(48, ("gen/water", SURF_WARP | SURF_TRANS33))]
     return plate_map(mins, maxs, plates, boxes=boxes, qbsp=qbsp)
-
-
-WARPSKY_SKY_HALL: tuple[Vec, Vec] = ((0, 0, -128), (1024, 1024, 384))  # gen_warpsky_sky: the eye is at (512, 512, 128)
 
 
 def warpsky_sky(*, qbsp: bool = False) -> bytes:
     """gen_warpsky_sky: a hall whose floor, ceiling and x = 1024 wall are each one large sky face, the other three
     walls plain, so that the eye sees the sky box straight up, straight down and across its edges and corners"""
-    mins, maxs = WARPSKY_SKY_HALL
+    mins, maxs = (0, 0, -128), (1024, 1024, 384)
     sky, wall = ("gen/sky", SURF_SKY), ("gen/wall", 0)
     plates = hall(mins, maxs, {"floor": sky, "ceil": sky, "x0": wall, "x1": sky, "y0": wall, "y1": wall})
     return plate_map(mins, maxs, plates, qbsp=qbsp)
 
 
-WARPSKY_FAR_HALL: tuple[Vec, Vec] = ((0, 0, 0), (512, 512, 160))  # gen_warpsky_far, before FAR_OFFSET moves it
-
-
 def warpsky_far(*, qbsp: bool = False) -> bytes:
     """gen_warpsky_far: a hall far from the origin (FAR_OFFSET) whose floor is one warped face of 8 x 8 pieces"""
-    mins, maxs = WARPSKY_FAR_HALL
-    plates = _plain_hall(mins, maxs, (WATER, SURF_WARP))
+    mins, maxs = (0, 0, 0), (512, 512, 160)
+    plates = _plain_hall(mins, maxs, ("gen/water", SURF_WARP))
     return plate_map(mins, maxs, plates, offset=FAR_OFFSET, qbsp=qbsp)
 
 
 def warpsky_all(*, qbsp: bool = False) -> bytes:
     """gen_warpsky_all: a room of 256 units whose six faces are all warped, and no other face"""
     mins, maxs = (0, 0, 0), (256, 256, 256)
-    warp = (WATER, SURF_WARP)
+    warp = ("gen/water", SURF_WARP)
     plates = hall(mins, maxs, dict.fromkeys(ROOM_WALLS, warp))
     return plate_map(mins, maxs, plates, qbsp=qbsp)
 
 
-WARPSKY_OVERLAY_ROOM: tuple[Vec, Vec] = ((0, 0, 0), (512, 512, 192))  # gen_warpsky_ovl
 WARPSKY_OVERLAY_WATER = 96  # the height of the overlay's water piece in gen_warpsky_ovl
 
 
 def warpsky_overlay_room(*, qbsp: bool = False) -> bytes:
-    """gen_warpsky_ovl: a plain room with a brush entity *1, a slab whose top is a trans66 warped face (at its origin
-    z = 24 it lies under the overlay's water piece at WARPSKY_OVERLAY_WATER)"""
-    mins, maxs = WARPSKY_OVERLAY_ROOM
-    slab = _slab(72, ("warpsky/flow", SURF_WARP | SURF_TRANS66))
-    return plate_map(mins, maxs, _plain_hall(mins, maxs), boxes=[slab], qbsp=qbsp)
+    """gen_warpsky_ovl: a plain room with two brush entities, *1 a slab whose top is a trans66 warped face and *2 one
+    whose top is a plain warped face; the scene puts them under the overlay's water piece (z = WARPSKY_OVERLAY_WATER)"""
+    mins, maxs = (0, 0, 0), (512, 512, 192)
+    slabs = [_slab(72, ("warpsky/flow", SURF_WARP | SURF_TRANS66)), _slab(72, ("warpsky/flow", SURF_WARP))]
+    return plate_map(mins, maxs, _plain_hall(mins, maxs), boxes=slabs, qbsp=qbsp)
