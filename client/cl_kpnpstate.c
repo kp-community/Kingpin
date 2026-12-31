@@ -36,8 +36,10 @@ typedef struct
 static ks_table_t	ks_tables[CLK_MAX_TABLES];
 static int			ks_num_tables;
 
-// the level's part layouts, by number, from KP_part_layouts' entries (count 0: none)
+// the level's part layouts, by number, from KP_part_layouts' entries (count 0: none), and whether the level has
+// already declared a table of that name (only the first is considered)
 static partlayout_t	ks_layouts[PL_TABLE_ENTRIES];
+static qboolean		ks_layouts_seen;
 
 // a snapshot read whole: its entities and their rows (the library fills the rows it holds), and the player; the
 // classes are written by the read and not used (a class this engine has no binding for gives an empty row)
@@ -135,6 +137,7 @@ qboolean CL_KpnpLevel (const kpnp_client_event *ev, clk_close_t *why)
 
 	ks_num_tables = 0;
 	memset (ks_layouts, 0, sizeof(ks_layouts));
+	ks_layouts_seen = false;
 	ks_snap_no = 1;
 	memset (ks_seen, 0, sizeof(ks_seen));
 	memset (ks_snap_ticks, 0, sizeof(ks_snap_ticks));
@@ -198,11 +201,16 @@ static qboolean KS_TableHeld (const msgk_table_t *t, uint64_t entries, clk_close
 	return true;
 }
 
-// prints why and is true when t is KP_part_layouts with more entries than this client holds layouts for; the level
-// then has no layouts and the connection stays
+// true when t is KP_part_layouts and is not bound: any table after the first of that name in a level, or a first one
+// with more entries than this client holds layouts for (for which the client prints why; the connection stays)
 static qboolean KS_LayoutsUnbound (const msgk_table_t *t, uint64_t entries)
 {
-	if (t->table != MSGK_T_PART_LAYOUTS || entries <= PL_TABLE_ENTRIES)
+	if (t->table != MSGK_T_PART_LAYOUTS)
+		return false;
+	if (ks_layouts_seen)
+		return true;
+	ks_layouts_seen = true;
+	if (entries <= PL_TABLE_ENTRIES)
 		return false;
 	Com_Printf ("KPNP: %s of %llu entries is not used: the level has no part layouts here\n", t->name,
 		(unsigned long long)entries);

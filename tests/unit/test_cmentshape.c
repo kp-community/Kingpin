@@ -717,7 +717,12 @@ static void test_clipball (void)
 	TEST_CHECK (c.startout && c.getout && c.hit && c.face == -1);
 	TEST_CHECK_ (c.fraction == (float)((100 - 10.03125) / 200), "fraction %.8f", c.fraction);
 	TEST_CHECK (c.plane.normal[0] == -1 && c.plane.normal[1] == 0 && c.plane.normal[2] == 0);
-	TEST_CHECK_ (c.plane.dist == 10 && c.plane.type == 0 && c.plane.signbits == 1, "dist %g type %d signbits %d",
+	TEST_CHECK_ (c.plane.dist == 10 && c.plane.type == 3 && c.plane.signbits == 1, "dist %g type %d signbits %d",
+		c.plane.dist, c.plane.type, c.plane.signbits);
+	// from +x: positive axial normal (+1, 0, 0) takes axial type 0 and signbits 0
+	clip_ball (100, -100, 0, 10, &c);
+	TEST_CHECK (c.hit && c.plane.normal[0] == 1 && c.plane.normal[1] == 0 && c.plane.normal[2] == 0);
+	TEST_CHECK_ (c.plane.dist == 10 && c.plane.type == 0 && c.plane.signbits == 0, "dist %g type %d signbits %d",
 		c.plane.dist, c.plane.type, c.plane.signbits);
 
 	// off the line: the normal from the centre to the sweep's centre at the contact, not along an axis

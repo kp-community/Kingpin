@@ -40,6 +40,7 @@ See the GNU General Public License for more details.
 //                           255, a layout not defined, outside the window; a refused call keeps
 //   SV_PartLayoutEntries    none 0; layout 1: 2; 255: 256; the highest emptied lowers it           entries
 //   SV_PartLayoutBegin      every layout and number cleared                                        begin
+//   SV_PartLayoutShutdown   every layout and number cleared, LayoutDefine's window closed          shutdown
 //   SV_PartLayoutNumbersClear every number cleared; layouts and the closed window kept             numbers_clear
 //   the level               sv cleared for the next level (serial 0): no layout, entries 0, no     next_level
 //                           number, until the next Begin
@@ -441,6 +442,22 @@ static void test_begin (void)
 	TEST_CHECK (SV_EntityPartLayout (1) == 0 && SV_EntityPartLayout (TEST_EDICTS - 1) == 0);
 }
 
+// shutting the game down clears every layout and number and closes LayoutDefine's window even if SpawnEntities did not
+// return (an error during SpawnEntities)
+static void test_shutdown (void)
+{
+	kp_entity_layout_group_t	g = Group (1);
+
+	Start (TEST_EDICTS);
+	TEST_CHECK (SV_LayoutDefine (3, &g, 1) == KP_ENTITY_OK);
+	TEST_CHECK (SV_LayoutSet (1, 3) == KP_ENTITY_OK);
+	SV_PartLayoutShutdown ();
+	TEST_CHECK (SV_LayoutDefine (2, &g, 1) == KP_ENTITY_BAD_TIME);
+	CheckLayout (3, NULL, 0);
+	TEST_CHECK (SV_PartLayoutEntries () == 0);
+	TEST_CHECK (SV_EntityPartLayout (1) == 0);
+}
+
 // the level's saved entities are read: every entity's number is cleared, and the layouts and the closed window stay
 static void test_numbers_clear (void)
 {
@@ -530,6 +547,7 @@ TEST_LIST =
 	{ "entity_statuses", test_entity_statuses },
 	{ "entries", test_entries },
 	{ "begin", test_begin },
+	{ "shutdown", test_shutdown },
 	{ "numbers_clear", test_numbers_clear },
 	{ "next_level", test_next_level },
 	{ "drop", test_drop },

@@ -118,6 +118,14 @@ void SV_PartLayoutSpawned (void)
 	spl_spawning = false;
 }
 
+void SV_PartLayoutShutdown (void)
+{
+	memset (spl_layouts, 0, sizeof(spl_layouts));
+	memset (spl_entity, 0, sizeof(spl_entity));
+	spl_level = 0;
+	spl_spawning = false;
+}
+
 void SV_PartLayoutNumbersClear (void)
 {
 	memset (spl_entity, 0, sizeof(spl_entity));

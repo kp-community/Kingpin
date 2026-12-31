@@ -46,6 +46,13 @@ qboolean SV_EntityUsed (void)
 	return SV_ExtensionRequested (KP_ENTITY_DRAFT1);
 }
 
+void SV_EntityShutdown (void)
+{
+	SV_EntityDirectionsClear ();
+	SV_EntityShapesClear ();
+	SV_PartLayoutShutdown ();
+}
+
 void SV_EntityFrameEnd (void)
 {
 	int		e, end;
@@ -53,8 +60,8 @@ void SV_EntityFrameEnd (void)
 	if (!SV_EntityUsed () || !ge || !ge->edicts)
 		return;
 	end = ge->num_edicts < MAX_EDICTS ? ge->num_edicts : MAX_EDICTS;
-	for (e = 1; e < end; e++)
-		if (!EDICT_NUM (e)->inuse)
+	for (e = 1; e < MAX_EDICTS; e++)
+		if (e >= end || !EDICT_NUM (e)->inuse)
 		{
 			SV_EntityDirectionDrop (e);
 			SV_EntityShapeDrop (e);

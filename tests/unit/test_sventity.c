@@ -22,12 +22,15 @@ See the GNU General Public License for more details.
 //   SV_EntityRegister   one name, KP_DRAFT_ENTITY_1; size the table's; every call present             registered
 //                       a size that ends inside call k or just before it (call k at k pointers,     cut_short
 //                       k = 1 to ENTITY_CALLS): the calls before k present, k and the later ones
-//                       absent; size 0 and -1: none
+//                       absent; size 0, -1 and a NULL table: none
 //                       each member reaches its call with its arguments and returns its status      members
 //   SV_EntityUsed       the flag SV_ExtensionRequested answers, asked for KP_DRAFT_ENTITY_1         used
-//   SV_EntityFrameEnd   each entity 1 to num_edicts - 1 not in use dropped from the three stores;   frame_end
-//                       num_edicts above MAX_EDICTS: to MAX_EDICTS - 1 only; entity 0 never; nothing
-//                       before the extension is looked up, without edicts or without a game
+//   SV_EntityShutdown   clears directions, shapes and part layouts                                  shutdown
+//   SV_EntityFrameEnd   each entity 1 to MAX_EDICTS - 1 not in use or at/past num_edicts dropped    frame_end
+//                       from the three stores; num_edicts above MAX_EDICTS: to MAX_EDICTS - 1 only;
+//                       entity 0 never; nothing before the extension is looked up, without edicts
+//                       or without a game
+#include "../../game/kp_entity.h"	// first: proves the extension header stands alone
 #include "acutest.h"
 #include "fakes.h"
 #include "../../server/server.h"
@@ -144,8 +147,9 @@ int32_t KP_EXT_CALL SV_LayoutSet (int32_t entity, int32_t layout)
 	return 19;
 }
 
-// the stores' drops: how many times each entity was dropped from each (0 direction, 1 shape, 2 layout number)
+// the stores' drops and shutdown clears: 0 direction, 1 shape, 2 layout
 static int				dropped[3][MAX_EDICTS];
+static int				cleared[3];
 
 void SV_EntityDirectionDrop (int number)
 {
@@ -160,6 +164,21 @@ void SV_EntityShapeDrop (int number)
 void SV_EntityPartLayoutDrop (int number)
 {
 	dropped[2][number]++;
+}
+
+void SV_EntityDirectionsClear (void)
+{
+	cleared[0]++;
+}
+
+void SV_EntityShapesClear (void)
+{
+	cleared[1]++;
+}
+
+void SV_PartLayoutShutdown (void)
+{
+	cleared[2]++;
 }
 
 game_export_t			*ge;
@@ -196,7 +215,7 @@ static void HasBefore (const kp_entity_draft1_t *table, int k)
 	for (i = 0; i < ENTITY_CALLS; i++)
 	{
 		TEST_CHECK (has[i] == (i + 1 < k));
-		TEST_MSG ("size %d: call %d", (int)table->size, i + 1);
+		TEST_MSG ("size %d: call %d", table ? (int)table->size : -1, i + 1);
 	}
 }
 
@@ -237,6 +256,7 @@ static void test_cut_short (void)
 	HasBefore (&t, 1);
 	t.size = -1;
 	HasBefore (&t, 1);
+	HasBefore (NULL, 1);
 }
 
 // each member of the table calls its own function (a stand-in here) once, with its arguments, and returns its status
@@ -292,14 +312,23 @@ static void test_used (void)
 	TEST_CHECK (requested_name && !strcmp (requested_name, KP_ENTITY_DRAFT1));
 }
 
+// SV_EntityShutdown clears directions, shapes and part layouts once
+static void test_shutdown (void)
+{
+	memset (cleared, 0, sizeof(cleared));
+	SV_EntityShutdown ();
+	TEST_CHECK (cleared[0] == 1 && cleared[1] == 1 && cleared[2] == 1);
+}
+
 // whether entity e was dropped from all three stores count times
 static qboolean DroppedFromAll (int e, int count)
 {
 	return dropped[0][e] == count && dropped[1][e] == count && dropped[2][e] == count;
 }
 
-// after the library's frame each entity from 1 to num_edicts - 1 (MAX_EDICTS - 1 at most) that is not in use is
-// dropped from the three stores; nothing is read while the library has not looked the extension up, or has no edicts
+// after the library's frame each entity from 1 to MAX_EDICTS - 1 that is not in use or at/past num_edicts is dropped
+// from the three stores without reading past num_edicts or MAX_EDICTS; nothing is read while the library has not looked
+// the extension up, or has no edicts
 static void test_frame_end (void)
 {
 	edict_t	*edicts = calloc (MAX_EDICTS, sizeof(edict_t));	// exactly MAX_EDICTS: a sanitizer sees a read past them
@@ -320,11 +349,12 @@ static void test_frame_end (void)
 	requested = true;
 	SV_EntityFrameEnd ();
 	for (e = 0; e < MAX_EDICTS; e++)
-		TEST_CHECK_ (DroppedFromAll (e, e == 3), "entity %d", e);
+		TEST_CHECK_ (DroppedFromAll (e, e == 3 || e >= 7), "entity %d", e);
 	test_ge.num_edicts = MAX_EDICTS + 2;
 	edicts[MAX_EDICTS - 1].inuse = false;
 	SV_EntityFrameEnd ();
-	TEST_CHECK (DroppedFromAll (3, 2) && DroppedFromAll (7, 1) && DroppedFromAll (MAX_EDICTS - 1, 1));
+	TEST_CHECK (DroppedFromAll (3, 2) && DroppedFromAll (7, 2) && DroppedFromAll (8, 1)
+		&& DroppedFromAll (MAX_EDICTS - 1, 2));
 	TEST_CHECK (DroppedFromAll (0, 0));
 	test_ge.edicts = NULL;
 	SV_EntityFrameEnd ();
@@ -340,6 +370,7 @@ TEST_LIST = {
 	{ "cut_short", test_cut_short },
 	{ "members", test_members },
 	{ "used", test_used },
+	{ "shutdown", test_shutdown },
 	{ "frame_end", test_frame_end },
 	{ NULL, NULL }
 };

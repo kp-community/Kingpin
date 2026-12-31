@@ -2246,7 +2246,7 @@ static qboolean CL_DrawnDirection (int number, float angles[2])
 		return false;
 	if (number == cl.playernum + 1 && CL_ViewAnglesPredicted (&cl.frame.playerstate))
 	{
-		angles[PITCH] = AngleDiff (0, cl.pred.angles[PITCH]);	// from -180 to 180
+		angles[PITCH] = DirAngleReduced (cl.pred.angles[PITCH]);
 		angles[YAW] = cl.pred.angles[YAW];
 		return true;
 	}

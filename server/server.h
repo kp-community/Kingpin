@@ -686,7 +686,8 @@ pmstate_t *SV_ClientMoveState (int client);
 // sv_entity.c: a game library's entities (game/kp_entity.h)
 void SV_EntityRegister (void);			// offers KP_DRAFT_ENTITY_1; at start-up
 qboolean SV_EntityUsed (void);			// the loaded game library has looked the extension up
-// after the library's frame: each entity it left not in use loses its direction, shape and layout number
+void SV_EntityShutdown (void);			// the game is shut down: every store is cleared and LayoutDefine's window closed
+// after the library's frame: each entity not in use (or at or past num_edicts) loses its direction, shape and layout
 void SV_EntityFrameEnd (void);
 // sv_entdir.c: an entity's direction (the direction calls of game/kp_entity.h)
 // no entity has a direction: a level starts (before the library's SpawnEntities) or its saved entities are read
@@ -696,10 +697,11 @@ void SV_EntityDirectionDrop (int number);	// entity number (1 to MAX_EDICTS - 1)
 // 0 to MAX_EDICTS - 1
 qboolean SV_EntityDirection (int number, float angles[2]);
 // sv_partlayout.c: the level's part layouts and each entity's layout number (the layout calls of game/kp_entity.h)
-// a level starts with no layout and no entity's number; LayoutDefine is allowed until SV_PartLayoutSpawned (a
-// SpawnEntities that ends in an error leaves it allowed until the next level starts)
+// a level starts with no layout and no entity's number; LayoutDefine is allowed until SV_PartLayoutSpawned or
+// SV_PartLayoutShutdown
 void SV_PartLayoutBegin (void);
 void SV_PartLayoutSpawned (void);		// SpawnEntities has returned: LayoutDefine answers BAD_TIME
+void SV_PartLayoutShutdown (void);		// the game is shut down: layouts and numbers cleared, LayoutDefine closed
 void SV_PartLayoutNumbersClear (void);	// the level's saved entities are read: no entity has a number; layouts stay
 void SV_EntityPartLayoutDrop (int number);	// entity number (1 to MAX_EDICTS - 1) has no layout number
 // the three below answer for the running level only: none once the next level's server is set up, before its Begin

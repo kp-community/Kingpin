@@ -36,9 +36,9 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // fills. New calls are added at the end, under the same name; a call is never removed, moved or given other arguments,
 // statuses or meaning, and a record a call reads or fills never changes its size or where its members lie (a call that
 // needs another record is a new call). So:
-//  - a call is there when KP_ENTITY_HAS (table, Call) is true (table not NULL), and then its pointer is not NULL. Test
-//    once, after GetExtension, for each call the library uses; never read a call that is not there, and never compare
-//    size with a fixed number;
+//  - a call is there when KP_ENTITY_HAS (table, Call) is true, and then its pointer is not NULL. It is false for a NULL
+//    table. Test once, after GetExtension, for each call the library uses; never read a call that is not there, and
+//    never compare size with a fixed number;
 //  - a server older than a call gives a shorter table: the library does without that call (each group below says how);
 //  - a server newer than the library gives a longer table: the library does not see the calls it was not built with;
 //  - a call the server does not serve (never did, or no longer) is still in the table and answers UNAVAILABLE: do as
@@ -427,9 +427,10 @@ typedef struct kp_entity_draft1_s
 	int32_t		(KP_EXT_CALL *LayoutSet) (int32_t entity, int32_t layout);
 } kp_entity_draft1_t;
 
-// whether the server's table (not NULL) has the call (a member's name): its pointer lies within the table's size
+// whether the server's table has the call (a member's name): the table is not NULL and the call's pointer lies within
+// its size. The macro evaluates table twice
 #define KP_ENTITY_HAS(table, call) \
-	((table)->size >= (int32_t)(offsetof (kp_entity_draft1_t, call) + sizeof ((table)->call)))
+	(((table) != NULL) && ((table)->size >= (int32_t)(offsetof (kp_entity_draft1_t, call) + sizeof ((table)->call))))
 
 // compile-time checks of where the table's members lie, the same on 32-bit and 64-bit platforms but for the size of a
 // pointer: size takes the room of one pointer, and each call one more

@@ -330,7 +330,7 @@ static void check_plane (const cmhull_t *h, const double *n, const vec3_t mins, 
 		: fabsf (p.normal[1]) >= fabsf (p.normal[2]) ? 4 : 5;
 	for (i=0 ; i<3 ; i++)
 	{
-		if (p.normal[i] == 1 || p.normal[i] == -1)
+		if (p.normal[i] == 1)
 			type = i;
 		if (p.normal[i] < 0)
 			bits |= 1 << i;

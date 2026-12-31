@@ -227,8 +227,8 @@ int CMH_Side (cmhull_t *h, int side)
 ==================
 CMH_PlaneBits
 
-A plane's type and sign bits from its normal: type 0 to 2 for a normal along that axis, else 3 to 5 by its largest
-component; signbits has a bit for each negative component
+A plane's type and sign bits from its normal: type 0 to 2 for a normal of +1 along that axis, else 3 to 5 by its
+largest component; signbits has a bit for each negative component
 ==================
 */
 void CMH_PlaneBits (const float *normal, byte *type, byte *signbits)
@@ -243,7 +243,7 @@ void CMH_PlaneBits (const float *normal, byte *type, byte *signbits)
 	*signbits = 0;
 	for (i=0 ; i<3 ; i++)
 	{
-		if (normal[i] == 1 || normal[i] == -1)
+		if (normal[i] == 1)
 			*type = i;
 		if (normal[i] < 0)
 			*signbits |= 1<<i;

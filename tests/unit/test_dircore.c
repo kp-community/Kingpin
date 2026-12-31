@@ -147,7 +147,7 @@ static void ReferencePose (const vec3_t angles, float scale, const float dir[2],
 			e[i] = entity[0][i] * d[0] + entity[1][i] * d[1] + entity[2][i] * d[2];
 		p = -atan2 (e[2], sqrt (e[0] * e[0] + e[1] * e[1])) * 180 / M_PI;
 		if (e[0] * e[0] + e[1] * e[1] < 1e-6)
-			y = Wrap ((double)dir[YAW] - angles[YAW]);
+			y = Wrap ((double)dir[YAW] + (dir[PITCH] > 90 || dir[PITCH] < -90 ? 180 : 0) - angles[YAW]);
 		else
 			y = atan2 (e[1], e[0]) * 180 / M_PI;
 		y = Clamp (g->yaw_factor * y, g->yaw_min, g->yaw_max);
