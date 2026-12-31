@@ -21,9 +21,16 @@ See the GNU General Public License for more details.
 #ifndef CL_JUNIORCORE_H
 #define CL_JUNIORCORE_H
 
+// Empties the table, for a new level.
+void CL_JuniorsClear (kp_junior_t *pool, int *count);
+
 // Stores entry (0 to MAX_JUNIOR_STRINGS - 1) from its string s. Protocol 32 numbers the lights in the order they arrive;
 // KPNP (by_index) numbers each by its entry. false, with nothing stored, when a light arriving on protocol 32 finds the
 // table full.
 qboolean CL_JuniorStore (kp_junior_t *pool, int *count, int entry, const char *s, qboolean by_index);
+
+// Sets out to the lights that lightbits names (MSG_ModelLightingBits), each by its slot + 1. The list ends at the first
+// number that is 0 or past the level's lights.
+void CL_JuniorLighting (model_lighting_t *out, unsigned lightbits, const kp_junior_t *pool, int count);
 
 #endif

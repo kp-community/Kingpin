@@ -90,7 +90,7 @@ kp_unit_test(movewide ../../server/sv_movewide.c ../../qcommon/pmove.c fakes_mov
 # wide resource tables: the server's side of the extension (sv_widetables.c) and the client's tables (cl_tables.c)
 kp_unit_test(widetables ../../server/sv_widetables.c ../../qcommon/restable.c fakes_widetables.c)
 kp_unit_test(cltables ../../client/cl_tables.c ../../qcommon/restable.c)
-# the level's junior lights: how each protocol numbers them
+# the level's junior lights: how each protocol numbers them, the lights an entity's bits name, and the clear each level
 kp_unit_test(cljuniors ../../client/cl_juniorcore.c)
 kp_unit_test(lagcore ../../server/sv_lagcore.c)
 # the stock channels' allocation (S_PickChannel)

@@ -12,7 +12,8 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-// unit tests of the level's junior lights (client/cl_juniorcore.c): how protocol 32 and KPNP number them
+// unit tests of the level's junior lights (client/cl_juniorcore.c): how protocol 32 and KPNP number them, the lights an
+// entity's bits name, and the clear each level
 #include <string.h>
 
 #include "acutest.h"
@@ -25,8 +26,7 @@ static int			count;
 
 static void Fresh (void)
 {
-	memset (pool, 0, sizeof(pool));
-	count = 0;
+	CL_JuniorsClear (pool, &count);
 }
 
 // a light's string whose values all come from n
@@ -144,6 +144,81 @@ static void test_index_last (void)
 	CheckLight (MAX_JUNIOR_STRINGS - 1, 6);
 }
 
+// the light bits naming the lights numbered a, b and c (0: no light), as MSG_ModelLightingBits packs them
+static unsigned LightBits (int a, int b, int c)
+{
+	return (unsigned)a | (unsigned)b << 10 | (unsigned)c << 20;
+}
+
+// the bits name lights 1 up: each light's values come from its slot
+static void test_lighting (void)
+{
+	model_lighting_t	ml;
+
+	Fresh ();
+	CL_JuniorStore (pool, &count, 0, LightText (1), true);
+	CL_JuniorStore (pool, &count, 2, LightText (3), true);
+	CL_JuniorStore (pool, &count, 4, LightText (5), true);
+	memset (&ml, 0, sizeof(ml));
+	CL_JuniorLighting (&ml, LightBits (5, 1, 3), pool, count);
+	TEST_CHECK (ml.num_dir_lights == 3);
+	TEST_CHECK (ml.light_indexes[0] == 4 && ml.light_indexes[1] == 0 && ml.light_indexes[2] == 2);
+	TEST_CHECK (ml.light_orgs[0][0] == 5.0f && ml.light_intensities[0] == 50.0f && ml.light_styles[0] == 1);
+	TEST_CHECK (ml.light_orgs[1][1] == 2.0f && ml.light_colors[1][1] == 0.25f);
+	TEST_CHECK (ml.light_orgs[2][2] == 5.0f && ml.light_intensities[2] == 30.0f && ml.light_styles[2] == 3);
+}
+
+// the list ends at the first number 0, and at a light past the ones the level has given
+static void test_lighting_ends (void)
+{
+	model_lighting_t	ml;
+
+	Fresh ();
+	CL_JuniorStore (pool, &count, 0, LightText (1), false);
+	CL_JuniorStore (pool, &count, 1, LightText (2), false);
+	pool[2].intensity = 99;		// a slot past the count: never read
+
+	CL_JuniorLighting (&ml, LightBits (0, 1, 2), pool, count);
+	TEST_CHECK (ml.num_dir_lights == 0);
+	CL_JuniorLighting (&ml, LightBits (2, 0, 1), pool, count);
+	TEST_CHECK (ml.num_dir_lights == 1);
+	CL_JuniorLighting (&ml, LightBits (1, 3, 2), pool, count);
+	TEST_CHECK (ml.num_dir_lights == 1);
+	CL_JuniorLighting (&ml, LightBits (2, 1, 3), pool, count);
+	TEST_CHECK (ml.num_dir_lights == 2);
+	CL_JuniorLighting (&ml, LightBits (1023, 1, 1), pool, count);
+	TEST_CHECK (ml.num_dir_lights == 0);
+	CL_JuniorLighting (&ml, LightBits (1, 1, 1), pool, 0);
+	TEST_CHECK (ml.num_dir_lights == 0);
+}
+
+// a new level starts with no lights: a gap in its entries holds no light of the last level
+static void test_clear (void)
+{
+	model_lighting_t	ml;
+	int					i;
+
+	Fresh ();
+	for (i = 0; i < 4; i++)
+		CL_JuniorStore (pool, &count, i, LightText (i + 1), true);
+
+	CL_JuniorsClear (pool, &count);
+	TEST_CHECK (count == 0);
+	for (i = 0; i < 4; i++)
+		CheckEmpty (i);
+	CL_JuniorLighting (&ml, LightBits (1, 2, 3), pool, count);
+	TEST_CHECK (ml.num_dir_lights == 0);
+
+	CL_JuniorStore (pool, &count, 2, LightText (7), true);
+	TEST_CHECK (count == 3);
+	CheckEmpty (1);
+	CheckLight (2, 7);
+	CheckEmpty (3);
+	CL_JuniorLighting (&ml, LightBits (2, 3, 4), pool, count);
+	TEST_CHECK (ml.num_dir_lights == 2);
+	TEST_CHECK (ml.light_intensities[0] == 0 && ml.light_intensities[1] == 70.0f);
+}
+
 TEST_LIST = {
 	{"arrival_order", test_arrival_order},
 	{"arrival_full", test_arrival_full},
@@ -152,5 +227,8 @@ TEST_LIST = {
 	{"index_set_twice", test_index_set_twice},
 	{"index_cleared", test_index_cleared},
 	{"index_last", test_index_last},
+	{"lighting", test_lighting},
+	{"lighting_ends", test_lighting_ends},
+	{"clear", test_clear},
 	{NULL, NULL}
 };

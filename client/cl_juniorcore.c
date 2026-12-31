@@ -16,6 +16,12 @@ See the GNU General Public License for more details.
 #include "client.h"
 #include "cl_juniorcore.h"
 
+void CL_JuniorsClear (kp_junior_t *pool, int *count)
+{
+	memset (pool, 0, MAX_JUNIOR_STRINGS * sizeof(*pool));
+	*count = 0;
+}
+
 qboolean CL_JuniorStore (kp_junior_t *pool, int *count, int entry, const char *s, qboolean by_index)
 {
 	kp_junior_t	*light;
@@ -38,4 +44,26 @@ qboolean CL_JuniorStore (kp_junior_t *pool, int *count, int entry, const char *s
 	if (*count < k + 1)
 		*count = k + 1;
 	return true;
+}
+
+void CL_JuniorLighting (model_lighting_t *out, unsigned lightbits, const kp_junior_t *pool, int count)
+{
+	const kp_junior_t	*light;
+	int					i, idx;
+
+	out->num_dir_lights = 0;
+	for (i = 0; i < MAX_MODEL_DIR_LIGHTS; i++)
+	{
+		idx = (int)((lightbits >> (i * 10)) & 0x3ff) - 1;
+		if (idx < 0 || idx >= count)
+			return;
+
+		light = &pool[idx];
+		out->light_indexes[i] = idx;
+		VectorCopy (light->org, out->light_orgs[i]);
+		VectorCopy (light->color, out->light_colors[i]);
+		out->light_intensities[i] = light->intensity;
+		out->light_styles[i] = light->style;
+		out->num_dir_lights++;
+	}
 }
