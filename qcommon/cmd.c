@@ -1110,9 +1110,9 @@ qboolean Cmd_LocalOnly (char *name)
 	static char *const local_only[] = {
 		// libraries and paths
 		"gl_driver", "vid_ref", "basedir", "cddir", "link",
-		// files the engine writes
+		// files the engine writes or moves
 		"log_file", "cl_animlog", "cl_casinglog", "s_capture", "r_lightlevel_log", "condump", "record", "screenshot", "logfile",
-		"log_stats", "gl_log", "cl_serverlist",
+		"log_stats", "gl_log", "cl_serverlist", "redownload",
 		// diagnostics
 		"r_fxdigest", "r_modeldigest", "r_modeltest", "r_fxtest", "r_pbrtest", "r_crashtest", "r_bugreport", "r_shot", "r_framecap",
 		"r_sample", "r_frametrace", "r_lagdump", "cl_lagtrace", "cl_lagdump", "gl_selftest", "log_private", "log_level", "log_flush",

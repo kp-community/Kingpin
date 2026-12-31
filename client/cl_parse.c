@@ -426,6 +426,12 @@ void	CL_Download_f (void)
 {
 	char filename[MAX_OSPATH];
 
+	if (CL_KpnpActive ())
+	{
+		Com_DPrintf ("\"%s\" is protocol 32's download: not run on a KPNP connection\n", Cmd_Argv (0));
+		return;
+	}
+
 	CL_FreePushDownload ();
 
 	XDL_Free (&dl_xdl);
