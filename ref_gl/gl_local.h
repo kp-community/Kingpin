@@ -491,7 +491,7 @@ int OVL_DownHit (const float *p, float maxdown, float *z, int *water, int *surf,
 int OVL_SurfaceLight (int idx, const float *p, float *color);	// gl_rovl.c: the light of overlay surface idx at p (as RecursiveLightPoint)
 qboolean R_FogOn (void);					// gl_rmain.c: gl_fog on and the map overlay does not turn fog off
 void R_DrawOverlaySurface (msurface_t *surf);
-void LM_UploadOverlayPage (int page, int w, int h, const byte *bgra);
+void LM_PageImage (int page, int w, int h, const byte *bgra);	// gl_rsurf.c: a lightmap page's texture in the pages' format (bgra NULL: texels undefined)
 // the surface drawing, lightmap and light paint code (gl_rsurf.c, gl_light.c, gl_lpaint.c)
 const float *R_ModelOrg (void);					// gl_rsurf.c: the view origin in the space of what is being drawn (the world shader's eye)
 qboolean R_AreaVisible (int area);				// gl_rsurf.c: whether the view's area bits show an area (refdef_t.areabits)
@@ -510,7 +510,6 @@ void GL_CreateSurfaceLightmap (msurface_t *surf);
 qboolean GL_LightmapFits (int w, int h);
 int GL_MaxLightmapSide (void);					// gl_rsurf.c: the largest power of two a lightmap page can be: the driver's largest texture rounded down, at least 128
 qboolean R_SurfaceHasLightmap (const msurface_t *surf);
-qboolean R_SurfaceIsTranslucent (const msurface_t *surf);	// gl_rsurf.c: the face is drawn by the alpha pass, not the opaque one
 int R_RebuildLightmap (msurface_t *surf, qboolean own_page);
 		// gl_rsurf.c: surf's lightmap built and uploaded at its place: in its own page from its styles alone (its style
 		// values cached), or in its dynamic page with its dynamic lights (a map overlay face's has its own page's

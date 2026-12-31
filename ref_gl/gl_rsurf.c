@@ -150,8 +150,7 @@ static const lmformat_t lm_formats[] = {
 	{ 0, GL_RGB8, { GL_RED, GL_GREEN, GL_BLUE, GL_ALPHA }, false, "three channels" },
 };
 
-// the pages' format, swizzle and alpha for the map about to be built, from gl_monolightmap, named on the developer
-// console
+// chooses the pages' format for the map about to be built from gl_monolightmap, and names it on the developer console
 static void LM_SetPageFormat (void)
 {
 	const lmformat_t	*f = lm_formats;
@@ -165,8 +164,9 @@ static void LM_SetPageFormat (void)
 	R_Printf (PRINT_DEVELOPER, "lightmap pages: gl_monolightmap %s, %s\n", gl_monolightmap->string, f->description);
 }
 
-// a page's texture made from w by h luxels in the pages' format, linearly filtered (bgra NULL: its texels undefined)
-static void LM_PageImage (int page, int w, int h, const byte *bgra)
+// a lightmap page's texture made from w by h luxels in the pages' format, linearly filtered (bgra NULL: its texels
+// undefined); the map overlay's pages are made with it too
+void LM_PageImage (int page, int w, int h, const byte *bgra)
 {
 	LM_BindPage (page);
 	qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
@@ -453,15 +453,6 @@ static void R_BrushEntityToWorld (const entity_t *ent, const vec3_t point, vec3_
 	VectorMA (out, local[2], brush_basis.up, out);
 }
 
-/*
-================
-R_DrawAlphaSurfaces
-
-The translucent faces back to front, with brush entities' faces sorted in among them (R_SortAlphaSurfaces). Each
-translucent entity is drawn before the first face that hides it from the eye, and the rest last. Only the map
-overlay's group and the fixed-function pieces run in legacy brackets.
-================
-*/
 static void R_DrawAlphaSurface (msurface_t *surf, float intensity);
 
 // the alpha function of a masked surface: GL_GEQUAL when a texture's .props gives the cutoff, else GL_GREATER (the
@@ -617,7 +608,7 @@ static void R_SortAlphaSurfaces (void)
 	}
 }
 
-// a translucent face with a lightmap is drawn lit, its lightmap in the same pass; with r_fullbright it is drawn unlit
+// a translucent face is drawn lit when it has a lightmap, is not a map overlay face and r_fullbright is off
 static qboolean R_AlphaSurfaceIsLit (const msurface_t *surf)
 {
 	return !r_fullbright->value && !(surf->flags & SURF_OVERLAY) && R_SurfaceHasLightmap (surf);
@@ -656,8 +647,8 @@ static void R_DrawAlphaEntity (r_transent_t *te, int depthmask, float intensity)
 	msurface_t	*chained = r_alpha_surfaces, *s;
 
 	R_AlphaSpace (NULL);
-	// a lit face leaves unit 1 active; inside the overlay group's bracket nothing else makes unit 0 active before a model
-	// binds its skin
+	// unit 0 for the entity's fixed-function draw: a lit face before it leaves unit 1 active, and a nested bracket
+	// does not change that
 	GL_SelectTexture (GL_TEXTURE0_SGIS);
 	qglDepthMask (0);
 	R_DrawTranslucentEntity (te->ent);
@@ -681,6 +672,15 @@ static void R_DrawEntitiesBehind (const msurface_t *surf, int depthmask, float i
 			R_DrawAlphaEntity (&r_transents[i], depthmask, intensity);
 }
 
+/*
+================
+R_DrawAlphaSurfaces
+
+The translucent faces back to front, with brush entities' faces sorted in among them (R_SortAlphaSurfaces). Each
+translucent entity is drawn before the first face that hides it from the eye, and the rest last. Only the map
+overlay's group and the pieces still drawn with fixed function run in legacy brackets.
+================
+*/
 void R_DrawAlphaSurfaces (void)
 {
 	msurface_t	*s, **group;
@@ -761,7 +761,8 @@ static image_t *R_AlphaSurfaceImage (const msurface_t *surf)
 	return R_TextureAnimation (ti, surf->alpha_entity ? surf->alpha_entity : &r_world_entity);
 }
 
-// the map overlay's own draw of its water, lit, in a bracket; false when the overlay leaves the face to the alpha pass
+// the map overlay's own draw of its water, lit, in a legacy bracket; false when the overlay leaves the face to the
+// alpha pass
 static qboolean R_DrawAlphaOverlay (msurface_t *surf)
 {
 	int		drawn;
@@ -785,9 +786,8 @@ static void R_DrawFlatSky (const msurface_t *surf, float alpha)
 	c_brush_polys++;
 }
 
-// in *face, the colour and alpha test of a face the alpha pass draws with its texture. An unlit face's colour is scaled
-// back by intensity (a lit face's lightmap holds that scale). A fence is alpha-tested at full opacity; any other face
-// takes the material's alpha
+// fills *face for a textured face of the alpha pass. An unlit face's colour is scaled by intensity (a lit face's
+// lightmap already holds that scale). A masked face is alpha-tested at full opacity; any other takes the material's alpha
 static void R_AlphaFace (const rm_wmat_t *mat, qboolean lit, float intensity, rwface_t *face)
 {
 	float	scale = lit ? 1.0f : intensity;
@@ -891,7 +891,7 @@ void DrawTextureChains (void)
 
 // goes on the translucent chain rather than being drawn now: translucent and blended faces, and fences whose image has a
 // transparent border (they do not tile: drawn in order with the rest)
-qboolean R_SurfaceIsTranslucent (const msurface_t *surf)
+static qboolean R_SurfaceIsTranslucent (const msurface_t *surf)
 {
 	const mtexinfo_t	*ti = surf->texinfo;
 
@@ -975,8 +975,8 @@ void R_DrawInlineBModel (void)
 			}
 			else if (surf->flags & SURF_DRAWTURB)
 			{
-				// a warped face: fixed function, with unit 1 off and unit 0 active (in the alpha pass's overlay group
-				// this bracket is nested, and a lit face before it leaves unit 1 active)
+				// a warped face: fixed function, with unit 1 off and unit 0 active (a lit face before it leaves unit 1
+				// active, and a nested bracket does not change that)
 				GLV_LegacyBegin ("R_DrawInlineBModel");
 				GL_EnableMultitexture (false);
 				R_RenderBrushPoly (surf);
@@ -1893,12 +1893,6 @@ void GL_EndBuildingLightmaps (void)
 	LM_FreeUnusedPages (LM_NumPages () + OVL_NumPages (currentmodel));
 	GL_EnableMultitexture( false );
 	RW_Build (currentmodel);
-}
-
-// a map overlay's lightmap page (its combined static page, or with bgra NULL its dynamic page), made as a BSP page is
-void LM_UploadOverlayPage (int page, int w, int h, const byte *bgra)
-{
-	LM_PageImage (page, w, h, bgra);
 }
 
 // the error flags the driver holds are read (at most 32: a lost context can report one for ever): true when one of

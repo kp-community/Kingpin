@@ -1267,15 +1267,13 @@ static void R_CopyRefdef (const refdef_t *refdef)
 		r_newrefdef.areabytes = 0;
 }
 
-// everything drawn after the entities, up to the post effects' composite. The dynamic-light blobs and the effects are
-// fixed function, each part in a legacy bracket; the alpha pass between them brackets its own fixed-function pieces
+// everything drawn after the entities, up to the post effects' composite. The effects are fixed function, in a legacy
+// bracket; the dynamic-light blobs and the alpha pass before them bracket their own fixed-function pieces
 static void R_DrawViewEffects (void)
 {
-	GLV_LegacyBegin ("R_RenderDlights");
 	PROF_BEGIN (PROF_DLIGHTS);
 	R_RenderDlights ();
 	PROF_END (PROF_DLIGHTS);
-	GLV_LegacyEnd ();
 
 	PROF_BEGIN (PROF_ALPHA);
 	R_DrawAlphaSurfaces ();

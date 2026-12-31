@@ -78,8 +78,7 @@ static const float *REFL_SurfaceCoords (const msurface_t *surf)
 	return refl_st;
 }
 
-// the reflection in immediate mode, over a surface RW_DrawReflection did not draw (a warped face, which the world's
-// buffers do not hold, or no room left for the draw)
+// the reflection in immediate mode, over a warped face (the world's buffers do not hold it)
 static void REFL_DrawFixed (const msurface_t *surf, const float *st, float strength)
 {
 	const glpoly_t	*poly;
@@ -108,7 +107,7 @@ static void REFL_DrawFixed (const msurface_t *surf, const float *st, float stren
 REFL_DrawWindows
 
 The sky's window reflection, added over every reflective surface the last world walk collected: from the world's
-buffers where RW_DrawReflection can, else in immediate mode.
+buffers, or in immediate mode over a warped face.
 ================
 */
 void REFL_DrawWindows (void)
@@ -139,7 +138,7 @@ void REFL_DrawWindows (void)
 			continue;
 
 		st = REFL_SurfaceCoords (surf);
-		if (!RW_DrawReflection (surf, st, strength))
+		if (!RW_DrawReflection (surf, st, strength) && (surf->flags & SURF_DRAWTURB))
 			REFL_DrawFixed (surf, st, strength);
 	}
 
