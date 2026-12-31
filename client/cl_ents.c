@@ -334,8 +334,9 @@ int CL_ParseEntityBits (unsigned *bits)
 CL_SetModelLighting
 
 An entity's lights from their bits on the wire (MSG_ModelLightingBits), taken
-from the junior lights. Over KPNP the list ends at a light the level has not
-given; protocol 32 reads any slot of the table, as the original game does
+from the junior lights. Over KPNP the list ends at a light past the entries the
+level declared for kp.juniors; protocol 32 reads any slot of the table, as the
+original game does. A slot not set yet is cleared at each level
 ==================
 */
 void CL_SetModelLighting (entity_state_t *s, unsigned lightbits)
@@ -2309,8 +2310,7 @@ static void CL_AddEntityFlames (entity_t *ent, entity_state_t *s1)
 	}
 }
 
-// the origin and angles CL_PartPose gives a light's part (0 to 7 a model part, 8 the entity's own model, 9 the
-// attached models) of ent, the entity CL_PartDrawBegin began
+// where part (a KL_ATTACH_PART number) of ent is drawn; ent is the entity CL_PartDrawBegin began
 static void CL_PartFrame (const entity_t *ent, int part, vec3_t origin, vec3_t angles)
 {
 	static const int	scene_part[KL_MAX_PART + 1] =
@@ -2322,10 +2322,9 @@ static void CL_PartFrame (const entity_t *ent, int part, vec3_t origin, vec3_t a
 	VectorCopy (posed.angles, angles);
 }
 
-// the frame the lights of entity s1 hang from, drawn as ent (CL_PartDrawBegin has begun it). view: the view's
-// origin and angles when it is from the entity's eye, else NULL. dir is the caller's room for the direction, which
-// frame->direction then points at
-static void CL_EntityLightFrame (const entity_state_t *s1, const entity_t *ent, const float *view, float dir[2],
+// the frame the lights of entity s1 hang from, drawn as ent (CL_PartDrawBegin has begun it). in_view: the view is from
+// the entity's eye
+static void CL_EntityLightFrame (const entity_state_t *s1, const entity_t *ent, qboolean in_view,
 	cllightframe_t *frame)
 {
 	int		part;
@@ -2334,20 +2333,24 @@ static void CL_EntityLightFrame (const entity_state_t *s1, const entity_t *ent, 
 	VectorCopy (ent->origin, frame->origin);
 	VectorCopy (ent->angles, frame->angles);
 	frame->scale = ent->scale;
-	frame->direction = CL_DrawnDirection (s1->number, dir) ? dir : NULL;
+	frame->has_direction = CL_DrawnDirection (s1->number, frame->direction);
 	for (part = 0; part <= (int)KL_MAX_PART; part++)
 		CL_PartFrame (ent, part, frame->part_origin[part], frame->part_angles[part]);
-	frame->view = view;
+	frame->in_view = in_view;
+	if (in_view)
+	{
+		VectorCopy (cl.refdef.vieworg, frame->view_origin);
+		VectorCopy (cl.refdef.viewangles, frame->view_angles);
+	}
 	frame->left_handed = (int)hand->value == 1;
 }
 
-// the lights entity s1 carries (cl_entlights), drawn as ent; view as CL_EntityLightFrame's
-static void CL_AddLightsAsDrawn (const entity_state_t *s1, const entity_t *ent, const float *view)
+// the lights entity s1 carries (cl_entlights), drawn as ent; in_view as CL_EntityLightFrame's
+static void CL_AddLightsAsDrawn (const entity_state_t *s1, const entity_t *ent, qboolean in_view)
 {
 	cllightframe_t	frame;
-	float			dir[2];
 
-	CL_EntityLightFrame (s1, ent, view, dir, &frame);
+	CL_EntityLightFrame (s1, ent, in_view, &frame);
 	CL_AddEntityLights (s1->number, cl_entlights[s1->number], &frame);
 }
 
@@ -2359,7 +2362,7 @@ static void CL_EntityDrawBegin (entity_state_t *s1, entity_t *ent)
 	if (s1->number != cl.playernum+1)
 		CL_AddEntityFlames (ent, s1);
 	if (cl_entlights[s1->number])
-		CL_AddLightsAsDrawn (s1, ent, NULL);
+		CL_AddLightsAsDrawn (s1, ent, false);
 }
 
 // the client's own entity in first person, whose lights wait for this scene's view (s1 NULL: none)
@@ -2383,14 +2386,10 @@ static void CL_OwnLightsKeep (const entity_state_t *s1, const entity_t *ent)
 // CL_OwnLightsKeep, then the map's, which the view's PVS culls
 static void CL_AddViewLights (void)
 {
-	float	view[6], *angles = view + 3;
-
 	if (cl_ownlights.s1)
 	{
-		VectorCopy (cl.refdef.vieworg, view);
-		VectorCopy (cl.refdef.viewangles, angles);
 		CL_PartDrawBegin (cl_ownlights.s1, &cl_ownlights.ent);
-		CL_AddLightsAsDrawn (cl_ownlights.s1, &cl_ownlights.ent, view);
+		CL_AddLightsAsDrawn (cl_ownlights.s1, &cl_ownlights.ent, true);
 		cl_ownlights.s1 = NULL;
 	}
 	CL_AddMapLights ();

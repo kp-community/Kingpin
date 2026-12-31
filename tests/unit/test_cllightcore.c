@@ -87,6 +87,28 @@ static cllightframe_t Frame (float x, float y, float z, float pitch, float yaw, 
 	return frame;
 }
 
+// gives frame the direction [PITCH], [YAW] at direction; NULL: none
+static void Direction (cllightframe_t *frame, const float *direction)
+{
+	frame->has_direction = direction != NULL;
+	if (direction)
+	{
+		frame->direction[PITCH] = direction[PITCH];
+		frame->direction[YAW] = direction[YAW];
+	}
+}
+
+// puts frame in the view at view (origin [3] then angles [3]); NULL: not in the view
+static void View (cllightframe_t *frame, const float *view)
+{
+	frame->in_view = view != NULL;
+	if (view)
+	{
+		VectorCopy (view, frame->view_origin);
+		VectorCopy (&view[3], frame->view_angles);
+	}
+}
+
 static void test_attach_entity (void)
 {
 	kplight_t		light = Light ();
@@ -129,11 +151,11 @@ static void test_attach_direction (void)
 
 	light.attach = KL_ATTACH_DIRECTION;
 	VectorSet (light.offset, 10, 0, 0);
-	frame.direction = direction;
+	Direction (&frame, direction);
 	TEST_CHECK (CL_LightResolve (&light, &frame, 0, white, &out, NULL) == 1);
 	CHECK3 (out.origin, 0, 20, 30);
 	CHECK3 (out.forward, -1, 0, 0);
-	frame.direction = NULL;		// as the entity
+	Direction (&frame, NULL);		// as the entity
 	TEST_CHECK (CL_LightResolve (&light, &frame, 0, white, &out, NULL) == 1);
 	CHECK3 (out.origin, 20, 20, 30);
 	CHECK3 (out.forward, 1, 0, 0);
@@ -173,19 +195,19 @@ static void test_aim_direction (void)
 
 	light.kind = KL_KIND_SPOT;
 	light.aim = KL_AIM_DIRECTION;
-	frame.direction = down;
+	Direction (&frame, down);
 	TEST_CHECK (CL_LightResolve (&light, &frame, 0, white, &out, NULL) == 1);
 	CHECK3 (out.forward, 0, 0, -1);
 	CHECK3 (out.up, 1, 0, 0);
-	frame.direction = behind;		// half a turn: up stays
+	Direction (&frame, behind);		// half a turn: up stays
 	TEST_CHECK (CL_LightResolve (&light, &frame, 0, white, &out, NULL) == 1);
 	CHECK3 (out.forward, -1, 0, 0);
 	CHECK3 (out.up, 0, 0, 1);
-	frame.direction = left;
+	Direction (&frame, left);
 	TEST_CHECK (CL_LightResolve (&light, &frame, 0, white, &out, NULL) == 1);
 	CHECK3 (out.forward, 0, 1, 0);
 	CHECK3 (out.up, 0, 0, 1);
-	frame.direction = NULL;			// aim attach
+	Direction (&frame, NULL);			// aim attach
 	TEST_CHECK (CL_LightResolve (&light, &frame, 0, white, &out, NULL) == 1);
 	CHECK3 (out.forward, 1, 0, 0);
 }
@@ -229,7 +251,7 @@ static void test_view (void)
 	light.flags = KL_VIEW;
 	VectorSet (light.offset, 1, 0, 0);
 	VectorSet (light.view_offset, 10, -7, -6);
-	frame.view = view;
+	View (&frame, view);
 	frame.scale = 1;		// the view's frame does not grow
 	TEST_CHECK (CL_LightResolve (&light, &frame, 0, white, &out, anchor) == 1);
 	CHECK3 (out.origin, 7, 10, 44);
@@ -241,7 +263,7 @@ static void test_view (void)
 	VectorSet (light.angles, 0, -90, 0);	// the view's aim turned
 	TEST_CHECK (CL_LightResolve (&light, &frame, 0, white, &out, NULL) == 1);
 	CHECK3 (out.forward, 1, 0, 0);
-	frame.view = NULL;		// any other client: offset on the entity
+	View (&frame, NULL);		// any other client: offset on the entity
 	frame.scale = 0;
 	VectorClear (light.angles);
 	TEST_CHECK (CL_LightResolve (&light, &frame, 0, white, &out, anchor) == 1);
@@ -261,7 +283,7 @@ static void test_converge (void)
 	light.kind = KL_KIND_SPOT;
 	light.aim = KL_AIM_CONVERGE;
 	VectorSet (light.offset, 0, 10, 0);		// 10 left of the line the entity looks along
-	frame.direction = ahead;
+	Direction (&frame, ahead);
 	distance = 100;
 	TEST_CHECK (CL_LightResolve (&light, &frame, distance, white, &out, NULL) == 1);
 	CHECK3 (out.forward, 100 / len, -10 / len, 0);
@@ -273,13 +295,13 @@ static void test_converge (void)
 	TEST_CHECK (CL_LightResolve (&light, &frame, distance, white, &out, NULL) == 1);
 	CHECK3 (out.forward, 40 / sqrtf (1700), -10 / sqrtf (1700), 0);
 	distance = 100;
-	frame.view = view;						// the view's line: 100 along +y from its origin
+	View (&frame, view);						// the view's line: 100 along +y from its origin
 	light.flags = KL_VIEW;
 	VectorSet (light.view_offset, 0, 10, 0);	// 10 left of the view, at (-10, 0, 50)
 	TEST_CHECK (CL_LightResolve (&light, &frame, distance, white, &out, NULL) == 1);
 	CHECK3 (out.origin, -10, 0, 50);
 	CHECK3 (out.forward, 10 / len, 100 / len, 0);
-	frame.direction = NULL;					// aim attach: the view's forward
+	Direction (&frame, NULL);					// aim attach: the view's forward
 	TEST_CHECK (CL_LightResolve (&light, &frame, distance, white, &out, NULL) == 1);
 	CHECK3 (out.forward, 0, 1, 0);
 }
@@ -302,10 +324,10 @@ static void test_flare (void)
 	CHECK3 (out.flare_origin, 30, 2, 48);
 	TEST_CHECK (out.flare == 2 && out.flare_size == 16);
 	light.aim = KL_AIM_DIRECTION;			// after the aim: 10 down and 2 left
-	frame.direction = down;
+	Direction (&frame, down);
 	TEST_CHECK (CL_LightResolve (&light, &frame, 0, white, &out, NULL) == 1);
 	CHECK3 (out.flare_origin, 20, 2, 38);
-	frame.view = view;						// in the view's frame: not grown
+	View (&frame, view);						// in the view's frame: not grown
 	light.flags = KL_VIEW;
 	light.aim = KL_AIM_ATTACH;
 	TEST_CHECK (CL_LightResolve (&light, &frame, 0, white, &out, NULL) == 1);
@@ -359,7 +381,7 @@ static void test_refused (void)
 	frame.scale = NAN;
 	TEST_CHECK (CL_LightResolve (&light, &frame, 0, white, &out, NULL) == 0);
 	frame.scale = 0;
-	frame.direction = nan_direction;
+	Direction (&frame, nan_direction);
 	light.aim = KL_AIM_DIRECTION;
 	TEST_CHECK (CL_LightResolve (&light, &frame, 0, white, &out, NULL) == 0);
 	light = Light ();

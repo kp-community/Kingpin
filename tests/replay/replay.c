@@ -61,6 +61,8 @@ static void				*ents_block;	// --guard: the entities' pages
 // (SetEntityPoses: pieces, poses, references), light and lkey (SetLights: lights, keys). The pose lists hold four times
 // the renderer's limits, so that a set over a limit can be sent; the lights have no limit of the renderer's (65536 is
 // the replay's own bound), and the keys four times a scene's entities
+#define	REPLAY_LIGHT_KEYS	(4 * MAX_ENTITIES)
+
 typedef struct
 {
 	void	*items;
@@ -74,7 +76,7 @@ static item_list_t		pose_pieces = { NULL, 0, sizeof (rpose_piece_t), 4 * RPOSE_M
 static item_list_t		pose_poses = { NULL, 0, sizeof (rpose_t), 4 * RPOSE_MAX_POSES };
 static item_list_t		pose_refs = { NULL, 0, sizeof (rpose_ref_t), 4 * RPOSE_MAX_REFS };
 static item_list_t		lights = { NULL, 0, sizeof (rlight_t), 65536 };
-static item_list_t		light_keys = { NULL, 0, sizeof (rr_light_key_t), 4 * MAX_ENTITIES };
+static item_list_t		light_keys = { NULL, 0, sizeof (rr_light_key_t), REPLAY_LIGHT_KEYS };
 static qboolean			has_areabits, has_ls, has_ents, has_dl, has_p, has_wp, has_fl, has_lp;
 
 static int				world_frame, end_count, pending;
@@ -945,7 +947,7 @@ static void SetModelPoseBinding (const call_t *c)
 // as recorded, for the renderer to refuse a bad one, but never more than the lines hold
 static void SetLights (const call_t *c)
 {
-	static int	keys[4 * MAX_ENTITIES];
+	static int	keys[REPLAY_LIGHT_KEYS];
 	rlights_t	set = { sizeof (set), sizeof (rlight_t) };
 	int			n[2] = { IArg (c, 2), IArg (c, 3) };
 	int			held[2] = { lights.count, light_keys.count };

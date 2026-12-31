@@ -17,7 +17,7 @@ See the GNU General Public License for more details.
 //
 // Partitions (function, partition, case):
 //
-//   KL_Valid        a spot and a point light taken; light NULL refused; bad may be NULL           valid
+//   KL_Valid        a spot and a point light taken; bad may be NULL                               valid
 //                   each real at both ends of its range taken, one float past either end, NaN   reals
 //                   and both infinities refused, naming its key, on a spot and a point light
 //                   (cone, cone_inner, beam and cookie checked on a point light, flare_size and
@@ -41,7 +41,7 @@ See the GNU General Public License for more details.
 //                   a cookie of length 64, past the entry's end, with "..", ':', '\', a leading  parse_cookie
 //                   '/', a control byte or a 0 byte
 //   KL_FromPairs    no pairs: every default                                                       pairs_defaults
-//                   every key of a game library's text; the design's flashlight                  pairs_keys
+//                   every key of a game library's text; a player's flashlight                     pairs_keys
 //                   intensity's range and its fold into the colour                               pairs_intensity
 //                   numbers: the forms taken and refused, too few and too many                    pairs_numbers
 //                   kind, aim and cookie: the values taken and refused                            pairs_names
@@ -70,7 +70,7 @@ See the GNU General Public License for more details.
 #include "acutest.h"
 #include "../../qcommon/kplight.h"
 
-// the design's flashlight on a player, as a record
+// a player's flashlight, as a record
 static void Spot (kplight_t *l)
 {
 	memset (l, 0, sizeof(*l));
@@ -139,9 +139,6 @@ static void test_valid (void)
 	TEST_CHECK (KL_Valid (&l, false, NULL));
 	Point (&l);
 	TEST_CHECK (KL_Valid (&l, false, NULL));
-	bad = "(none)";
-	TEST_CHECK (!KL_Valid (NULL, false, &bad) && !bad);
-	TEST_CHECK (!KL_Valid (NULL, true, NULL));
 }
 
 // each real of a light, where it lies in the record, and its range on WithReal's light
@@ -1043,7 +1040,7 @@ static void test_blocks_not (void)
 	TEST_CHECK (Blocks ("{ a b }\0{ c", &h) == 1);
 }
 
-// the design's flashlight, from a game library's text to a valid light
+// a player's flashlight, from a game library's text to a valid light
 typedef struct
 {
 	kplight_t	light;

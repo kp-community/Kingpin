@@ -80,4 +80,9 @@ typedef struct
 									// player's view weapon, the entity's number + 1
 } rlights_t;
 
+// what SetLights answers
+#define RLIGHTS_REFUSED		0	// the set is not kept
+#define RLIGHTS_KEPT		1	// kept, but this renderer draws no lights now
+#define RLIGHTS_DRAWN		2	// kept, and this renderer draws the scene's lights
+
 #endif	// RLIGHTS_H

@@ -33,16 +33,7 @@ typedef struct
 } sellights_t;
 
 static sellights_t	sel_lights[KL_TABLE_ENTRIES];	// by light number; 0 is never set
-static byte			sel_entity[MAX_EDICTS];			// each entity's light number, 0 for none
-static int			sel_level;						// the serial (sv.lev) of the level they are kept for
-static qboolean		sel_spawning;					// LightDefine's window: the level's SpawnEntities
-
-// whether the lights kept are the running level's. A new level's server clears sv.lev before its Begin, so its tables,
-// sized before then, see none of the last level's lights
-static qboolean SEL_ThisLevel (void)
-{
-	return sel_level == sv.lev;
-}
+static sventnumbers_t	sel_numbers;					// each entity's light number, and LightDefine's window
 
 // what KP_lights would take if light's entry were length bytes and the other numbers stayed as they are: its entries
 // (one more than the highest number with lights, 0 for none) and its values' bytes. Light 0 measures the table as it is
@@ -69,14 +60,13 @@ static void SEL_Empty (int light)
 	memset (&sel_lights[light], 0, sizeof(sel_lights[light]));
 }
 
-// empties every light number and clears every entity's number
-static void SEL_Clear (void)
+// empties every light number
+static void SEL_EmptyAll (void)
 {
 	int		l;
 
 	for (l = 1; l <= KL_MAX_NUMBER; l++)
 		SEL_Empty (l);
-	memset (sel_entity, 0, sizeof(sel_entity));
 }
 
 // what a reading of LightDefine's text found: each light is stored while there is room for it
@@ -140,7 +130,7 @@ int32_t KP_EXT_CALL SV_LightDefine (int32_t light, const char *text)
 	selread_t	read;
 	int64_t		entries, bytes;
 
-	if (!sel_spawning)
+	if (!sel_numbers.spawning)
 		return KP_ENTITY_BAD_TIME;
 	if (light < 1 || light > KL_MAX_NUMBER)
 		return KP_ENTITY_BAD_LIGHT;
@@ -166,46 +156,39 @@ int32_t KP_EXT_CALL SV_LightDefine (int32_t light, const char *text)
 
 int32_t KP_EXT_CALL SV_LightSet (int32_t entity, int32_t light)
 {
-	if (!SV_LibraryEntity (entity))
-		return KP_ENTITY_BAD_ENTITY;
-	if (light < 0 || light > KL_MAX_NUMBER)
-		return KP_ENTITY_BAD_LIGHT;
-	sel_entity[entity] = (byte)light;
-	return KP_ENTITY_OK;
+	return SV_EntNumberSet (&sel_numbers, entity, light, KL_MAX_NUMBER, KP_ENTITY_BAD_LIGHT);
 }
 
 void SV_EntityLightBegin (void)
 {
-	SEL_Clear ();
-	sel_level = sv.lev;
-	sel_spawning = true;
+	SEL_EmptyAll ();
+	SV_EntNumbersBegin (&sel_numbers);
 }
 
 void SV_EntityLightSpawned (void)
 {
-	sel_spawning = false;
+	sel_numbers.spawning = false;
 }
 
 void SV_EntityLightShutdown (void)
 {
-	SEL_Clear ();
-	sel_level = 0;
-	sel_spawning = false;
+	SEL_EmptyAll ();
+	SV_EntNumbersShutdown (&sel_numbers);
 }
 
 void SV_EntityLightNumbersClear (void)
 {
-	memset (sel_entity, 0, sizeof(sel_entity));
+	memset (sel_numbers.entity, 0, sizeof(sel_numbers.entity));
 }
 
 void SV_EntityLightDrop (int number)
 {
-	sel_entity[number] = 0;
+	sel_numbers.entity[number] = 0;
 }
 
 const kplight_t *SV_EntityLights (int light, int *count)
 {
-	if (light < 1 || light > KL_MAX_NUMBER || !SEL_ThisLevel () || !sel_lights[light].count)
+	if (light < 1 || light > KL_MAX_NUMBER || !SV_EntNumbersThisLevel (&sel_numbers) || !sel_lights[light].count)
 	{
 		*count = 0;
 		return NULL;
@@ -218,7 +201,7 @@ int SV_EntityLightEntries (void)
 {
 	int64_t	entries, bytes;
 
-	if (!SEL_ThisLevel ())
+	if (!SV_EntNumbersThisLevel (&sel_numbers))
 		return 0;
 	SEL_TableNeed (0, 0, &entries, &bytes);
 	return (int)entries;
@@ -228,7 +211,7 @@ int SV_EntityLightLongest (void)
 {
 	int		l, longest = 0;
 
-	if (!SEL_ThisLevel ())
+	if (!SV_EntNumbersThisLevel (&sel_numbers))
 		return 0;
 	for (l = 1; l <= KL_MAX_NUMBER; l++)
 		if (sel_lights[l].length > longest)
@@ -240,7 +223,7 @@ int64_t SV_EntityLightTableBytes (void)
 {
 	int64_t	entries, bytes;
 
-	if (!SEL_ThisLevel ())
+	if (!SV_EntNumbersThisLevel (&sel_numbers))
 		return 0;
 	SEL_TableNeed (0, 0, &entries, &bytes);
 	return bytes;
@@ -248,7 +231,5 @@ int64_t SV_EntityLightTableBytes (void)
 
 int SV_EntityLight (int number)
 {
-	if (number < 0 || number >= MAX_EDICTS || !SEL_ThisLevel ())
-		return 0;
-	return sel_entity[number];
+	return SV_EntNumber (&sel_numbers, number);
 }

@@ -453,7 +453,7 @@ static kpnp_server *lib_server (int numvalues, int numstate)
 	if (r == KPNP_OK)
 	{
 		call = "kpnp_server_tables";
-		tables = MSG_KpnpTableDescs (lib_sizes, &(msgk_extra_tables_t){lib_layouts, 0, 0}, &n);
+		tables = MSG_KpnpTableDescs (lib_sizes, &(msgk_extra_sizes_t){lib_layouts, 0, 0}, &n);
 		r = kpnp_server_tables (server, tables, n);
 	}
 	if (r == KPNP_OK)
@@ -1463,15 +1463,15 @@ static void test_layout_tables (void)
 	desc = MSG_KpnpTableDescs (sizes, NULL, &n);
 	TEST_ASSERT (n == (size_t)num);
 	memcpy (wide, desc, n * sizeof(wide[0]));
-	TEST_CHECK (MSG_KpnpTableDescs (NULL, &(msgk_extra_tables_t){-1, 0, 0}, &n) && n == (size_t)num);
+	TEST_CHECK (MSG_KpnpTableDescs (NULL, &(msgk_extra_sizes_t){-1, 0, 0}, &n) && n == (size_t)num);
 
 	for (k = 0; k < sizeof(layouts) / sizeof(layouts[0]); k++)
 	{
 		TEST_CASE_ ("%d entries", layouts[k]);
-		desc = MSG_KpnpTableDescs (NULL, &(msgk_extra_tables_t){layouts[k], 0, 0}, &n);
+		desc = MSG_KpnpTableDescs (NULL, &(msgk_extra_sizes_t){layouts[k], 0, 0}, &n);
 		TEST_CHECK (n == (size_t)num + 1 && !memcmp (desc, classic, num * sizeof(classic[0])));
 		TEST_CHECK (layout_desc (&desc[num], (uint64_t)layouts[k]));
-		desc = MSG_KpnpTableDescs (sizes, &(msgk_extra_tables_t){layouts[k], 0, 0}, &n);
+		desc = MSG_KpnpTableDescs (sizes, &(msgk_extra_sizes_t){layouts[k], 0, 0}, &n);
 		TEST_CHECK (n == (size_t)num + 1 && !memcmp (desc, wide, num * sizeof(wide[0])));
 		TEST_CHECK (layout_desc (&desc[num], (uint64_t)layouts[k]));
 	}
@@ -2606,18 +2606,18 @@ static void test_light_tables (void)
 	memcpy (classic, desc, n * sizeof(classic[0]));
 
 	TEST_CASE ("no lights");
-	desc = MSG_KpnpTableDescs (NULL, &(msgk_extra_tables_t){0, 0, KL_ENTRY_MAX}, &n);
+	desc = MSG_KpnpTableDescs (NULL, &(msgk_extra_sizes_t){0, 0, KL_ENTRY_MAX}, &n);
 	TEST_CHECK (n == (size_t)num && !memcmp (desc, classic, n * sizeof(classic[0])));
-	desc = MSG_KpnpTableDescs (NULL, &(msgk_extra_tables_t){3, 0, KL_ENTRY_MAX}, &n);
+	desc = MSG_KpnpTableDescs (NULL, &(msgk_extra_sizes_t){3, 0, KL_ENTRY_MAX}, &n);
 	TEST_CHECK (n == (size_t)num + 1 && layout_desc (&desc[num], 3));
 
 	for (k = 0; k < sizeof(entries) / sizeof(entries[0]); k++)
 	{
 		TEST_CASE_ ("%d entries", entries[k]);
-		desc = MSG_KpnpTableDescs (NULL, &(msgk_extra_tables_t){0, entries[k], KL_TEXT_MIN}, &n);
+		desc = MSG_KpnpTableDescs (NULL, &(msgk_extra_sizes_t){0, entries[k], KL_TEXT_MIN}, &n);
 		TEST_CHECK (n == (size_t)num + 1 && !memcmp (desc, classic, num * sizeof(classic[0])));
 		TEST_CHECK (light_desc (&desc[num], (uint64_t)entries[k], KL_TEXT_MIN));
-		desc = MSG_KpnpTableDescs (NULL, &(msgk_extra_tables_t){PL_TABLE_ENTRIES, entries[k], KL_ENTRY_MAX}, &n);
+		desc = MSG_KpnpTableDescs (NULL, &(msgk_extra_sizes_t){PL_TABLE_ENTRIES, entries[k], KL_ENTRY_MAX}, &n);
 		TEST_CHECK (n == (size_t)num + 2 && !memcmp (desc, classic, num * sizeof(classic[0])));
 		TEST_CHECK (layout_desc (&desc[num], PL_TABLE_ENTRIES));
 		TEST_CHECK (light_desc (&desc[num + 1], (uint64_t)entries[k], KL_ENTRY_MAX));

@@ -45,17 +45,17 @@ qboolean CL_JuniorStore (kp_junior_t *pool, int *count, int slot, const char *s)
 void CL_JuniorLighting (model_lighting_t *out, unsigned lightbits, const kp_junior_t *pool, int count)
 {
 	const kp_junior_t	*light;
-	int					i, idx;
+	int					i, slot;
 
 	out->num_dir_lights = 0;
 	for (i = 0; i < MAX_MODEL_DIR_LIGHTS; i++)
 	{
-		idx = (int)((lightbits >> (i * 10)) & 0x3ff) - 1;
-		if (idx < 0 || idx >= count)
+		slot = (int)((lightbits >> (i * 10)) & 0x3ff) - 1;
+		if (slot < 0 || slot >= count)
 			return;
 
-		light = &pool[idx];
-		out->light_indexes[i] = idx;
+		light = &pool[slot];
+		out->light_indexes[i] = slot;
 		VectorCopy (light->org, out->light_orgs[i]);
 		VectorCopy (light->color, out->light_colors[i]);
 		out->light_intensities[i] = light->intensity;

@@ -32,27 +32,28 @@ typedef struct cllightframe_s
 {
 	vec3_t		origin, angles;		// the entity as drawn (lerped; the client's own: predicted)
 	float		scale;				// the entity's scale value (0 normal; the model grown by 1 + scale)
-	const float	*direction;			// [PITCH], [YAW] of its direction, or NULL
+	qboolean	has_direction;
+	float		direction[2];		// [PITCH], [YAW], read with has_direction
 	// where each part a light can hang from (KL_ATTACH_PART: 0 to KL_MAX_PART) is drawn, as CL_PartPose lays it out
 	vec3_t		part_origin[KL_MAX_PART + 1], part_angles[KL_MAX_PART + 1];
-	const float	*view;				// the view, when it is from this entity: origin [3] then angles [3]; else NULL
+	qboolean	in_view;			// the view is from this entity
+	vec3_t		view_origin, view_angles;	// read with in_view
 	int			left_handed;		// the player's hand is 1
 } cllightframe_t;
 
-// light into out (world space) for an entity drawn as frame says (converge_distance: how far along the aim line a
-// KL_AIM_CONVERGE light's point lies), its colour times style (rgb, 0 to 2 each), and into anchor the origin of the
-// frame it hangs from: 1, or 0 when the light is dark (every component of the colour 0) or a number of the result is
-// not finite
-int		CL_LightResolve (const kplight_t *light, const cllightframe_t *frame, float converge_distance, const float *style,
-			rlight_t *out, vec3_t anchor);
+// places light for an entity drawn as frame says: the light in the world into out, its colour times style (rgb, 0 to
+// 2 each), and into anchor the origin of the frame it hangs from. converge_distance: how far along its aim line a
+// KL_AIM_CONVERGE light's point lies. False for a dark light or a result that is not finite
+qboolean	CL_LightResolve (const kplight_t *light, const cllightframe_t *frame, float converge_distance,
+				const float *style, rlight_t *out, vec3_t anchor);
 // a map's light: the same for KL_ATTACH_WORLD
-int		CL_LightResolveWorld (const kplight_t *light, const float *style, rlight_t *out);
+qboolean	CL_LightResolveWorld (const kplight_t *light, const float *style, rlight_t *out);
 // the line a KL_AIM_CONVERGE light aims along, for a frame that has a direction: from the view along the view's
-// forward when the frame has a view, else from the entity's origin along its direction
+// forward when the frame is in the view, else from the entity's origin along its direction
 void	CL_LightAimLine (const cllightframe_t *frame, vec3_t start, vec3_t forward);
 // the kp_light entities of a map's entity text into out (room for max; NULL: counts only), each entity's target turned
-// into angles and its angle or mangle read: their count. A block that is refused is left out and named to refused
-// (its place among the text's blocks, and the key, NULL for the block itself), which may be NULL
+// into angles and its angle or mangle read: their count. A refused block is left out and reported to refused (NULL:
+// not reported): its place among the text's blocks, and the key, NULL for the block itself
 int		CL_MapLightsParse (const char *entities, kplight_t *out, int max, void (*refused) (int block, const char *key));
 
 #endif

@@ -16,8 +16,8 @@ See the GNU General Public License for more details.
 // (unit.sventity tests the table that holds them), with the server's own entity check (SV_LibraryEntity, sv_ext.c) and
 // the light's rule and texts (qcommon/kplight.c). The game library is a fake: ge points at a game of MAX_EDICTS edicts
 // whose num_edicts each test sets. Each test is a level of its own (sv.lev one more, then SV_EntityLightBegin, as
-// SV_SpawnEntities does). The level's KPNP table budget, the part layouts' table and zone memory are fakes
-// (fakes_entlight.c): SV_TablesFit answers what a test sets and keeps what it was asked.
+// SV_SpawnEntities does). The level's KPNP table budget (fakes_tablesfit.c), the part layouts' table and zone memory
+// (fakes_entlight.c) are fakes: SV_TablesFit answers what a test sets and keeps what it was asked.
 //
 // Partitions (function, partition, case):
 //
@@ -62,12 +62,12 @@ See the GNU General Public License for more details.
 #define TEST_UNUSED		5		// an entity below it that is not in use
 #define TEST_BLOCK		"{ } "	// a block of LightDefine's text: a light of the defaults, KL_TEXT_MIN bytes on the wire
 
-extern qboolean	fake_tables_fit;	// fakes_entlight.c
+extern qboolean	fake_tables_fit;	// fakes_tablesfit.c
 extern int		fake_fit_calls;
 extern qboolean	fake_fit_sizes;
 extern int64_t	fake_fit_entries;
 extern int64_t	fake_fit_bytes;
-extern int		fake_layout_entries;
+extern int		fake_layout_entries;	// fakes_entlight.c
 extern int64_t	fake_layout_bytes;
 extern int		fake_zone_blocks;
 

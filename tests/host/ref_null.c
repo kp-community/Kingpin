@@ -630,19 +630,19 @@ static void Null_SetEntityPoses (const rposes_t *poses)
 }
 
 // SetLights: the scene's lights, each light and key as a line of its own fields. A NULL or empty set writes nothing,
-// so a scene without lights records as before; a set whose sizes are below this build's is refused (0)
+// so a scene without lights records as before; a set whose sizes are below this build's is refused
 static int Null_SetLights (const rlights_t *lights)
 {
 	const rlight_t	*light;
 	int				i;
 
 	if (!lights || lights->count <= 0)
-		return 1;
+		return RLIGHTS_KEPT;
 	if (lights->size < (int)sizeof (*lights) || lights->light_size < (int)sizeof (rlight_t) || !lights->lights
 		|| lights->num_keys < 0 || (lights->num_keys && !lights->keys))
 	{
 		RR_Printf (&sections[SEC_ANIMS], "SetLights refused\n");
-		return 0;
+		return RLIGHTS_REFUSED;
 	}
 	RR_Printf (&sections[SEC_ANIMS], "SetLights %d %d\n", lights->count, lights->num_keys);
 	for (i = 0; i < lights->count; i++)
@@ -652,7 +652,7 @@ static int Null_SetLights (const rlights_t *lights)
 	}
 	for (i = 0; i < lights->num_keys; i++)
 		RR_Printf (&sections[SEC_ANIMS], "lkey %d key=%d\n", i, lights->keys[i]);
-	return 1;
+	return RLIGHTS_KEPT;
 }
 
 // the one model the null renderer can pose: four points on two pieces, two frames, and one join of the pieces

@@ -243,12 +243,10 @@ typedef struct refexport_s
 	// the renderer's limit (1024 is always accepted) or no room.
 	struct image_s	*(*RegisterImageRGBA) (const char *name, int width, int height, const unsigned char *rgba, unsigned flags);
 	// the scene's lights (rlights.h; copied, checked) for the RenderFrame that follows, and gone after it: call before
-	// every RenderFrame that draws them. 2 kept, and this renderer draws the scene's lights now; 1 kept, but it draws
-	// none; 0 the set refused: a size below the end of keys, a light_size below the end of flare_origin, a count or
-	// num_keys below 0 or whose records pass 2^31 bytes, lights or keys NULL with a count, a key below 0, or no memory.
-	// A light that breaks a rule of rlights.h is left out and the others are drawn. Each reason prints at most one line
-	// at the developer level. NULL: no lights, and the answer is 1 or 2 as for a set. The engine's client makes this
-	// call; a module adds lights to the scene (kpframe.h)
+	// every RenderFrame that draws them. Answers RLIGHTS_*; NULL is no lights, and is never refused. A set whose sizes,
+	// counts, arrays or keys are bad, or with no memory, is refused whole; a light that breaks a rule of rlights.h is
+	// left out and the others kept. Each reason prints one developer line. The client makes this call; a module adds
+	// lights to the scene (kpframe.h)
 	int		(*SetLights) (const rlights_t *lights);
 } refexport_t;
 

@@ -575,7 +575,7 @@ void MSG_KpnpClassText (const struct kpnp_class_desc *c, char *text, size_t size
 static kpnp_table_desc msgk_table_sized[MSGK_COUNT (msgk_table_descs) + MSGK_COUNT (msgk_extra_tables)];
 
 // appends table's description to msgk_table_sized when entries is above 0: its values at most length bytes
-static void MSGK_SizedExtra (const msgk_table_t *table, int entries, int length, size_t *count)
+static void MSGK_AddExtraTable (const msgk_table_t *table, int entries, int length, size_t *count)
 {
 	if (entries > 0)
 		msgk_table_sized[(*count)++] = (kpnp_table_desc){sizeof(kpnp_table_desc), {table->table}, (uint64_t)entries,
@@ -590,7 +590,7 @@ static int MSGK_TableEntries (const int sizes[RT_NUM], restable_t t)
 	return sizes && sizes[t] > classic ? sizes[t] : classic;
 }
 
-const struct kpnp_table_desc *MSG_KpnpTableDescs (const int sizes[RT_NUM], const msgk_extra_tables_t *extra,
+const struct kpnp_table_desc *MSG_KpnpTableDescs (const int sizes[RT_NUM], const msgk_extra_sizes_t *extra,
 	size_t *count)
 {
 	size_t	i;
@@ -611,8 +611,8 @@ const struct kpnp_table_desc *MSG_KpnpTableDescs (const int sizes[RT_NUM], const
 	}
 	if (extra)
 	{
-		MSGK_SizedExtra (&msgk_layout_table, extra->layout_entries, msgk_layout_table.length, count);
-		MSGK_SizedExtra (&msgk_light_table, extra->light_entries, extra->light_length, count);
+		MSGK_AddExtraTable (&msgk_layout_table, extra->layout_entries, msgk_layout_table.length, count);
+		MSGK_AddExtraTable (&msgk_light_table, extra->light_entries, extra->light_length, count);
 	}
 	return msgk_table_sized;
 }
@@ -692,7 +692,8 @@ static uint32_t MSGK_WriteParts (byte *data, qboolean wide, const int *count, co
 	return (uint32_t)sb.cursize;
 }
 
-// reads what MSGK_WriteParts writes. The count is taken as the byte it is: the client asks only whether it is 0
+// reads what MSGK_WriteParts writes. The part count may be any byte: the client never reads more than MAX_MODEL_PARTS
+// parts
 static qboolean MSGK_ReadParts (uint32_t len, const byte *data, qboolean wide, int *count, model_part_t *parts)
 {
 	sizebuf_t	sb;

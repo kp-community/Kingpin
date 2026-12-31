@@ -134,19 +134,15 @@ static qboolean KL_BadCookie (const char *cookie)
 
 qboolean KL_Valid (const kplight_t *light, qboolean world, const char **bad)
 {
-	const char	*broken = NULL;
+	const char	*broken = KL_BadLook (light);
 
-	if (light)
-	{
-		broken = KL_BadLook (light);
-		if (!broken)
-			broken = KL_BadPlace (light, world);
-		if (!broken && KL_BadCookie (light->cookie))
-			broken = "cookie";
-	}
+	if (!broken)
+		broken = KL_BadPlace (light, world);
+	if (!broken && KL_BadCookie (light->cookie))
+		broken = "cookie";
 	if (bad)
 		*bad = broken;
-	return light && !broken;
+	return !broken;
 }
 
 /*
@@ -338,7 +334,7 @@ typedef struct klkey_s
 	qboolean	(*read) (klblock_t *block, const struct klkey_s *key, const char *value);
 	size_t		offset;			// where the value goes in klblock_t
 	int			numbers;		// how many numbers the value is; 0 when it is not a list of numbers
-	int			text;			// KL_BOTH, KL_GAME or KL_MAP
+	int			allowed;		// KL_BOTH, KL_GAME or KL_MAP
 	const char	*names[3];		// a value given by name: each name's index is the value
 } klkey_t;
 
@@ -455,7 +451,7 @@ static qboolean KL_ReadFloats (klblock_t *block, const klkey_t *key, const char 
 // intensity's range is checked here: the record keeps only the colour it scales
 static qboolean KL_ReadIntensity (klblock_t *block, const klkey_t *key, const char *value)
 {
-	return KL_ReadFloats (block, key, value) && KL_Within (block->intensity, 0, KL_MAX_INTENSITY);
+	return KL_ReadFloats (block, key, value) && block->intensity >= 0 && block->intensity <= KL_MAX_INTENSITY;
 }
 
 static qboolean KL_ReadName (klblock_t *block, const klkey_t *key, const char *value)
@@ -560,7 +556,7 @@ static const klkey_t	kl_keys[] =
 	{"angle",			KL_ReadFloats,		offsetof (klblock_t, angle),	1,	KL_MAP}
 };
 #define	KL_KEYS		(int)(sizeof(kl_keys) / sizeof(kl_keys[0]))
-_Static_assert (sizeof(kl_keys) / sizeof(kl_keys[0]) <= sizeof(unsigned) * CHAR_BIT, "a block's keys are bits");
+_Static_assert (KL_KEYS <= (int)(sizeof(unsigned) * CHAR_BIT), "a block's keys are bits");
 
 static const klkey_t *KL_FindKey (const char *name)
 {
@@ -598,7 +594,7 @@ static qboolean KL_ReadPair (klblock_t *block, const char *name, const char *val
 
 	if (!key && world)
 		return true;		// an editor's own key, or another entity's
-	if (!key || key->text == (world ? KL_GAME : KL_MAP))
+	if (!key || key->allowed == (world ? KL_GAME : KL_MAP))
 		return KL_Refuse (bad, key ? key->name : name);
 	bit = KL_ValueBit (key->offset);
 	if (block->seen & bit)
@@ -628,7 +624,7 @@ static void KL_WorldAim (klblock_t *block)
 		block->light.angles[PITCH] = 90;
 }
 
-int KL_FromPairs (const char *const (*pairs)[2], int count, qboolean world, kplight_t *light, const char **bad)
+qboolean KL_FromPairs (const char *const (*pairs)[2], int count, qboolean world, kplight_t *light, const char **bad)
 {
 	klblock_t	block;
 	int			i;
@@ -636,7 +632,7 @@ int KL_FromPairs (const char *const (*pairs)[2], int count, qboolean world, kpli
 	if (bad)
 		*bad = NULL;
 	if (count < 0 || count > KL_MAX_PAIRS || (count && !pairs) || !light)
-		return 0;
+		return false;
 	memset (&block, 0, sizeof(block));
 	block.light = kl_default;
 	block.light.attach = world ? KL_ATTACH_WORLD : KL_ATTACH_ENTITY;
@@ -644,13 +640,13 @@ int KL_FromPairs (const char *const (*pairs)[2], int count, qboolean world, kpli
 	for (i = 0; i < count; i++)
 	{
 		if (!pairs[i][0] || !pairs[i][1] || !KL_ReadPair (&block, pairs[i][0], pairs[i][1], world, bad))
-			return 0;
+			return false;
 	}
 	if (world)
 		KL_WorldAim (&block);
 	VectorScale (block.light.color, block.intensity, block.light.color);
 	*light = block.light;
-	return 1;
+	return true;
 }
 
 /*
@@ -684,8 +680,8 @@ static qboolean KL_TokenWhole (const char *before, const char *after, const char
 	// the text ends with the token, so it is a whole word (a string ends with its quote, which is never in the token)
 	if (length > 0 && !memcmp (after - length, token, length))
 		return true;
-	// else it is whole only as a quoted string of exactly length characters: its opening quote lies that far back,
-	// where a token can start
+	// otherwise it is whole only as a quoted string of exactly length characters: both quotes are there, and the
+	// opening quote is where a token can start
 	return span >= length + 2 && after[-1] == '"' && *(after - length - 2) == '"'
 		&& (span == length + 2 || (unsigned char)*(after - length - 3) <= ' ');
 }
@@ -707,17 +703,17 @@ static int KL_NextToken (char **data, char *token)
 // a block's pairs after its "{", to a key that starts with '}': false when the text ends first, or a key's value is
 // missing or starts with '}'. A block with a token too long, or more than KL_MAX_PAIRS pairs, is read to its end and
 // refused
-static qboolean KL_ReadBlock (char **data, klpairs_t *block)
+static qboolean KL_ReadBlock (char **data, klpairs_t *pairs)
 {
 	char	spare[2][MAX_TOKEN_CHARS];
 	char	*key, *value;
 	int		key_got, value_got;
 
-	block->count = 0;
+	pairs->count = 0;
 	for (;;)
 	{
-		key = block->count >= 0 && block->count < KL_MAX_PAIRS ? block->tokens[block->count][0] : spare[0];
-		value = key == spare[0] ? spare[1] : block->tokens[block->count][1];
+		key = pairs->count >= 0 && pairs->count < KL_MAX_PAIRS ? pairs->tokens[pairs->count][0] : spare[0];
+		value = key == spare[0] ? spare[1] : pairs->tokens[pairs->count][1];
 		key_got = KL_NextToken (data, key);
 		if (key_got != KL_TOKEN_END && key[0] == '}')
 			return true;
@@ -725,19 +721,19 @@ static qboolean KL_ReadBlock (char **data, klpairs_t *block)
 		if (value_got == KL_TOKEN_END || value[0] == '}')
 			return false;
 		if (key == spare[0] || key_got == KL_TOKEN_LONG || value_got == KL_TOKEN_LONG)
-			block->count = -1;
+			pairs->count = -1;
 		else
 		{
-			block->pairs[block->count][0] = key;
-			block->pairs[block->count][1] = value;
-			block->count++;
+			pairs->pairs[pairs->count][0] = key;
+			pairs->pairs[pairs->count][1] = value;
+			pairs->count++;
 		}
 	}
 }
 
 // reads text's blocks and calls each, when it is not NULL, with every one: their count, or -1 for text that is not
 // blocks
-static int KL_Blocks (const char *text, klblockfn_t each, void *user, klpairs_t *block)
+static int KL_Blocks (const char *text, klblockfn_t each, void *user, klpairs_t *pairs)
 {
 	char	*data = (char *)text;		// COM_Parse only reads it
 	char	open[MAX_TOKEN_CHARS];
@@ -745,21 +741,22 @@ static int KL_Blocks (const char *text, klblockfn_t each, void *user, klpairs_t 
 
 	while (KL_NextToken (&data, open) != KL_TOKEN_END)
 	{
-		if (open[0] != '{' || !KL_ReadBlock (&data, block))
+		if (open[0] != '{' || !KL_ReadBlock (&data, pairs))
 			return -1;
 		if (each)
-			each ((const char *const (*)[2])block->pairs, block->count, user);
+			each ((const char *const (*)[2])pairs->pairs, pairs->count, user);
 		blocks++;
 	}
 	return blocks;
 }
 
-// the text is read once to see that it is blocks, so each sees nothing of a text that is not
+// reads the text twice: first to check that it is all blocks, then to call each, so each is never called for a bad
+// text
 int KL_ParseBlocks (const char *text, klblockfn_t each, void *user)
 {
-	klpairs_t	block;
+	klpairs_t	pairs;
 
-	if (!text || KL_Blocks (text, NULL, NULL, &block) < 0)
+	if (!text || KL_Blocks (text, NULL, NULL, &pairs) < 0)
 		return -1;
-	return KL_Blocks (text, each, user, &block);
+	return KL_Blocks (text, each, user, &pairs);
 }

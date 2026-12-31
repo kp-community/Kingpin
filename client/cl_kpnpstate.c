@@ -335,23 +335,20 @@ static void KS_SetLights (uint32_t index, kpnp_span value)
 	int			count = KL_ParseText (text, value.n, NULL, 0);
 
 	KS_LightsFree ((int)index);
-	if (!index || count <= 0 || (size_t)count > (size_t)INT_MAX / sizeof(kplight_t))
+	if (!index || count <= 0)
 		return;		// no entity carries light number 0
 	ks_lights[index].lights = Z_Malloc (count * (int)sizeof(kplight_t));
 	ks_lights[index].count = KL_ParseText (text, value.n, ks_lights[index].lights, count);
-	if (!ks_lights[index].count)
-		KS_LightsFree ((int)index);
 }
 
 // an entry of one of the entity extension's tables, parsed as a layout's groups or a light number's lights. No entry
 // of these tables closes the connection
-static qboolean KS_SetExtraEntry (const msgk_table_t *t, uint32_t index, kpnp_span value)
+static void KS_SetExtraEntry (const msgk_table_t *t, uint32_t index, kpnp_span value)
 {
 	if (t->table == MSGK_T_PART_LAYOUTS)
 		KS_SetLayout (index, value);
 	else
 		KS_SetLights (index, value);
-	return true;
 }
 
 // TABLE_SET: one entry of a table the level declared
@@ -374,7 +371,10 @@ qboolean CL_KpnpTableSet (const kpnp_client_event *ev, clk_close_t *why)
 		return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "entry %u of %s: the table has %i", (unsigned)index, t->name,
 			KS_TableSize (t));
 	if (t->first < 0)
-		return KS_SetExtraEntry (t, index, ev->u.table_set.value);
+	{
+		KS_SetExtraEntry (t, index, ev->u.table_set.value);
+		return true;
+	}
 	if (ev->u.table_set.value.n > (size_t)t->length || !KS_CopySpan (value, sizeof(value), ev->u.table_set.value))
 		return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "entry %u of %s: a value of %llu bytes, the most held is %i",
 			(unsigned)index, t->name, (unsigned long long)ev->u.table_set.value.n, t->length);

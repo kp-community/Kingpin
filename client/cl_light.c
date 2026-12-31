@@ -25,11 +25,6 @@ See the GNU General Public License for more details.
 #define	CL_LIGHT_FIRST_ROOM	16		// the elements a growing array first has room for
 #define	CL_LIGHT_BLOCK		64		// the scene's lights are kept in blocks of this many, which never move
 
-// a map light's origin is held to the renderer's bound. Both are whole numbers, compared as integers because a
-// static assert needs an integer expression (as kppose.c compares its bounds)
-#define SAME_WHOLE(a, b)	((int)(a) == (int)(b))
-_Static_assert (SAME_WHOLE (KL_MAX_ORIGIN, RLIGHT_MAX_COORD), "a map light's origin and the renderer's bound agree");
-
 // where a scene light came from: the members of kpscenelight_t that describe it
 typedef struct
 {
@@ -43,12 +38,11 @@ typedef struct
 	qboolean		hidden;
 } scenelight_t;
 
-// the scene's lights, and the cl.prep_serial they were added under. A module may hold a pointer to one while it adds
-// more (kpframe.h), so they are kept in blocks that are never moved or freed
+// the scene's lights. A module may hold a pointer to one while it adds more (kpframe.h), so they are kept in blocks
+// that are never moved or freed
 static scenelight_t	**cl_scenelight_blocks;
 static int			cl_numscenelight_blocks, cl_scenelight_blocks_room;
 static int			cl_numscenelights;
-static int			cl_scenelights_serial;
 static int			cl_lights_answer;		// what the renderer answered of the last set sent (CL_VideoSetLights)
 
 // what is sent: the lights not hidden, nearest the view first
@@ -62,8 +56,8 @@ static lightorder_t	*cl_lightorder;
 static rlight_t		*cl_sentlights;
 static int			cl_lightorder_room, cl_sentlights_room;
 
-// the map's lights, read when cl.prep_serial was cl_maplights_serial. Light i's clusters are count entries of
-// cl_maplight_clusters from first (count -1: the light is always added)
+// the map's lights. Light i's clusters are count entries of cl_maplight_clusters from first (count -1: the light is
+// always added)
 typedef struct
 {
 	int		first, count;
@@ -74,7 +68,7 @@ static maplightclusters_t	*cl_maplight_spans;
 static int					cl_nummaplights;
 static int					*cl_maplight_clusters;
 static int					cl_num_maplight_clusters, cl_maplight_clusters_room;
-static int					cl_maplights_serial;
+static qboolean				cl_maplights_read;		// false until the first scene after CL_LightsMapPrepared
 
 // each cookie name asked for since the map was prepared, with its picture (NULL: missing or refused)
 typedef struct
@@ -161,8 +155,11 @@ static const float *CL_LightStyle (unsigned style)
 
 static void CL_MapLightRefused (int block, const char *key)
 {
-	Com_Printf ("Map entity %d is not used as a kp_light: %s\n", block,
-		key ? key : "a key is given twice, or it has more than 64 keys");
+	if (key)
+		Com_Printf ("Map entity %d is not used as a kp_light: %s\n", block, key);
+	else
+		Com_Printf ("Map entity %d is not used as a kp_light: a key is given twice, it has more than %d keys, or a "
+			"word of %d characters or more\n", block, KL_MAX_PAIRS, MAX_TOKEN_CHARS);
 }
 
 // lists the clusters the box of a map light's range touches in cl_maplight_clusters. A light whose box touches none,
@@ -219,8 +216,7 @@ static void CL_MapLightsRead (void)
 		CL_MapLightClusters (&cl_maplights[i], &cl_maplight_spans[i]);
 }
 
-// after CL_PrepMap (a new map, or the renderer restarted): forgets the map's lights and the cookies' pictures, then
-// reads the map's lights again
+// after CL_LightsMapPrepared: forgets the map's lights and the cookies' pictures, then reads the map's lights again
 static void CL_MapLightsReload (void)
 {
 	if (cl_maplights)
@@ -237,7 +233,7 @@ static void CL_MapLightsReload (void)
 	cl_lightcookies = NULL;
 	cl_nummaplights = cl_num_maplight_clusters = cl_maplight_clusters_room = 0;
 	cl_numlightcookies = cl_lightcookies_room = 0;
-	cl_maplights_serial = cl.prep_serial;
+	cl_maplights_read = true;
 	CL_MapLightsRead ();
 }
 
@@ -305,11 +301,16 @@ static int CL_SceneLightAdd (const rlight_t *light, const lightsource_t *source)
 	return 1;
 }
 
+void CL_LightsMapPrepared (void)
+{
+	cl_numscenelights = 0;
+	cl_maplights_read = false;
+}
+
 void CL_LightsClear (void)
 {
 	cl_numscenelights = 0;
-	cl_scenelights_serial = cl.prep_serial;
-	if (cl_maplights_serial != cl.prep_serial)
+	if (!cl_maplights_read)
 		CL_MapLightsReload ();
 }
 
@@ -378,20 +379,20 @@ static void CL_EntityLightAdd (const lightsource_t *source, const kplight_t *lig
 	vec3_t		anchor;
 	float		distance = 0;
 
-	if (light->aim == KL_AIM_CONVERGE && frame->direction)
+	if (light->aim == KL_AIM_CONVERGE && frame->has_direction)
 		distance = CL_ConvergeDistance (light, frame);
 	if (!CL_LightResolve (light, frame, distance, CL_LightStyle (light->style), &out, anchor))
 		return;
 	CL_LightWallStop (anchor, &out);
 	out.cookie = light->kind == KL_KIND_SPOT ? CL_LightCookie (light->cookie) : NULL;
-	out.holder = source->number + 1;
+	out.holder = CL_ENTITY_KEY (source->number);
 	CL_SceneLightAdd (&out, source);
 }
 
 // adds each light of light number light to the scene, placed by frame
 void CL_AddEntityLights (int number, int light, const cllightframe_t *frame)
 {
-	lightsource_t	source = {number, KP_SCENE_LIGHT_SERVER, light, 0, 0};
+	lightsource_t	source = {.number = number, .kind = KP_SCENE_LIGHT_SERVER, .light = light};
 	int				count, i;
 	const kplight_t	*lights = CL_LightNumber (light, &count);
 
@@ -444,13 +445,13 @@ static int CL_LightsSorted (void)
 	return n;
 }
 
-// sends the scene's lights, or none when the map was prepared again since the scene was built: its cookies are the
-// old renderer's
+// sends the scene's lights; none when the map was prepared again since the scene was built (CL_LightsMapPrepared
+// emptied it), because its cookies are the old renderer's
 void CL_LightsSend (void)
 {
 	rlights_t	set = {sizeof(set), sizeof(rlight_t)};
 
-	set.count = cl_scenelights_serial == cl.prep_serial && cl_numscenelights ? CL_LightsSorted () : 0;
+	set.count = cl_numscenelights ? CL_LightsSorted () : 0;
 	if (!set.count)
 	{
 		cl_lights_answer = CL_VideoSetLights (NULL);
@@ -520,5 +521,5 @@ void KP_SceneLightHide (int index)
 
 int KP_SceneLightsDrawn (void)
 {
-	return cl_lights_answer == 2;
+	return cl_lights_answer == RLIGHTS_DRAWN;
 }

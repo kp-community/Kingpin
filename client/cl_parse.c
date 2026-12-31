@@ -1940,7 +1940,8 @@ static void CL_UpdateConfigString (const char *s, int i, int skinlen)
 		sscanf (s, "%i %i %f %f %f %f", &p, &q, &cl_lightflare_pool[k].pos[0], &cl_lightflare_pool[k].pos[1], &cl_lightflare_pool[k].pos[2], &cl_lightflare_pool[k].size);
 		cl_lightflare_pool[k].flags = (byte)p;
 		cl_lightflare_pool[k].type = (char)q;
-		// over protocol 32 the flares end at the one set last; over KPNP an entry set again leaves the later ones
+		// protocol 32 sends the flares in order, so the one set last ends the list. KPNP can set an entry again, which
+		// must not drop the ones after it
 		if (!CL_KpnpActive () || cl_num_lightflares < k + 1)
 			cl_num_lightflares = k + 1;
 	}

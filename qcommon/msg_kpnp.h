@@ -160,11 +160,11 @@ typedef struct
 {
 	int		layout_entries;
 	int		light_entries, light_length;
-} msgk_extra_tables_t;
+} msgk_extra_sizes_t;
 // the descriptions as the server declares them. sizes[RT_MODELS], [RT_SOUNDS] and [RT_IMAGES] are the entries of those
 // tables (the model skins take the models'); NULL for protocol 32's sizes. Then the entity extension's tables extra
 // declares (NULL: none). Good until the next call
-const struct kpnp_table_desc *MSG_KpnpTableDescs (const int sizes[RT_NUM], const msgk_extra_tables_t *extra,
+const struct kpnp_table_desc *MSG_KpnpTableDescs (const int sizes[RT_NUM], const msgk_extra_sizes_t *extra,
 	size_t *count);
 const msgk_table_t *MSG_KpnpTables (int *count);
 const msgk_table_t *MSG_KpnpTableOf (int cs, int *index);	// configuration string cs's table and its entry there

@@ -292,8 +292,9 @@ renderer keeps the lights and draws none, so it gives 0.
 The extended renderer table gains `SetLights` (`ref_gl/ref_ex.h`, appended after `RegisterImageRGBA`, frozen from the
 release that carries it), with the types of `ref_gl/rlights.h` (`rlight_t`, `rlights_t` and the `RLIGHT_` values), whose
 sizes `ref_ex.h` asserts and whose members are only ever appended. The client sends the scene's lights with it before
-each `RenderFrame`, as it sends the poses; the set is gone after that `RenderFrame`. It answers 2 when the set is kept and
-the renderer draws the scene's lights, 1 when it is kept but the renderer draws none, and 0 when the set is refused (the
-reasons are in `ref_ex.h`). `SetLights` is the client's call: a module does not call it, since its own set would replace
-the scene's; its lights go through `KP_SceneAddLight`. This release's renderer answers 1: it checks and keeps the set and
-draws nothing.
+each `RenderFrame`, as it sends the poses; the set is gone after that `RenderFrame`. It answers `RLIGHTS_DRAWN` (2) when
+the set is kept and the renderer draws the scene's lights, `RLIGHTS_KEPT` (1) when it is kept but the renderer draws
+none, and `RLIGHTS_REFUSED` (0) when the set is refused (the reasons are in `ref_ex.h`; the values are in
+`ref_gl/rlights.h`). `SetLights` is the client's call: a module does not call it, since its own set would replace the
+scene's; its lights go through `KP_SceneAddLight`. This release's renderer answers `RLIGHTS_KEPT`: it checks and keeps
+the set and draws nothing.

@@ -142,7 +142,6 @@ typedef struct
 	int			timedemo_start;
 
 	qboolean	refresh_prepped;	// false if on new level or new ref dll
-	int			prep_serial;		// a new value each time CL_PrepMap prepares the map: what was read from the map is read again
 	qboolean	sound_prepped;		// ambient sounds can start
 	qboolean	map_registering;	// CL_PrepRefresh is between re.BeginRegistration and re.EndRegistration
 	qboolean	map_check;			// the asset sources changed: the map's file is to be checked against the server's checksum before it is registered again
@@ -966,15 +965,17 @@ void CL_SetEntityModel (entity_t *ent, int modelindex);	// lazy model + skin reg
 extern cparticle2_t	*active_weather_particles;	// head of the second particle list
 extern model_lighting_t	view_lighting;	// copied into the view weapon by CL_AddViewWeapon
 extern int		r_numlightpaints;		// count of that list, cleared by V_ClearScene
-// the key of each entry of the scene's entity list, in its order (rlights.h: a server entity's number + 1, the client's
-// own for the view weapon, else 0)
+#define CL_ENTITY_KEY(number)	((number) + 1)	// rlights.h: a server entity's key
+// the key of each entry of the scene's entity list, in its order: a server entity's own, the client's own entity's for
+// the view weapon, else 0
 extern int		r_entity_keys[MAX_ENTITIES];
 extern lightstyle_t	r_lightstyles[MAX_LIGHTSTYLES];	// this scene's light styles, as the renderer is given them
 extern int		r_numweatherparticles;	// count of V_AddParticle2's array (refdef num_weather_particles), cleared by V_ClearScene
 void V_AddLight (vec3_t org, float intensity, float r, float g, float b);
 void V_AddLightPaint (vec3_t org, float radius, float p3, float p4, float p5, float p6);	// a lightpaint source for the renderer at org: the radius and four more values
 void V_AddLightStyle (int style, float r, float g, float b);
-// the scene's lights to the renderer (re.SetLights; lights NULL: none), when it has the slot: its answer, 0 without one
+// the scene's lights to the renderer (re.SetLights; lights NULL: none), when it has the slot: its answer (RLIGHTS_*),
+// RLIGHTS_REFUSED without one
 int CL_VideoSetLights (const rlights_t *lights);
 // a light's cookie picture (name relative to the game folder) from the renderer; NULL for a name that leaves the game
 // folders or a picture the renderer does not have
@@ -986,6 +987,8 @@ struct image_s *CL_RegisterLightImage (const char *name);
 struct cllightframe_s;
 void CL_LightsClear (void);			// V_ClearScene: the scene has no lights
 // the map's lights the view's PVS can see (read from the map at the first scene after each CL_PrepMap): called once
+// CL_PrepMap: the map or the renderer is new. The scene's lights and the cookies' pictures were the old one's
+void CL_LightsMapPrepared (void);
 // the scene's view is set
 void CL_AddMapLights (void);
 // the lights of light number light for entity number as drawn in frame (cl_lightcore.h)

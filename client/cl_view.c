@@ -121,14 +121,14 @@ static void V_RecordSource (int kind, int number, int part, int owner)
 	src->owner = owner;
 }
 
-// the key (rlights.h) of a scene entry of kind and number: a server entity's number + 1, the client's own
-// entity's for the view weapon, else 0
+// the key (rlights.h) of a scene entry of kind and number: a server entity's own, the client's own entity's for the
+// view weapon, else 0
 static int V_EntityKey (int kind, int number)
 {
 	if (kind == KP_SCENE_SERVER)
-		return number + 1;
+		return CL_ENTITY_KEY (number);
 	if (kind == KP_SCENE_VIEWWEAPON)
-		return cl.playernum + 2;
+		return CL_ENTITY_KEY (cl.playernum + 1);
 	return 0;
 }
 
@@ -557,15 +557,12 @@ Call before entering a new level, or after changing dlls
 #define LOAD_MS(since)	((int)((KPLog_Time () - (since)) * 1000.0 + 0.5))	// CL_PrepRefresh's phase times
 
 // the map's file before the world is registered: a demo's collision map is loaded here (its server loads none); after
-// a change of the asset sources the file is checked against the server's checksum, or the connection ends. Each call
-// gives cl.prep_serial a value it never had, so that what the client read from the map (its lights) is read again;
-// the count is kept here because CL_ClearState clears cl
+// a change of the asset sources the file is checked against the server's checksum, or the connection ends
 static void CL_PrepMap (void)
 {
-	static int	preparations;
 	unsigned	map_checksum;
 
-	cl.prep_serial = ++preparations;
+	CL_LightsMapPrepared ();
 
 	if (cl.attractloop)
 		CM_LoadMap (cl.configstrings[CS_MODELS+1], true, &map_checksum);
@@ -592,7 +589,7 @@ static void CL_HandshakeText (qboolean hs, qboolean snd, char *out, int size)
 
 int CL_VideoSetLights (const rlights_t *lights)
 {
-	return re.SetLights ? re.SetLights (lights) : 0;
+	return re.SetLights ? re.SetLights (lights) : RLIGHTS_REFUSED;
 }
 
 // a name of MAX_QPATH characters or more is refused; the renderer finds a picture by its name in the game folders when
@@ -1289,14 +1286,6 @@ static void V_SortScene (void)
 	memcpy (r_entity_keys, keys, r_numentities * sizeof(keys[0]));
 }
 
-// what goes to the renderer with the scene before each RenderFrame: the animation requests, the poses and the lights
-static void V_SendSupplied (void)
-{
-	CL_AnimSend ();
-	KP_ScenePosesSend ();
-	CL_LightsSend ();
-}
-
 /*
 ==================
 V_RenderView
@@ -1654,7 +1643,9 @@ qboolean V_RenderView( float stereo_separation, int eye )
 		V_SortScene ();
 	}
 
-	V_SendSupplied ();
+	CL_AnimSend ();
+	KP_ScenePosesSend ();
+	CL_LightsSend ();
 	re.RenderFrame (&cl.refdef);
 	if (cl_stats->value)
 		V_PrintStats ();

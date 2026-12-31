@@ -59,12 +59,12 @@ static qboolean SVK_FirstTime (unsigned what)
 	return true;
 }
 
-// says once a level that who (an entity, a player) named a model or a sound outside the level's tables
+// says that who (an entity, a player) named a model or a sound outside the level's tables; callers print it once a
+// level
 static void SVK_TellIndex (const char *who)
 {
-	if (SVK_FirstTime (SVK_TOLD_INDEX))
-		Com_Printf ("KPNP: %s names a model or a sound outside the level's tables: KPNP clients are sent none in its "
-			"place\n", who);
+	Com_Printf ("KPNP: %s names a model or a sound outside the level's tables: KPNP clients are sent none in its "
+		"place\n", who);
 }
 
 // what SV_BuildClientFrame sends of an entity before it looks at a viewer
@@ -84,8 +84,6 @@ static qboolean SVK_HasBaseline (const entity_state_t *s)
 // sets one entry of table t to value; the library refuses a value longer than the table's length
 static kpnp_result SVK_SetValue (kpnp_server *svk, const msgk_table_t *t, int entry, const char *value)
 {
-	const char	*end = memchr (value, 0, (size_t)t->length + 1);	// a value over the table's length is given as one byte more
-
 	return kpnp_server_table_set (svk, kpnp_table_id_of (t->table), kpnp_table_ix_of ((uint32_t)entry),
 		kpnp_span_of (value, end ? (size_t)(end - value) : (size_t)t->length + 1));
 }
@@ -210,13 +208,6 @@ static void SVK_DeclareLights (kpnp_server *svk, int *count)
 	Z_Free (text);
 }
 
-// the entity extension's tables: KP_part_layouts' entries, then KP_lights'
-static void SVK_DeclareEntityTables (kpnp_server *svk, int *count)
-{
-	SVK_DeclareLayouts (svk, count);
-	SVK_DeclareLights (svk, count);
-}
-
 static kpnp_result SVK_DeclareBaselines (kpnp_server *svk, int *count)
 {
 	msgk_entity_t	row;
@@ -227,7 +218,7 @@ static kpnp_result SVK_DeclareBaselines (kpnp_server *svk, int *count)
 	{
 		if (!SVK_HasBaseline (&sv.baselines[e]))
 			continue;
-		if (MSG_KpnpEntityRow (&row, &sv.baselines[e], svk_sizes))
+		if (MSG_KpnpEntityRow (&row, &sv.baselines[e], svk_sizes) && SVK_FirstTime (SVK_TOLD_INDEX))
 			SVK_TellIndex (va ("entity %d", e));
 		r = kpnp_server_baseline (svk, kpnp_entity_of ((uint32_t)e), kpnp_class_id_of (MSGK_ENTITY), &row);
 		if (r != KPNP_OK)
@@ -283,7 +274,7 @@ kpnp_result SV_KpnpDeclare (kpnp_server *svk, msgk_level_log_t *decl)
 	const kpnp_class_desc	*classes;
 	size_t					num_tables, num_classes;
 	int						numvalues, numstate;
-	msgk_extra_tables_t		extra = {SV_PartLayoutEntries (), SV_EntityLightEntries (), SV_EntityLightLongest ()};
+	msgk_extra_sizes_t		extra = {SV_PartLayoutEntries (), SV_EntityLightEntries (), SV_EntityLightLongest ()};
 	kpnp_result				r;
 
 	svk_last_tick = -1;
@@ -307,7 +298,10 @@ kpnp_result SV_KpnpDeclare (kpnp_server *svk, msgk_level_log_t *decl)
 		r = SVK_DeclareStrings (svk, &decl->entries);
 	}
 	if (r == KPNP_OK)
-		SVK_DeclareEntityTables (svk, &decl->entries);
+	{
+		SVK_DeclareLayouts (svk, &decl->entries);
+		SVK_DeclareLights (svk, &decl->entries);
+	}
 	if (r == KPNP_OK)
 		r = SVK_DeclareBaselines (svk, &decl->baselines);
 	decl->tables = (int)num_tables;
@@ -355,7 +349,7 @@ static void SVK_StageEntity (int e, const edict_t *ent)
 	float		angles[2];
 	qboolean	set;
 
-	if (MSG_KpnpEntityRow (&svk_world[e], &ent->s, svk_sizes))
+	if (MSG_KpnpEntityRow (&svk_world[e], &ent->s, svk_sizes) && SVK_FirstTime (SVK_TOLD_INDEX))
 		SVK_TellIndex (va ("entity %d", e));
 	if (!svk_entity_fields)
 		return;
@@ -470,7 +464,7 @@ static void SVK_SnapshotResult (kpnp_result r, const client_t *cl)
 // input_applied is (the words as the frame's movement type reads them); the slot is read, never written
 static void SVK_PlayerRow (const client_t *cl, const client_frame_t *frame, msgk_player_t *player)
 {
-	if (MSG_KpnpPlayerRow (player, &frame->ps, &frame->pmw, svk_sizes))
+	if (MSG_KpnpPlayerRow (player, &frame->ps, &frame->pmw, svk_sizes) && SVK_FirstTime (SVK_TOLD_INDEX))
 		SVK_TellIndex (va ("the player %s", cl->name));
 	memcpy (player->movevalues, cl->movevalues, sizeof(player->movevalues));
 	Movelevel_StateWords (&cl->movestate, frame->ps.pmove.pm_type, player->movestate);

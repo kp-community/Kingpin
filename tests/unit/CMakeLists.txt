@@ -127,14 +127,17 @@ kp_unit_test(sventdir ../../server/sv_entdir.c ../../server/sv_ext.c)
 # an entity's own shape for game libraries (sv_entshape.c): the calls' checks and statuses, with the registry
 kp_unit_test(entshape ../../server/sv_entshape.c ../../server/sv_collision.c ../../server/sv_ext.c)
 # an entity's part layout: the engine's record and its rules and text (partlayout.c), and the layout calls for game
-# libraries (sv_partlayout.c) with the extensions' entity check (sv_ext.c) and a settable budget (fakes_partlayout.c)
+# libraries (sv_partlayout.c, sv_entnumbers.c) with the extensions' entity check (sv_ext.c) and a settable budget
+# (fakes_tablesfit.c, fakes_partlayout.c)
 kp_unit_test(partlayout ../../qcommon/partlayout.c)
-kp_unit_test(svpartlayout ../../server/sv_partlayout.c ../../server/sv_ext.c ../../qcommon/partlayout.c
-	fakes_partlayout.c)
+kp_unit_test(svpartlayout ../../server/sv_partlayout.c ../../server/sv_entnumbers.c ../../server/sv_ext.c
+	../../qcommon/partlayout.c fakes_partlayout.c fakes_tablesfit.c)
 # an entity's lights: the engine's record, its rule and its texts (kplight.c), and the light calls for game libraries
-# (sv_entlight.c) with the extensions' entity check (sv_ext.c) and the server's own services as fakes (fakes_entlight.c)
+# (sv_entlight.c, sv_entnumbers.c) with the extensions' entity check (sv_ext.c) and the server's own services as fakes
+# (fakes_tablesfit.c, fakes_entlight.c)
 kp_unit_test(kplight ../../qcommon/kplight.c)
-kp_unit_test(sventlight ../../server/sv_entlight.c ../../server/sv_ext.c ../../qcommon/kplight.c fakes_entlight.c)
+kp_unit_test(sventlight ../../server/sv_entlight.c ../../server/sv_entnumbers.c ../../server/sv_ext.c
+	../../qcommon/kplight.c fakes_entlight.c fakes_tablesfit.c)
 # a light placed as the scene draws it, and a map's kp_light entities read (client/cl_lightcore.c)
 kp_unit_test(cllightcore ../../client/cl_lightcore.c ../../qcommon/kplight.c ../../qcommon/cmobox.c ../../qcommon/cmhull.c)
 foreach(_t movecode movecode_tape movelevel svmove movecode_vehicle)

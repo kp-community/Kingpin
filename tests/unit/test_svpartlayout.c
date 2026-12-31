@@ -17,7 +17,7 @@ See the GNU General Public License for more details.
 // the rule of a layout's groups (qcommon/partlayout.c). The game library is a fake: ge points at a game of MAX_EDICTS
 // edicts (allocated to exactly that size, so that a read past it is one a sanitizer sees) whose num_edicts each test
 // sets. Each test is a level of its own (sv.lev one more, then SV_PartLayoutBegin, as SV_SpawnEntities does). The
-// level's KPNP table budget is a fake (fakes_partlayout.c): SV_TablesFit answers what a test sets and keeps what it was
+// level's KPNP table budget is a fake (fakes_tablesfit.c): SV_TablesFit answers what a test sets and keeps what it was
 // asked.
 //
 // Partitions (function, partition, case):
@@ -59,12 +59,12 @@ See the GNU General Public License for more details.
 #define TEST_EDICTS		8		// the fake game's num_edicts in most tests
 #define TEST_UNUSED		5		// an entity below it that is not in use
 
-extern qboolean	fake_tables_fit;	// fakes_partlayout.c
+extern qboolean	fake_tables_fit;	// fakes_tablesfit.c
 extern int		fake_fit_calls;
 extern qboolean	fake_fit_sizes;
 extern int64_t	fake_fit_entries;
 extern int64_t	fake_fit_bytes;
-extern int		fake_light_entries;
+extern int		fake_light_entries;	// fakes_partlayout.c
 extern int64_t	fake_light_bytes;
 
 game_export_t			*ge;

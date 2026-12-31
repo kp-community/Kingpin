@@ -42,7 +42,7 @@ See the GNU General Public License for more details.
 #define	KL_MAX_LENGTH		4096.0f		// an offset's coordinate
 #define	KL_MAX_ORIGIN		1048576.0f	// a map light's origin: each coordinate within this of 0
 #define	KL_MAX_ANGLE		360.0f
-#define	KL_MAX_STYLE		256u		// style + 1
+#define	KL_MAX_STYLE		((unsigned)MAX_LIGHTSTYLES)	// style + 1
 #define	KL_MAX_FLARE		16.0f
 #define	KL_MAX_FLARE_SIZE	1024.0f
 #define	KL_MAX_NUMBER		255			// light numbers 1 to 255
@@ -52,7 +52,7 @@ See the GNU General Public License for more details.
 #define	KL_TEXT_MIN			(KL_WORDS * KL_WORD_DIGITS)	// a light with no cookie: 256 hexadecimal digits
 #define	KL_ENTRY_MAX		65280		// a number's wire text, in bytes, at most (KP_ENTITY_LIGHT_ENTRY_MAX): one
 										// KPNP message of the protocol's default size less the TABLESET's own fields
-#define	KL_MAX_PAIRS		64			// a block's pairs: every key once is fewer, so a longer block is no light
+#define	KL_MAX_PAIRS		64			// the most pairs a block may have: more than every key given once
 
 typedef struct
 {
@@ -81,19 +81,16 @@ int			KL_Text (const kplight_t *lights, int count, char *text, size_t size);
 // empty text included). A light's words past KL_WORDS are skipped. lights NULL: counts only; else room for max, and a
 // text of more is refused
 int			KL_ParseText (const char *text, size_t n, kplight_t *lights, int max);
-// a block's key and value pairs into light, with the defaults game/kp_entity.h gives, checking only the syntax,
-// intensity's range and part N's form (KL_Valid checks the rest): 1, or 0 with *bad the key that failed (NULL for the
-// block itself: a key twice). world: a map's block (its map keys are read, attach world; attach, offset, aim and
-// view_offset refused; a key not listed is ignored, where LightDefine's text refuses it)
-int			KL_FromPairs (const char *const (*pairs)[2], int count, qboolean world, kplight_t *light, const char **bad);
-// one block's pairs, as KL_ParseBlocks hands them over
+// a block's pairs into light, with game/kp_entity.h's defaults. Checks the syntax, intensity's range and the form of
+// "part N"; KL_Valid checks the rest. False with *bad the key that failed, or NULL for a key given twice. world: a
+// map's block, which takes the map's keys, refuses attach, offset, aim and view_offset, and ignores unknown keys
+qboolean	KL_FromPairs (const char *const (*pairs)[2], int count, qboolean world, kplight_t *light, const char **bad);
+// one block's pairs, as KL_ParseBlocks hands them over. pairs, and a *bad KL_FromPairs takes from them, last only
+// until the call returns
 typedef void (*klblockfn_t) (const char *const (*pairs)[2], int count, void *user);
-// the blocks of text, ended where the game library's reader of a map's entities ends them (a token that starts with '{'
-// opens a block, a key that starts with '}' closes it). Calls each (pairs, count, user) in order, with count -1 for a
-// block of more than KL_MAX_PAIRS pairs or with a word or string of MAX_TOKEN_CHARS characters or more. Answers the
-// blocks' count, or -1 for text that is not blocks (a block not closed, a value that starts with '}', anything but
-// space outside them), for which each is never called. each NULL: counts only. pairs, and a *bad KL_FromPairs takes
-// from them, last only until each returns. Reads no more than text's terminating 0
+// calls each (NULL: counts only) with every block of text, in order, and answers their count; -1, with no call, for
+// text that is not blocks. A block ends where the game library's reader of a map's entities ends it. count is -1 for
+// a block of more than KL_MAX_PAIRS pairs or with a token of MAX_TOKEN_CHARS characters or more
 int			KL_ParseBlocks (const char *text, klblockfn_t each, void *user);
 
 #endif

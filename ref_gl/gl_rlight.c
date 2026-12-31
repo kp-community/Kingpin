@@ -62,21 +62,20 @@ static void Light_Say (int which, int index, const char *why)
 		RLOGF (LA_RENDER, LL_DEBUG, "lights: light %d: %s\n", index, why);
 }
 
-// makes *array hold count entries of size bytes each; *room is how many it holds. 0 when there is no memory
-static int Light_Grow (void **array, int *room, int count, size_t size)
+// array, or a larger copy of it, holding count entries of size bytes each; *room is how many it holds. NULL, with the
+// array kept as it was, when there is no memory
+static void *Light_Grow (void *array, int *room, int count, size_t size)
 {
 	void	*grown;
 
 	if (count <= *room)
-		return 1;
+		return array;
 	if ((size_t)count > SIZE_MAX / size)
-		return 0;
-	grown = realloc (*array, (size_t)count * size);
-	if (!grown)
-		return 0;
-	*array = grown;
-	*room = count;
-	return 1;
+		return NULL;
+	grown = realloc (array, (size_t)count * size);
+	if (grown)
+		*room = count;
+	return grown;
 }
 
 // 1 when light number index is kept. A point light's cookie is cleared, since nothing checks it, and so is a cookie
@@ -113,23 +112,28 @@ static int Light_Accept (rlight_t *light, int index)
 int R_SetLights (const rlights_t *lights)
 {
 	rl_reason_t		why;
-	rlight_t		light;
-	int				i;
+	rlight_t		light, *grown_lights;
+	int				i, *grown_keys;
 
 	RL_FrameEnd ();
 	if (!lights)
-		return 1;
+		return RLIGHTS_KEPT;
 	why = RL_Check (lights);
 	if (why != RL_OK)
 	{
 		Light_Say ((int)why, -1, rl_reason_text[why]);
-		return 0;
+		return RLIGHTS_REFUSED;
 	}
-	if (!Light_Grow ((void **)&s_lights, &s_lights_room, lights->count, sizeof (*s_lights))
-		|| !Light_Grow ((void **)&s_keys, &s_keys_room, lights->num_keys, sizeof (*s_keys)))
+	grown_lights = Light_Grow (s_lights, &s_lights_room, lights->count, sizeof (*s_lights));
+	if (grown_lights)
+		s_lights = grown_lights;
+	grown_keys = Light_Grow (s_keys, &s_keys_room, lights->num_keys, sizeof (*s_keys));
+	if (grown_keys)
+		s_keys = grown_keys;
+	if (!grown_lights || !grown_keys)
 	{
 		Light_Say (LIGHT_LOG_MEMORY, -1, "no memory");
-		return 0;
+		return RLIGHTS_REFUSED;
 	}
 	for (i = 0; i < lights->count; i++)
 	{
@@ -140,7 +144,7 @@ int R_SetLights (const rlights_t *lights)
 	if (lights->num_keys > 0)
 		memcpy (s_keys, lights->keys, (size_t)lights->num_keys * sizeof (*s_keys));
 	s_num_keys = lights->num_keys;
-	return 1;
+	return RLIGHTS_KEPT;
 }
 
 void RL_FrameEnd (void)
