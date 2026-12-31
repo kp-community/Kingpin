@@ -2816,8 +2816,9 @@ static void test_hud_classes (void)
 	TEST_CHECK_ (!strcmp (text, elem_expect), "%s", text);
 	MSG_KpnpClassText (&desc[5], text, sizeof(text));
 	TEST_CHECK_ (!strcmp (text, content_expect), "%s", text);
+	// the flags this engine does not have declare nothing
 	desc = MSG_KpnpClasses (3, 16, ~(MSGK_DECLARE_WIDEPARTS | MSGK_DECLARE_DIRECTION | MSGK_DECLARE_SHAPE
-		| MSGK_DECLARE_LAYOUT | MSGK_DECLARE_SOUND | MSGK_DECLARE_HUD), &num);		// (flags this engine does not have)
+		| MSGK_DECLARE_LAYOUT | MSGK_DECLARE_LIGHT | MSGK_DECLARE_SOUND | MSGK_DECLARE_HUD), &num);
 	TEST_CHECK (num == 4 && !memcmp (desc, four, sizeof(four)));
 
 	TEST_CHECK (MSG_KpnpClassNumber ("KP_hud_element") == MSGK_HUD_ELEMENT);
