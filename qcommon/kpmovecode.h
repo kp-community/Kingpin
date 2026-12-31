@@ -223,9 +223,9 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  * to shake units on each axis about shake_hz times a second. A trace from the pivot keeps the eye out of the map's
  * walls. The motion is the same at any frame rate.
  *   The aim: with aim_rate above 0, while the player aims (the look moves, or attack is held) the camera turns to the
- *   view's yaw at aim_rate a second, and turns back to the direction its course gives after recenter_wait seconds
- *   without aiming. The player's cam_aim can keep it on that direction or on the aim. Refused on modes 2 to 5 (whose
- *   view the client turns itself) and 7 to 9 (the dead and the frozen).
+ *   view's yaw at aim_rate a second, and after recenter_wait seconds without aiming it turns back to the yaw it follows
+ *   otherwise. The player's cam_aim can keep it on that yaw or on the aim. Refused on modes 2 to 5 (whose view the
+ *   client turns itself) and 7 to 9 (the dead and the frozen).
  *
  * Effects (kpm_effect_t). Each is emitted at point: forward, left and up of the body, which turns with the heading and
  * with the view flags' pitch and roll. It emits rate times a second while bit gate_bit of the integer signal gate is
