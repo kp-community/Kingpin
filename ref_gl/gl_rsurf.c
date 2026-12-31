@@ -67,6 +67,7 @@ typedef struct
 {
 	int internal_format;
 	int	monolightmap;		// gl_monolightmap's first letter, upper-cased, read when the map loads: the pages' format and the texels follow it
+	GLint		swizzle[4];			// how the pages' texels are read (GL_TEXTURE_SWIZZLE_RGBA)
 	qboolean	page_has_alpha;		// the pages' format has an alpha channel (LM_PageHasAlpha)
 	int	current_lightmap_texture;
 
@@ -121,6 +122,50 @@ static void LM_BindPage (int page)
 	if (!gl_lms.textures[page])
 		gl_lms.textures[page] = GL_NewTexture ();
 	GL_Bind (gl_lms.textures[page]);
+}
+
+// the pages' format for each gl_monolightmap letter (the first, upper-cased); any other value takes the last row. A
+// one-channel page holds the value in red, and its swizzle reads it as luminance or intensity
+typedef struct
+{
+	char		letter;
+	GLint		internal_format;
+	GLint		swizzle[4];
+	qboolean	has_alpha;
+	const char	*channels;		// for the developer line
+} lmformat_t;
+
+static const lmformat_t lm_formats[] = {
+	{ 'A', GL_RGBA8, { GL_RED, GL_GREEN, GL_BLUE, GL_ALPHA }, true, "four channels" },
+	{ 'C', GL_RGBA8, { GL_RED, GL_GREEN, GL_BLUE, GL_ALPHA }, true, "four channels" },
+	{ 'I', GLC_R8, { GL_RED, GL_RED, GL_RED, GL_RED }, true, "one channel read as intensity" },
+	{ 'L', GLC_R8, { GL_RED, GL_RED, GL_RED, GL_ONE }, false, "one channel read as luminance" },
+	{ 0, GL_RGB8, { GL_RED, GL_GREEN, GL_BLUE, GL_ALPHA }, false, "three channels" },
+};
+
+// the pages' format, swizzle and alpha for the map about to be built, from gl_monolightmap, named on the developer
+// console
+static void LM_SetPageFormat (void)
+{
+	const lmformat_t	*f = lm_formats;
+
+	gl_lms.monolightmap = toupper ((unsigned char)gl_monolightmap->string[0]);
+	while (f->letter && f->letter != gl_lms.monolightmap)
+		f++;
+	gl_lms.internal_format = f->internal_format;
+	memcpy (gl_lms.swizzle, f->swizzle, sizeof (gl_lms.swizzle));
+	gl_lms.page_has_alpha = f->has_alpha;
+	R_Printf (PRINT_DEVELOPER, "lightmap pages: gl_monolightmap %s, %s\n", gl_monolightmap->string, f->channels);
+}
+
+// a page's texture made from w by h luxels in the pages' format, linearly filtered (bgra NULL: its texels undefined)
+static void LM_PageImage (int page, int w, int h, const byte *bgra)
+{
+	LM_BindPage (page);
+	qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+	qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+	qglTexImage2D (GL_TEXTURE_2D, 0, gl_lms.internal_format, w, h, 0, GL_LIGHTMAP_FORMAT, GL_LIGHTMAP_TYPE, bgra);
+	GL_TexSwizzle (gl_lms.swizzle);
 }
 
 // the page buffer and its column table are freed
@@ -1530,19 +1575,7 @@ int LM_NumPages( void )
 // uploads the page being filled as a texture and moves on to the next page
 static void LM_UploadBlock (void)
 {
-	int		texture = gl_lms.current_lightmap_texture;
-
-	LM_BindPage (texture);
-	qglTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-	qglTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-	qglTexImage2D( GL_TEXTURE_2D,
-				   0,
-				   gl_lms.internal_format,
-				   gl_lms.width, gl_lms.height,
-				   0,
-				   GL_LIGHTMAP_FORMAT,
-				   GL_LIGHTMAP_TYPE,
-				   gl_lms.lightmap_buffer );
+	LM_PageImage (gl_lms.current_lightmap_texture, gl_lms.width, gl_lms.height, gl_lms.lightmap_buffer);
 	if (LM_OutOfVideoMemory ())
 		LM_NoVideoMemory ();
 	gl_lms.current_lightmap_texture++;
@@ -1816,34 +1849,13 @@ void GL_BeginBuildingLightmaps (model_t *model, int widest, int tallest)
 	r_newrefdef.lightstyles = GL_NeutralStyles ();
 
 	gl_lms.current_lightmap_texture = 1;
-
-	// the pages' format follows gl_monolightmap's first letter, upper or lower case
-	gl_lms.monolightmap = toupper ((unsigned char)gl_monolightmap->string[0]);
-	switch (gl_lms.monolightmap)
-	{
-	case 'A':
-	case 'C':
-		gl_lms.internal_format = 4;
-		break;
-	case 'I':
-		gl_lms.internal_format = GL_INTENSITY8;
-		break;
-	case 'L':
-		gl_lms.internal_format = GL_LUMINANCE8;
-		break;
-	default:
-		gl_lms.internal_format = 3;
-		break;
-	}
+	LM_SetPageFormat ();
 
 	// the dynamic lightmap page
-	LM_BindPage (0);
-	qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-	qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 	blank_page = (byte *)calloc ((size_t)gl_lms.width * gl_lms.height, LIGHTMAP_BYTES);
 	if (!blank_page)
 		Mod_NoMemory ();
-	qglTexImage2D (GL_TEXTURE_2D, 0, gl_lms.internal_format, gl_lms.width, gl_lms.height, 0, GL_LIGHTMAP_FORMAT, GL_LIGHTMAP_TYPE, blank_page);
+	LM_PageImage (0, gl_lms.width, gl_lms.height, blank_page);
 	free (blank_page);
 	if (LM_OutOfVideoMemory ())
 		LM_NoVideoMemory ();
@@ -1877,13 +1889,10 @@ void GL_EndBuildingLightmaps (void)
 	RW_Build (currentmodel);
 }
 
-// the combined static texture of a map overlay's lightmap page, made as LM_UploadBlock makes a BSP page
+// a map overlay's lightmap page (its combined static page, or with bgra NULL its dynamic page), made as a BSP page is
 void LM_UploadOverlayPage (int page, int w, int h, const byte *bgra)
 {
-	LM_BindPage (page);
-	qglTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-	qglTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-	qglTexImage2D( GL_TEXTURE_2D, 0, gl_lms.internal_format, w, h, 0, GL_LIGHTMAP_FORMAT, GL_LIGHTMAP_TYPE, bgra );
+	LM_PageImage (page, w, h, bgra);
 }
 
 // the error flags the driver holds are read (at most 32: a lost context can report one for ever): true when one of
