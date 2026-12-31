@@ -1537,6 +1537,7 @@ def lag_shot(
     teleport: bool = False,
     fps: int = 10,
     options: tuple[str, ...] = (),
+    local: bool = False,
 ) -> Scenario:
     """a lag compensation scenario (sv_antilag): the shooter (client 1) sees the server delay milliseconds late and
     fires once at frame LAG_FRAME; the target (client 2) stands at seen until the last frame the shooter can see then,
@@ -1559,7 +1560,7 @@ def lag_shot(
         s.set("sv_antilag", antilag)
     if fps != 10:  # noqa: PLR2004
         s.fast(fps)
-    c = s.client(500, options=options)
+    c = s.client(500, options=options, local=local)
     for _ in range(7500 // 100):
         c.move(MOVE_MSEC, yaw=yaw, buttons=1)
         c.move(100 - MOVE_MSEC, yaw=yaw)
@@ -1955,6 +1956,18 @@ def kpnp_antilag_hit() -> Scenario:
     """The shot of antilag_hit by a KPNP shooter: the server puts the target back to the tick of the snapshot the
     shooter held when it sent the command, and the shot hits."""
     s = lag_shot(kpnp_antilag_hit, 200, options=("kpnp",))
+    s.set("sv_kpnp", "1")
+    s.expect_gaps(1)
+    s.expect_con("shot 1 2 ")
+    return s
+
+
+@scenario
+def kpnp_antilag_hit_local() -> Scenario:
+    """The shot of kpnp_antilag_hit by the server's local client, a KPNP client whose datagrams come from the loopback:
+    the server puts the target back to the tick of the snapshot the shooter held when it sent the command, and the shot
+    hits, as the remote shooter's does."""
+    s = lag_shot(kpnp_antilag_hit_local, 200, options=("kpnp",), local=True)
     s.set("sv_kpnp", "1")
     s.expect_gaps(1)
     s.expect_con("shot 1 2 ")

@@ -32,6 +32,9 @@ kp_set_game_extensions_t	fake_game_extension_entry;
 unsigned char	kplog_max[LA_NUM];
 
 int				curtime;
+static cvar_t	fake_fixedtime;
+cvar_t			*fixedtime = &fake_fixedtime;	// 0 unless a test sets it
+unsigned		com_fixed_ms;
 int				perf_sv_frame, perf_srv_frame;
 
 #define FAKE_MAX_CVARS	16
@@ -46,6 +49,8 @@ void Fake_Reset (void)
 	fake_sent_count = 0;
 	fake_ms = 0;
 	curtime = 0;
+	fake_fixedtime.value = 0;
+	com_fixed_ms = 0;
 	fake_log[0] = 0;
 	fake_error_code = 0;
 	fake_error_text[0] = 0;

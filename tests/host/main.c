@@ -46,6 +46,7 @@ static int		engine_argc;
 static at_t		*at;					// in server mode: the operator's lines, at milliseconds
 static int		num_at, next_at;
 static int		msec = 10, max_frames = 100000;
+static int		stall;					// host_stall: the milliseconds the next frame's clock moves on besides msec
 static FILE		*configstrings, *clrec, *svrec;
 static qboolean	demo_started, demo_ended;
 static qboolean	server, wake_events, trace_off;
@@ -525,12 +526,28 @@ static void StartEngine (void)
 		Assets_AddCommands ();		// the client's renderer adds them in a scene; a server has none (host_assets, host_reassemble, host_look)
 }
 
+// host_stall MS: the next frame's clock is MS milliseconds later than msec alone would make it, as for a process
+// blocked that long (a map load, a debugger); the frame still runs msec of game time
+static void Host_Stall_f (void)
+{
+	int		ms;
+
+	if (Cmd_Argc () != 2 || !Number (Cmd_Argv (1), &ms) || ms < 1 || ms > 600000)
+	{
+		Com_Printf ("usage: host_stall MS (1 to 600000)\n");
+		return;
+	}
+	stall = ms;
+	Com_Printf ("host_stall %d\n", ms);
+}
+
 // the frames, until Sys_Quit; false when the run failed first
 static qboolean Run (void)
 {
 	int		frame, i;
 
 	StartEngine ();
+	Cmd_AddCommand ("host_stall", Host_Stall_f);
 
 	for (frame = 1; frame <= max_frames; frame++)
 	{
@@ -541,7 +558,8 @@ static qboolean Run (void)
 				Cbuf_AddText ("\n");
 			}
 
-		SetClock (host_time + msec);
+		SetClock (host_time + msec + stall);
+		stall = 0;
 		sys_frame_exact_ms = msec;
 		Qcommon_Frame (msec);
 		Clrec_Tick ();

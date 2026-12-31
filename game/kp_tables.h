@@ -130,9 +130,15 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // What a level with wide tables changes for clients:
 //  - It is a level beyond protocol 32 (KP-RFC 0003, Section 2) and not an open level (Section 7.1). Protocol 32
 //    clients are refused, and dropped at the change to it. The server's own player plays over KPNP through the
-//    in-memory loopback, whatever sv_kpnp and maxclients say; remote KPNP players may join only when sv_kpnp is 1.
-//  - A change from a level without wide tables to one with them reconnects a local protocol 32 player: the library
-//    hears ClientDisconnect for it, then ClientConnect and ClientBegin, as for a player who leaves and joins.
+//    in-memory loopback, whatever sv_kpnp and maxclients say; remote KPNP players may join only when sv_kpnp is 1. The
+//    server's own player with cl_kpnp 0 is refused, with a console line that says to set it to 1. If the server cannot
+//    set KPNP up for its own player, or KPNP cannot declare the level, the level does not start.
+//  - The server's own player is on KPNP from the game's first level, so the change to a level with wide tables does
+//    not reconnect it. A level KPNP cannot declare reconnects it over protocol 32 (the library hears ClientConnect and
+//    ClientBegin again, as at a server restart). A local protocol 32 player (cl_kpnp 0, KPNP not set up at the game's
+//    start, or after a level KPNP could not declare) is disconnected at the change to a level beyond protocol 32 and
+//    told to connect again: the library hears ClientDisconnect for it, and ClientConnect and ClientBegin only when it
+//    connects again over KPNP.
 //  - The tables are declared to KPNP clients at their sizes, and a client whose stated limits cannot hold them is
 //    closed with reason 2 before the level is sent to it (KP-RFC 0003, Section 7.6).
 //  - A model part's model index travels in the field "parts.wide" when the model table has more than 256 entries.

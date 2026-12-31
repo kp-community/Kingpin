@@ -289,7 +289,12 @@ static qboolean CL_RecordKpnp (void)
 	}
 	Com_sprintf (name, sizeof(name), "%s/demos/%s.kpnp", FS_Gamedir(), Cmd_Argv(1));
 	if (CL_KpnpRecord (name))
+	{
 		Com_Printf ("recording to %s.\n", name);
+		Com_Printf ("This is a KPNP demo, which the original game cannot play.\n"
+			"To record a .dm2 instead, set cl_kpnp 0, then start a map, load a save or connect again.\n"
+			"cl_kpnp 0 turns KPNP off for online games too.\n");
+	}
 	return true;
 }
 

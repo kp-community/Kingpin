@@ -14,13 +14,13 @@
 
   kpnpdemo.py --kphost EXE --kingpin EXE --renderer LIB --game-library LIB --game DIR --out DIR
 
-The scenes kpnp_entities, kpnp_effects, kpnp_hud, kpnp_level_change, kpnp_crowd, kpnp_wide_walk (a wide level past
-4,096 units), kpnp_wide_tent (GAMEDATA), kpnp_tables_demo (wide tables), kpnp_game_text (a game's stuffed text) and
-kpnp_game_sound (a game's own sound message) are played in kphost with
-`record kpd` from their first frame in the game to a `stop` before their end. Each recording is played back by a second
-run of kphost, which asks for `demomap kpd.kpnp` (no server runs) and ends play with `set nextserver quit`; its
-client-state log is compared with the live play's from the second frame the demo shows to its last, with
-kpnpdemo.rules. Then, on recordings of kpnp_hud:
+The scenes kpnp_entities, kpnp_effects, kpnp_hud, kpnp_level_change, kpnp_crowd, kpnp_wide_walk (a wide level past 4,096
+units), kpnp_wide_tent (GAMEDATA), kpnp_tables_demo (wide tables), kpnp_game_text (a game's stuffed text),
+kpnp_game_sound (a game's own sound message) and kpnp_local_demo (single player) are played in kphost with `record kpd`
+from their first frame in the game (kpnp_local_demo: after its own recording) to a `stop` before their end. Each
+recording is played back by a second run of kphost, which asks for `demomap kpd.kpnp` (no server runs) and ends play
+with `set nextserver quit`; its client-state log is compared with the live play's from the second frame the demo shows
+(the third for kpnp_local_demo) to its last, with kpnpdemo.rules. Then, on recordings of kpnp_hud:
   damaged   copies cut at a third and inside a record header, with a byte changed in the signature, in a record
             header and in a record's body, and with the first two records swapped: each ends play with a line and its
             cause, and `nextserver` runs
@@ -62,12 +62,18 @@ SCENES = (
     "kpnp_tables_demo",
     "kpnp_game_text",
     "kpnp_game_sound",
+    "kpnp_local_demo",
 )
 RULES = Path(__file__).with_name("kpnpdemo.rules")
 RECORDING = "kpd"  # the name `record` is given
 RECORD_FROM = 30  # the frame `record` is asked at: the client is in the game
-# a scene whose client enters later: kpnp_tables_demo's level, with 1,410 table entries and 1,115 files, about frame 42
-RECORD_LATE = {"kpnp_tables_demo": 60}
+# a scene whose client enters later: kpnp_tables_demo's level, with 1,410 table entries and 1,115 files, about frame 42;
+# a scene that records a demo of its own, to its stop at frame 100: kpnp_local_demo
+RECORD_LATE = {"kpnp_tables_demo": 60, "kpnp_local_demo": 120}
+# the demo frames a scene's comparison leaves out (1 for the others): a demo's first frame takes its entities' old
+# origins from the level's baselines, so an entity that moved before the recording began starts from there; the second
+# frame corrects it. kpnp_local_demo's box glides before its recording starts
+SKIP_FIRST = {"kpnp_local_demo": 2}
 NEXT_QUIT = "set nextserver quit"
 MIN_FRAMES = 20  # the frames a recording of a scene must show at least
 END = "The demo ended."  # the line the end record gives
@@ -132,7 +138,7 @@ def record_scene(a: argparse.Namespace, name: str, out: Path) -> Recording | Non
         fail(name, f"the live play left no recording ({file}); it said {said[:5]}")
         return None
     events = twinstats.read_events(folder / "live")
-    made = [k for ev, k in events if ev == "demo.record"]
+    made = [k for ev, k in events if ev == "demo.record" and k.get("file", "").strip('"').endswith(file.name)]
     if (
         len(made) != 1
         or int(made[0].get("bytes", "-1")) != file.stat().st_size
@@ -199,10 +205,10 @@ def max_tick(group: cldiff.Group) -> int:
     return max((int(x.split()[1]) for x in group.ticks), default=-1)
 
 
-def aligned(live: cldiff.Log, demo: cldiff.Log) -> tuple[cldiff.Log, cldiff.Log] | None:
-    """the two logs' frames from the demo's second to its last. The live log's frames are found by the demo's first
-    frames' numbers (a level's frames are numbered from 1 again) at or after the host frame `record` was asked at.
-    None: no such frames"""
+def aligned(live: cldiff.Log, demo: cldiff.Log, skip: int) -> tuple[cldiff.Log, cldiff.Log] | None:
+    """the two logs' frames from the demo's frame skip + 1 to its last. The live log's frames are found by the demo's
+    first frames' numbers (a level's frames are numbered from 1 again) at or after the host frame `record` was asked
+    at. None: no such frames"""
     a = [g for g in live.groups if g.frame is not None]
     b = [g for g in demo.groups if g.frame is not None]
     key = [g.frame for g in b[:ALIGN]]
@@ -212,9 +218,9 @@ def aligned(live: cldiff.Log, demo: cldiff.Log) -> tuple[cldiff.Log, cldiff.Log]
     if start is None or len(a) - start < len(b):
         return None
     a = a[start : start + len(b)]
-    # the live log takes a level's declarations in over several frames, the demo's all at once, and the first frame of
-    # the demo holds all its state: those frames are left out of both
-    drop = {0}
+    # the demo's first skip frames are left out of both logs, and so are the frames after a change of level: the live
+    # log takes a level's declarations in over several frames, the demo's all at once
+    drop = set(range(skip))
     for i in range(1, len(b)):
         if b[i].frame < b[i - 1].frame:  # type: ignore[operator]
             drop.update(range(i, i + SETTLE))
@@ -225,11 +231,11 @@ def aligned(live: cldiff.Log, demo: cldiff.Log) -> tuple[cldiff.Log, cldiff.Log]
 
 
 def same_as_live(rec: Recording, out: Path) -> bool:
-    """the demo's client-state log against the live play's, from the demo's second frame to its last, with
-    kpnpdemo.rules"""
+    """the demo's client-state log against the live play's, from the demo's second frame (SKIP_FIRST's for its scenes)
+    to its last, with kpnpdemo.rules"""
     live = cldiff.read_log(rec.live / "clrec.txt")
     demo = cldiff.read_log(out / "clrec.txt")
-    both = aligned(live, demo)
+    both = aligned(live, demo, SKIP_FIRST.get(rec.name, 1))
     if not both or demo.frames < MIN_FRAMES:
         return fail(rec.name, f"the demo shows {demo.frames} frames, which the live play's log does not hold")
     shown: list[str] = []

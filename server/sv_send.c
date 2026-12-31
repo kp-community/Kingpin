@@ -70,6 +70,8 @@ reliable message or datagram, or its KPNP connection
 */
 void SV_ClientUnit (client_t *cl, const sizebuf_t *unit, qboolean reliable, const msgk_sound_t *sound)
 {
+	if (cl->awaiting_reconnect)
+		return;
 	if (cl->kpnp.id)
 		SV_KpnpUnit (cl, unit, reliable, sound);
 	else if (reliable)
@@ -789,7 +791,7 @@ void SV_SendClientMessages (void)
 	// send a message to each connected client; one clock read after each send times it
 	for (i=0, c = svs.clients ; i<maxclients->value; i++, c++)
 	{
-		if (!c->state)
+		if (!c->state || c->awaiting_reconnect)
 			continue;
 		kpnp = c->kpnp.id != 0;		// (before the send, which may drop the client)
 		if (kpnp)

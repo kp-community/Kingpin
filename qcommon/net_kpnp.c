@@ -19,6 +19,8 @@ Compiled only in a build with libkpnp.
 #include "qcommon.h"
 #include "net_kpnp.h"
 
+#define	NETKPNP_STEP_MAX_MS	1000	// the most milliseconds one read of a KPNP clock adds to it (Netkpnp_Now)
+
 _Static_assert (sizeof (NETKPNP_SOFTWARE) - 1 <= KPNP_SOFTWARE_MAX, "the HELLO's software text is too long");
 
 // The loopback must hold at least one full window. More can still be in flight; any datagram that overflows is resent
@@ -81,10 +83,42 @@ void Netkpnp_Ports (kpnp_allocator *alloc, kpnp_random *rnd)
 	rnd->fill = Netkpnp_Fill;
 }
 
+// The milliseconds an in-process clock counts: real time, or under fixedtime the frames' game time, so that a local
+// game's sign-on takes the same frames however busy the machine is. Turning fixedtime on or off makes no jump.
+static unsigned Netkpnp_GameMs (void)
+{
+	static unsigned	ms, cur_last, fixed_last;
+
+	ms += fixedtime->value ? com_fixed_ms - fixed_last : (unsigned)curtime - cur_last;
+	cur_last = (unsigned)curtime;
+	fixed_last = com_fixed_ms;
+	return ms;
+}
+
+// the milliseconds a clock counts: an in-process clock's (Netkpnp_GameMs), or real time for a clock with a peer on
+// another machine, which KPNP's time-outs and pacing hold to real time
+static unsigned Netkpnp_ClockMs (const netkpnp_clock_t *clock)
+{
+	return clock->in_process ? Netkpnp_GameMs () : (unsigned)curtime;
+}
+
+void Netkpnp_ClockStart (netkpnp_clock_t *clock, qboolean in_process)
+{
+	clock->in_process = in_process;
+	clock->last = Netkpnp_ClockMs (clock);
+}
+
+// For an in-process clock, one step counts at most NETKPNP_STEP_MAX_MS: a longer step means the process was blocked
+// (a long map load, a debugger), which is not silence from the peer and must not time out a local game. The frame
+// loop reads the clock every frame, so real silence still counts in full. A clock with a remote peer counts real time
+// whole, so KPNP's time-outs and CLOSE repeats hold to real seconds.
 kpnp_time_us Netkpnp_Now (netkpnp_clock_t *clock)
 {
-	clock->now += (uint64_t)((unsigned)curtime - (unsigned)clock->last) * 1000u;
-	clock->last = curtime;
+	const unsigned	ms = Netkpnp_ClockMs (clock), step = ms - clock->last;
+	const unsigned	capped = clock->in_process && step > NETKPNP_STEP_MAX_MS ? NETKPNP_STEP_MAX_MS : step;
+
+	clock->now += (uint64_t)capped * 1000u;
+	clock->last = ms;
 	return kpnp_time_of (clock->now);
 }
 

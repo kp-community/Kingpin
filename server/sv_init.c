@@ -762,7 +762,7 @@ void SV_InitGame (qboolean nogame)
 
 	// init network stuff
 	NET_Config ( (maxclients->value > 1) );
-	SV_KpnpStart ();
+	SV_KpnpStart (!dedicated->value && !nogame);
 
 	if (maxclients->value > 1)
 	{

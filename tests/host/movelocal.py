@@ -11,14 +11,14 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 #
 # See the GNU General Public License for more details.
-"""movelocal.py: a movement module on a listen server, with no KPNP in it (tests/README.md, "The movement module
-tests").
+"""movelocal.py: a movement module in a local game, over protocol 32 and over KPNP (tests/README.md, "The movement
+module tests").
 
   movelocal.py --kphost EXE --game DIR --out DIR
 
-The client scene player_walk (the player walks on the floor, the local client predicts each step) is played four times
-in the headless test host, on the generated content. The move.module events are read from each play's structured log
-(home/.kingpin/last-run.log, the lines with ev=move.module):
+The client scene player_walk (the player walks on the floor, the local client predicts each step) is played five times
+in the headless test host, on the generated content, over protocol 32 (cl_kpnp 0) but for the last. The move.module
+events are read from each play's structured log (home/.kingpin/last-run.log, the lines with ev=move.module):
 
   control   sv_movement empty: the client-state log's hashes are those of the scene's hash file, and no module was
             touched (no move.module event);
@@ -30,7 +30,11 @@ in the headless test host, on the generated content. The move.module events are 
             walks otherwise than the control (so the server ran the module), and the client's prediction misses in no
             tick the control's does not (so it predicted with the same module: PM_Step would miss);
   damaged   the module with its first byte changed: the server refuses it (the event with a reason, and its console
-            line) and runs Pmove: the same walk as the control's.
+            line) and runs Pmove: the same walk as the control's;
+  kpnp      the module as in the module play, with cl_kpnp 1, so the local game is played over KPNP (the client-state
+            log holds kpkt lines): the server loads it, the client steps with the server's instance and fetches nothing
+            (every kpnp.files event has fetched=0, and no move.module event is the client's), and its prediction misses
+            in no tick the control's does not. Skipped in an engine without libkpnp (no kpkt line and no KPNP event).
 
 The test module is the engine's own Pmove compiled to WebAssembly, so its walk is the control's. Linux only, as the
 client scenes (on Windows kphost plays the server scenarios only); exit 77 where kphost is not built."""
@@ -65,13 +69,15 @@ class Walk:
 
 @dataclass
 class Play:
-    """one play with a module: its name, the module's bytes, whether the server must load it, and whether the player
-    must walk as in the control"""
+    """one play with a module: its name, the module's bytes, whether the server must load it, whether the player must
+    walk as in the control (None: not compared, over KPNP, whose snapshots are not protocol 32's frames), and whether
+    the local game is played over KPNP"""
 
     name: str
     data: bytes
     loaded: bool
-    as_control: bool
+    as_control: bool | None
+    kpnp: bool = False
 
 
 def walk_of(clrec: Path) -> Walk:
@@ -90,12 +96,27 @@ def walk_of(clrec: Path) -> Walk:
     return walk
 
 
-def events(play_dir: Path) -> list[dict[str, str]]:
-    """the move.module events in a play's structured log, as their key=value words"""
+def events(play_dir: Path, name: str = EVENT) -> list[dict[str, str]]:
+    """the events of a name (move.module unless named) in a play's structured log, as their key=value words"""
     log = play_dir / "home" / ".kingpin" / "last-run.log"
     if not log.is_file():
         return []
-    return [t for t in (fields(x) for x in log.read_text(errors="replace").splitlines()) if t.get("ev") == EVENT]
+    return [t for t in (fields(x) for x in log.read_text(errors="replace").splitlines()) if t.get("ev") == name]
+
+
+def kpnp_problems(p: Play, play_dir: Path) -> list[str]:
+    """what is wrong in a play over KPNP: the connection was not KPNP, or the client fetched the module or loaded its
+    own"""
+    if not play.has_kpkt(play_dir):
+        return [f"{p.name}: the client-state log holds no kpkt line: the local game was not played over KPNP"]
+    problems = []
+    files = events(play_dir, "kpnp.files")
+    if not files or any(f.get("fetched") != "0" for f in files):
+        problems.append(f"{p.name}: the client fetched files, or logged no kpnp.files event: {files}")
+    own = [e for e in events(play_dir) if e.get("side") == "client"]
+    if own:
+        problems.append(f"{p.name}: the client loaded a module of its own: {own}")
+    return problems
 
 
 def check_module(p: Play, play_dir: Path, control: Walk, sha: str) -> list[str]:
@@ -123,11 +144,11 @@ def check_module(p: Play, play_dir: Path, control: Walk, sha: str) -> list[str]:
             f"{p.name}: the client predicted {len(walk.predicted)} places, the control {len(control.predicted)}"
         )
     same = walk.origins == control.origins
-    if same != p.as_control:
+    if p.as_control is not None and same != p.as_control:
         problems.append(
             f"{p.name}: the player's origins {'equal' if same else 'differ from'} the control's (see {play_dir})"
         )
-    return problems
+    return problems + (kpnp_problems(p, play_dir) if p.kpnp else [])
 
 
 def run(a: argparse.Namespace) -> list[str]:
@@ -153,6 +174,7 @@ def run(a: argparse.Namespace) -> list[str]:
         Play("module", module, loaded=True, as_control=True),
         Play("variant", modfile.variant(), loaded=True, as_control=False),
         Play("damaged", bytes([module[0] ^ 1, *module[1:]]), loaded=False, as_control=True),  # its magic number
+        Play("kpnp", module, loaded=True, as_control=None, kpnp=True),
     )
     for p in plays:
         code, _ = play.play_scene(
@@ -160,11 +182,13 @@ def run(a: argparse.Namespace) -> list[str]:
             a.game,
             scene,
             out / p.name,
-            extra=["+set", "sv_movement", MODULE_PATH],
+            extra=["+set", "sv_movement", MODULE_PATH, *(["+set", "cl_kpnp", "1"] if p.kpnp else [])],
             home_files={MODULE_PATH: p.data},
         )
         if code:
             problems.append(f"{p.name}: the play ended with {code} (see {out / p.name / 'console.log'})")
+        elif p.kpnp and play.no_kpnp(out / p.name):
+            print(f"{p.name}: skipped: the engine has no KPNP")
         else:
             problems += check_module(p, out / p.name, control, modfile.sha256_hex(p.data))
     return problems
@@ -183,7 +207,7 @@ def main() -> int:
     for line in problems:
         print(f"FAIL: {line}")
     if not problems:
-        print("movelocal: the control, the module, its variant and the damaged module played as they must")
+        print("movelocal: the control, the module, its variant, the damaged module and KPNP played as they must")
     return 1 if problems else 0
 
 

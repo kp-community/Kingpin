@@ -146,10 +146,12 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //
 // What clients see of them. Slot N's values and record go to the client in slot N and to no other, with its player
 // state in each snapshot: over KPNP (KP-RFC 0003) as the player class's fields pm.values.0 and pm.state.0 onwards, as
-// many as the module declares; to the listen server's own protocol 32 client within the process. A snapshot carries
-// the record as its movement type finds it (zeros when it is another type's); StateGet answers what the last step or
-// StateSet left, whatever a snapshot carried. The client's prediction runs the commands it sent since the snapshot
-// from those values and that record, as the server ran them. A KPNP demo carries both as it carries the player state.
+// many as the module declares. The server's own player gets them that way like any client; a local protocol 32 client
+// (cl_kpnp 0, a build without KPNP, or after a level KPNP could not declare) gets them within the process. A snapshot
+// carries the record as its movement type finds it (zeros when it is another type's); StateGet answers what the last
+// step or StateSet left, whatever a snapshot carried. The client's prediction runs the commands it sent since the
+// snapshot from those values and that record, as the server ran them. A KPNP demo carries both as it carries the player
+// state.
 //
 // Trust. On a client the values and the record come from the server and are given only to the module, which runs in
 // the engine's sandbox; a word that breaks the module's rules only makes the step fail. On the server, StateSet refuses
@@ -223,12 +225,16 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //  - It is played over KPNP only, by clients that list the KPNP extension "KP_DRAFT_MOVE_WIDE_1" in their HELLO
 //    (KP-RFC 0003, Section 4.7): the server closes any other connection with reason 3 before that level's LEVEL is sent
 //    to it, and protocol 32 clients are refused, or dropped at the change to it. The server's own player plays over
-//    KPNP within the process, whatever sv_kpnp and maxclients say; remote players may join only when sv_kpnp is 1. If
-//    the server cannot set KPNP up for its own player, the level does not start.
-//  - A change from a classic level to a wide one reconnects a local protocol 32 player: the library hears
-//    ClientDisconnect for it, then ClientConnect and ClientBegin. A library that carries a player's state from level to
-//    level keeps it itself across that disconnect. Within wide levels, and from a wide level to a classic one, the
-//    player is not reconnected.
+//    KPNP within the process, whatever sv_kpnp and maxclients say; remote players may join only when sv_kpnp is 1. The
+//    server's own player with cl_kpnp 0 is refused, with a console line that says to set it to 1. If the server cannot
+//    set KPNP up for its own player, or KPNP cannot declare the level, the level does not start.
+//  - The server's own player is on KPNP from the game's first level, so the change to a wide level does not reconnect
+//    it. A level KPNP cannot declare reconnects it over protocol 32 (the library hears ClientConnect and ClientBegin
+//    again, as at a server restart). A local protocol 32 player (cl_kpnp 0, KPNP not set up at the game's start, or
+//    after a level KPNP could not declare) is disconnected at the change to a level beyond protocol 32 and told to
+//    connect again: the library hears ClientDisconnect for it, and ClientConnect and ClientBegin only when it connects
+//    again over KPNP. A library that carries a player's state from level to level keeps it itself across that
+//    disconnect.
 //  - The level's movement is "kp.pmove.wide" with the identity "KP_DRAFT_MOVE_WIDE_1"; while the server runs a module,
 //    "kp.movecode.wide" with the module's SHA-256. The player record's pm.origin and pm.velocity come from the slot's
 //    wide position.

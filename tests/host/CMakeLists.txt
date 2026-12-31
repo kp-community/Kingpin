@@ -206,6 +206,18 @@ if(KP_KPNP_DIR)
 		set_tests_properties(host.kpnp_peer PROPERTIES FIXTURES_REQUIRED host_data LABELS "host;generated;peer" TIMEOUT 900
 			SKIP_RETURN_CODE 77)
 	endif()
+	# the local twin (play.py localtwin): each classic scene in a local game over protocol 32 and over KPNP, whose
+	# client-state logs must agree but for what KPNP sends more finely; every scene before a release, and on every pull
+	# request the scenes play.py names for it (--pr)
+	add_test(NAME host.local_twin
+		COMMAND ${_play} localtwin --kphost $<TARGET_FILE:kphost> --game "${_work}/game" --out "${_work}/out/localtwin")
+	set_tests_properties(host.local_twin PROPERTIES FIXTURES_REQUIRED host_data LABELS "host;generated;twin;prerelease"
+		TIMEOUT 3600 SKIP_RETURN_CODE 77)
+	add_test(NAME host.local_twin_pr
+		COMMAND ${_play} localtwin --pr --kphost $<TARGET_FILE:kphost> --game "${_work}/game"
+			--out "${_work}/out/localtwin_pr")
+	set_tests_properties(host.local_twin_pr PROPERTIES FIXTURES_REQUIRED host_data LABELS "host;generated;scenes"
+		TIMEOUT 600 SKIP_RETURN_CODE 77)
 endif()
 # a movement module on a listen server (movelocal.py): the server runs it and a variant of it, the local client predicts
 # with it, a damaged one is refused, and with none the client and the server are as without modules

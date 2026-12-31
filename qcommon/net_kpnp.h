@@ -42,12 +42,14 @@ See the GNU General Public License for more details.
 #define	NETKPNP_WINDOW		65536
 #define	NETKPNP_ACK_DELAY_MS	25
 
-// the library's clock, in microseconds: moved on from curtime, which the frame loop sets, and never back. Reading the
-// system clock instead would move protocol 32's clock in mid-frame.
+// the library's clock, in microseconds. Netkpnp_Now moves it on by the real time since it was last read (curtime) or,
+// for a clock whose peers are all in this process and under fixedtime, by the frames' game time; never back. Reading
+// the system clock instead would move protocol 32's clock in mid-frame.
 typedef struct
 {
 	uint64_t	now;
-	int			last;		// curtime when now was last moved; set it to curtime before the clock is first read
+	unsigned	last;		// the time in milliseconds at the last Netkpnp_Now; Netkpnp_ClockStart sets it first
+	qboolean	in_process;	// every peer of the clock's connections is in this process (the local game)
 } netkpnp_clock_t;
 
 // whether the library has the interface the engine was built for (kpnp/version.h): the same version, and the same
@@ -56,6 +58,7 @@ qboolean Netkpnp_Usable (void);
 
 // the library's memory (malloc) and random bytes (fill)
 void Netkpnp_Ports (kpnp_allocator *alloc, kpnp_random *rnd);
+void Netkpnp_ClockStart (netkpnp_clock_t *clock, qboolean in_process);	// before the clock is first read
 kpnp_time_us Netkpnp_Now (netkpnp_clock_t *clock);
 // moves the clock on to wake without waiting; false, and the clock as it was, when wake is never or not later than it
 qboolean Netkpnp_AdvanceTo (netkpnp_clock_t *clock, kpnp_time_us wake);
