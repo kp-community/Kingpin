@@ -18,12 +18,14 @@ The scenes kpnp_entities, kpnp_effects, kpnp_hud, kpnp_hud_text (a game's HUD el
 arrive in), kpnp_level_change, kpnp_crowd, kpnp_wide_walk (a wide level past 4,096 units), kpnp_wide_tent (GAMEDATA),
 kpnp_tables_demo (wide tables), kpnp_game_text (a game's stuffed text), kpnp_game_sound (a game's own sound message),
 kpnp_local_demo (single player), kpnp_direction (an entity's direction, which the client-state log's `dir=` compares
-with the live play's), kpnp_entity_shape (an entity's shape, whose `shape=` the log compares in the same way) and
-kpnp_part_layout (an entity's part layout, whose `partlayout=` the log compares in the same way) are played in kphost
-with `record kpd` from their first frame in the game (kpnp_local_demo: after its own recording) to a `stop` before
-their end. Each recording is played back by a second run of kphost, which asks for `demomap kpd.kpnp` (no server runs)
-and ends play with `set nextserver quit`; its client-state log is compared with the live play's from the second frame
-the demo shows (the third for kpnp_local_demo) to its last, with kpnpdemo.rules. Then, on recordings of kpnp_hud:
+with the live play's), kpnp_entity_shape (an entity's shape, whose `shape=` the log compares in the same way),
+kpnp_part_layout (an entity's part layout, whose `partlayout=` the log compares in the same way), kpnp_beam (beams whose
+far end, a fresh field, moves) and kpnp_beam_retaken (a beam's number taken by a new beam between two of the client's
+snapshots) are played in kphost with `record kpd` from their first frame in the game (kpnp_local_demo: after its own
+recording) to a `stop` before their end. Each recording is played back by a second run of kphost, which asks for
+`demomap kpd.kpnp` (no server runs) and ends play with `set nextserver quit`; its client-state log is compared with the
+live play's from the second frame the demo shows (the third for kpnp_local_demo) to its last, with kpnpdemo.rules. Then,
+on recordings of kpnp_hud:
   damaged   copies cut at a third and inside a record header, with a byte changed in the signature, in a record
             header and in a record's body, and with the first two records swapped: each ends play with a line and its
             cause, and `nextserver` runs
@@ -70,13 +72,16 @@ SCENES = (
     "kpnp_direction",
     "kpnp_entity_shape",
     "kpnp_part_layout",
+    "kpnp_beam",
+    "kpnp_beam_retaken",
 )
 RULES = Path(__file__).with_name("kpnpdemo.rules")
 RECORDING = "kpd"  # the name `record` is given
 RECORD_FROM = 30  # the frame `record` is asked at: the client is in the game
 # a scene whose client enters later: kpnp_tables_demo's level, with 1,410 table entries and 1,115 files, about frame 42;
-# a scene that records a demo of its own, to its stop at frame 100: kpnp_local_demo
-RECORD_LATE = {"kpnp_tables_demo": 60, "kpnp_local_demo": 120}
+# a scene that records a demo of its own, to its stop at frame 100: kpnp_local_demo; a scene whose client is sent a
+# snapshot in one server frame of four, and so is in the game later: kpnp_beam_retaken
+RECORD_LATE = {"kpnp_tables_demo": 60, "kpnp_local_demo": 120, "kpnp_beam_retaken": 100}
 # the demo frames a scene's comparison leaves out (1 for the others): a demo's first frame takes its entities' old
 # origins from the level's baselines, so an entity that moved before the recording began starts from there; the second
 # frame corrects it. kpnp_local_demo's box glides before its recording starts

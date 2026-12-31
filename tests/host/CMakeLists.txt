@@ -117,14 +117,15 @@ else()
 	if(KP_KPNP_DIR)
 		# the server's tables as the host declares them, the map's area count as it states it, the player's position,
 		# the levels' movement, the player's state words, a table declared late, a part's model index, an entity's
-		# direction and shape, a part layout's text and a sound's KP_sound values as the server sends them
+		# direction and shape, a part layout's text and a sound's KP_sound values as the server sends them, the marks of a
+		# tick and when a client's snapshot is due
 		# (kpnptables.c): for the client scenes, which run on Linux only (GNU ld's --wrap)
 		target_sources(kphost PRIVATE kpnptables.c)
 		target_link_options(kphost PRIVATE -Wl,--wrap=MSG_KpnpTableDescs -Wl,--wrap=CM_NumAreas
 			-Wl,--wrap=MSG_KpnpPlayerRow -Wl,--wrap=kpnp_server_level_begin -Wl,--wrap=MSG_KpnpClasses
 			-Wl,--wrap=kpnp_server_tick -Wl,--wrap=MSG_KpnpEntityRow -Wl,--wrap=MSG_KpnpDirectionRow
 			-Wl,--wrap=MSG_KpnpShapeRow -Wl,--wrap=PL_LayoutText
-			-Wl,--wrap=SV_KpnpUnit -Wl,--wrap=kpnp_server_table_set)
+			-Wl,--wrap=SV_KpnpUnit -Wl,--wrap=kpnp_server_table_set -Wl,--wrap=kpnp_server_snapshot_due)
 	endif()
 endif()
 target_link_libraries(kphost PRIVATE ${KP_KPNP_LIBRARIES})

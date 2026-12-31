@@ -22,6 +22,9 @@ See the GNU General Public License for more details.
 #define NET_KPNP_H
 
 #include "kpnp/kpnp.h"
+_Static_assert (KPNP_VERSION_MAJOR > 0 || KPNP_VERSION_MINOR > 4
+	|| (KPNP_VERSION_MINOR == 4 && KPNP_VERSION_PATCH >= 1), "a fresh old origin needs libkpnp 0.4.1 or later, which "
+	"sends an entity back in a client's view whole");
 #include "msg_kpnp.h"
 
 // the HELLO's software text: this project's release, also in a downstream build, which announces itself only by its
