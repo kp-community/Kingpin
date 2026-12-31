@@ -430,7 +430,7 @@ SETTINGS: dict[str, Setting] = {
         # then gl_monolightmap A with no restart: a face whose lightmap the frame builds again gets A's texels, which
         # the L pages show as black
         toggles=(Toggle("world", "gl_monolightmap", "A"),),
-        proof=SettingProof(toggle="gl_monolightmap"),
+        proof=SettingProof(logs=("lightmap pages: gl_monolightmap L",), toggle="gl_monolightmap"),
     ),
 }
 
