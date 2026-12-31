@@ -1333,7 +1333,7 @@ static void RW_DrawPage (const msurface_t *surf, const rwpagedraw_t *d)
 void RW_DrawSurface (const msurface_t *surf, const image_t *image, qboolean page_only, float colour_alpha)
 {
 	rwprog_t		prog = page_only ? RW_PROG_PAGE_ONLY : RW_PROG_PAGE;
-	rwpagedraw_t	d = { prog, RW_PageMode (prog), { 1, 1, 1, 1 }, rw_alpha };
+	rwpagedraw_t	d = { prog, RW_PageMode (prog), { 1, 1, 1, 1 }, { rw_alpha.func, rw_alpha.ref } };
 
 	if (!image->has_alpha)
 		d.colour[3] = colour_alpha;
@@ -1395,7 +1395,7 @@ static void RW_RebuildStyles (void)
 // a deferred surface drawn with the page variant, from the dynamic page or its own page
 static void RW_DrawDeferredSurface (const rw_deferred_t *d)
 {
-	rwpagedraw_t	draw = { RW_PROG_PAGE, RW_PageMode (RW_PROG_PAGE), { 1, 1, 1, 1 }, d->alpha };
+	rwpagedraw_t	draw = { RW_PROG_PAGE, RW_PageMode (RW_PROG_PAGE), { 1, 1, 1, 1 }, { d->alpha.func, d->alpha.ref } };
 
 	R_BindLitSurface (d->surf, d->image, (d->kind & RW_DEFER_DYNAMIC) ? LM_DYNAMIC_PAGE : d->surf->lightmaptexturenum);
 	RW_DrawPage (d->surf, &draw);
