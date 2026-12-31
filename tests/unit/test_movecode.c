@@ -2981,8 +2981,8 @@ static qboolean Pres_YOpens (size_t curve, int table, float y, char *why, int wh
 	return m != NULL;
 }
 
-// the range of each curve's y: both ends in (a field with no lowest value takes any number above 0 and not 0), the next
-// float outside, and a number that is not finite out; a refusal names the curve's point 0
+// each curve's y range: both ends pass (a range that starts above 0 passes the smallest number above 0 and refuses 0),
+// the next float outside is refused, and so is a number that is not finite. A refusal names the curve's point 0
 static void test_present_ranges (void)
 {
 	static const struct
@@ -2991,7 +2991,7 @@ static void test_present_ranges (void)
 		size_t		curve;
 		int			table;
 		float		min, max;
-		qboolean	above;		// the range starts above min
+		qboolean	min_excluded;	// the range starts above min, not at it
 	} fields[] = {
 		{ "present[0].camera[0].distance", CAMC (distance), P_DIST, 0, KPM_MAX_COORD, false },
 		{ "present[0].camera[0].height", CAMC (height), P_HEIGHT, -KPM_MAX_COORD, KPM_MAX_COORD, false },
@@ -3017,7 +3017,7 @@ static void test_present_ranges (void)
 		TEST_CHECK_ (Pres_YOpens (curve, table, max, why, sizeof(why)), "the top: %s", why);
 		TEST_CHECK (!Pres_YOpens (curve, table, nextafterf (max, INFINITY), why, sizeof(why)));
 		TEST_CHECK_ (!strncmp (why, refusal, strlen (refusal)), "above the top: %s", why);
-		if (fields[i].above)
+		if (fields[i].min_excluded)
 		{
 			TEST_CHECK (!Pres_YOpens (curve, table, 0, why, sizeof(why)));
 			TEST_CHECK_ (!strncmp (why, refusal, strlen (refusal)), "0: %s", why);

@@ -75,14 +75,14 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  * The stored position and velocity are the true ones rounded to the nearest eighth; the remainders are added back at
  * the next step (unless the game moved the player since), so slow acceleration and coasting survive the rounding.
  *
- * The local words, which the engine reads after each step for the client's presentation and never sends: 2 floats.
+ * The local words, which the engine reads after each step for the client's presentation and never sends: 1 float.
  *   0       yaw rate, degrees a second, to the left
- *   1       the camera's shake, units
  *
- * The presentation (its tables are at the end of the declarations): the car's chase camera, which follows its course
- * a little, looks into a turn and shakes on a landing, with its distance, height, rates and field of view growing with
- * speed; the bike's view rolls with its lean and pitches with the ground, and the engine's chase camera follows its
- * heading (vehicle_vec[1], in degrees). The curves over speed blend between 200 and 1200 units a second.
+ * The presentation (its tables are at the end of the declarations): the car's chase camera, which turns a little toward
+ * its direction of travel, looks into a turn and shakes on a landing, with its distance, height, rates and field of
+ * view growing with speed; the bike's view rolls with its lean and pitches with the ground, and the engine's chase
+ * camera follows its heading (vehicle_vec[1], in degrees). The curves over speed blend between 200 and 1200 units a
+ * second.
  */
 #include "../../../qcommon/kpmovecode.h"
 #include "vmath.h"
@@ -131,7 +131,7 @@ IMPORT(kp_trace_sphere) void kp_trace_sphere (int32_t offset, int32_t length);
 #define SHAKE_PER_SPEED	0.02		// the shake a landing gives, units for each unit a second of vertical speed lost
 #define SHAKE_LANDING	16.0		// a landing's shake, at most, units
 #define SHAKE_MAX		32.0		// the shake, at most, units
-#define SHAKE_DECAY		12.0		// the shake loses this fraction of itself each second (about a quarter of a second to go)
+#define SHAKE_DECAY		12.0		// the shake's decay, per second: gone in about a quarter of a second
 
 typedef struct
 {
@@ -144,9 +144,11 @@ typedef struct
 
 #define RECORD_WORDS	18
 #define RECORD_FLOATS	16
+#define RECORD_SHAKE	15			// the record's shake word, which the car's camera shake reads
 
 _Static_assert (sizeof (record_t) == RECORD_WORDS * 4, "the record is 18 words");
 _Static_assert (offsetof (record_t, gear) == RECORD_FLOATS * 4, "the record's floats come first");
+_Static_assert (offsetof (record_t, shake) == RECORD_SHAKE * 4, "the shake is record word 15");
 
 typedef struct
 {
@@ -187,7 +189,7 @@ static const float	body_maxs[3] = { HALF_WIDTH, HALF_WIDTH, TOP };
 // the local words the step leaves for the engine
 enum
 {
-	LW_YAW_RATE, LW_SHAKE,
+	LW_YAW_RATE,
 	LW_FLOATS
 };
 
@@ -206,9 +208,9 @@ static const kpm_point_t	car_position[] = { { 200, 7 }, { 1200, 12 } };
 static const kpm_point_t	car_fov[] = { { 200, 0 }, { 1200, 10 } };
 // the course comes in with the speed up to 200 units a second, where the direction of travel is clear
 static const kpm_point_t	car_course[] = { { 0, 0 }, { 200, 0.6f } };
-// 4 degrees of look for each radian a second of yaw rate, at most 45
+// 4 degrees of look for each radian a second of yaw rate (x is in degrees a second), at most 45
 static const kpm_point_t	car_look[] = { { -11.25 * (180 / V_PI), -45 }, { 11.25 * (180 / V_PI), 45 } };
-// the shake is the local word itself
+// the shake is the record's shake word itself
 static const kpm_point_t	car_shake[] = { { 0, 0 }, { SHAKE_MAX, SHAKE_MAX } };
 
 static const kpm_camera_t	car_camera[] =
@@ -218,7 +220,7 @@ static const kpm_camera_t	car_camera[] =
 		.rotation_rate = OVER_SPEED (car_rotation), .position_rate = OVER_SPEED (car_position),
 		.course = OVER_SPEED (car_course),
 		.look_ahead = CURVE (KPM_SIGNAL_LOCAL, LW_YAW_RATE, car_look),
-		.shake = CURVE (KPM_SIGNAL_LOCAL, LW_SHAKE, car_shake), .shake_hz = 7
+		.shake = CURVE (KPM_SIGNAL_RECORD, RECORD_SHAKE, car_shake), .shake_hz = 7
 	}
 };
 
@@ -643,7 +645,7 @@ static void ground (const vehicle_t *v, sim_t *s)
 // a step of dt seconds; a landing (the wheels touch after the air) shakes the camera by the vertical speed it loses
 static void substep (const vehicle_t *v, sim_t *s, double dt)
 {
-	double	k, start[3], fall;
+	double	k, start[3], vz_before;
 	int		i, airborne = !s->contact;
 
 	s->shake *= 1 - SHAKE_DECAY * dt;
@@ -664,14 +666,14 @@ static void substep (const vehicle_t *v, sim_t *s, double dt)
 	s->heading -= 2 * V_PI * v_floor ((s->heading + V_PI) / (2 * V_PI));
 	for (i = 0 ; i < 3 ; i++)
 		start[i] = s->pos[i];
-	fall = s->vel[2];
+	vz_before = s->vel[2];
 	sweep (v, s, dt);
 	if (v->numwheels == 2)
 		head_sweep (s, start);
 	ground (v, s);
 	if (airborne && s->contact)
 	{
-		double	jolt = v_hold ((s->vel[2] - fall) * SHAKE_PER_SPEED, 0, SHAKE_LANDING);
+		double	jolt = v_hold ((s->vel[2] - vz_before) * SHAKE_PER_SPEED, 0, SHAKE_LANDING);
 
 		if (jolt > s->shake)
 			s->shake = jolt;
@@ -729,7 +731,6 @@ static void write_output (const vehicle_t *v, sim_t *s)
 	rec.gear = s->gear;
 	rec.contact = s->contact | KEPT | (s->hold > 0 ? CRASHED : 0);
 	local[LW_YAW_RATE] = (float)(s->yawrate * (180 / V_PI));
-	local[LW_SHAKE] = rec.shake;
 }
 
 EXPORT(kp_move) void kp_move (void)

@@ -22,19 +22,20 @@ See the GNU General Public License for more details.
 //                   dt below 0, above 1, not a number; a changed movement type; a teleport          restart_conditions
 //                   nothing changed (same type, no teleport, dt 0.01 and 1): stepped, not restarted  restart_conditions
 //                   dt 0 moves nothing: the whole state is as it was, the output is the state's      hold_dt_zero
-//   course          at 0, 60, 90 and 120 degrees from the heading: faded by the cosine, then none   course_cosine
-//                   the course's share (0, 0.25, 0.5), either side of the heading, at rest         course_share
-//                   heading and course across 180 degrees                                            course_straddle
+//   course          at 0, 60, 90 and 120 degrees between heading and travel: scaled by the cosine,
+//                   then none                                                                        course_cosine
+//                   the course (0, 0.25, 0.5), travel either side of the heading, at rest            course_share
+//                   heading and travel across 180 degrees                                            course_straddle
 //   yaw follow      one step moves by the ramp's exact solution, the short way round                 follow_step, follow_wrap
 //                   three laps, the heading wrapped to 0..360: bounded change a step, yaw in +-180  follow_laps
 //   rates           the follower and the spring take the mean of the last frame's rate and this one's  rate_mean
 //   look            added to the yaw times motion; nothing without CAM_LOOK                          look_motion
 //   spring          constant velocity: no lag; braking: runs on, then settles                        spring_no_lag, spring_brake
-//   rate            a ride (straight 1 s at 800, bend 1 s at 0.8 rad/s, braking 0.5 s) at 30, 60
+//   frame rate      a ride (straight 1 s at 800, bend 1 s at 0.8 rad/s, braking 0.5 s) at 30, 60
 //                   and 144 steps a second, within 0.25 of 300 a second, with the velocity at the
-//                   frame's end: course 1, 0.5 and 0 over a heading 20 degrees off the course (a
-//                   slide) and on it; a bend off every rate's grid; the distance, height and both
-//                   rates changing with the speed                                                    ride_rates
+//                   frame's end: course 1, 0.5 and 0 over a heading 20 degrees off the direction
+//                   of travel (a slide) and on it; a bend off every rate's grid; the distance,
+//                   height and both rates changing with the speed                                    ride_rates
 //   settled         a rate whose rate times dt passes CAM_SETTLED: at its target; FLT_MAX rates
 //                   (and dt 1) leave every output finite                                             settled_rates
 //   shake           phases in turns advance by shake_hz times the ratio times dt, wrap on their own;
@@ -53,6 +54,7 @@ See the GNU General Public License for more details.
 
 static const camrules_t	rules_basic = { 0, 100, 20, 5, 6, 1, 0, 0, 0, 0 };
 
+// an input at (x, y) with this heading, velocity and dt; motion 1
 static camin_t Input (const camrules_t *r, float x, float y, float heading, float vx, float vy, float dt)
 {
 	camin_t	in;
@@ -60,8 +62,8 @@ static camin_t Input (const camrules_t *r, float x, float y, float heading, floa
 	memset (&in, 0, sizeof (in));
 	in.rules = r;
 	in.pm_type = 7;
-	in.eye[0] = x;
-	in.eye[1] = y;
+	in.pivot[0] = x;
+	in.pivot[1] = y;
 	in.velocity[0] = vx;
 	in.velocity[1] = vy;
 	in.heading = heading;
@@ -89,7 +91,7 @@ static qboolean All_Finite (const camstate_t *s, const camout_t *out)
 
 	for (i = 0; i < 3; i++)
 		if (!isfinite (out->eye[i]) || !isfinite (out->target[i]) || !isfinite (s->pos[i]) || !isfinite (s->vel[i])
-			|| !isfinite (s->eye[i]) || !isfinite (s->want[i]))
+			|| !isfinite (s->pivot[i]) || !isfinite (s->want[i]))
 			return false;
 	for (i = 0; i < 6; i++)
 		if (!isfinite (s->phase[i]))
@@ -113,7 +115,7 @@ static qboolean Same_State (const camstate_t *a, const camstate_t *b)
 {
 	return a->valid == b->valid && a->pm_type == b->pm_type && Same_Floats (a->pos, b->pos, 3)
 		&& Same_Floats (a->vel, b->vel, 3) && a->yaw == b->yaw && Same_Floats (a->phase, b->phase, 6)
-		&& Same_Floats (a->eye, b->eye, 3) && Same_Floats (a->want, b->want, 3) && a->target == b->target
+		&& Same_Floats (a->pivot, b->pivot, 3) && Same_Floats (a->want, b->want, 3) && a->target == b->target
 		&& a->rotation_rate == b->rotation_rate && a->position_rate == b->position_rate;
 }
 
@@ -128,7 +130,7 @@ static void test_restart_first (void)
 	TEST_CHECK (s.valid && s.pm_type == 7);
 	// at rest: distance 100 behind along -x, height 20
 	TEST_CHECK (fabsf (out.eye[0] - 900) < 1e-3f && fabsf (out.eye[1] - 50) < 1e-3f && fabsf (out.eye[2] - 20) < 1e-3f);
-	TEST_CHECK (s.pos[0] == out.eye[0] && s.want[0] == out.eye[0] && s.eye[0] == 1000 && s.eye[1] == 50);
+	TEST_CHECK (s.pos[0] == out.eye[0] && s.want[0] == out.eye[0] && s.pivot[0] == 1000 && s.pivot[1] == 50);
 	TEST_CHECK (s.rotation_rate == 5 && s.position_rate == 6 && s.target == 0 && s.yaw == 0);
 	in = Input (&rules_basic, 1000, 50, 0, 300, 0, 0.01f);
 	memset (&s, 0, sizeof (s));
@@ -164,7 +166,7 @@ static void test_restart_conditions (void)
 	memset (&s, 0, sizeof (s));
 	in = Input (&rules_basic, 0, 0, 0, 0, 0, 0.01f);
 	CL_CamStep (&s, &in, &out);
-	in.eye[0] = 5000;
+	in.pivot[0] = 5000;
 	in.dt = 1;
 	CL_CamStep (&s, &in, &out);
 	TEST_CHECK (s.pos[0] > 4700 && s.pos[0] < 4899);	// dt 1 is stepped, not restarted: the spring is nearly home
@@ -185,7 +187,7 @@ static void test_hold_dt_zero (void)
 	CL_CamStep (&s, &in, &out);
 	CL_CamStep (&s, &in, &out);
 	before = s;
-	in.eye[0] = 900;
+	in.pivot[0] = 900;
 	in.velocity[0] = 0;
 	in.heading = 80;
 	in.dt = 0;
@@ -206,7 +208,7 @@ static void test_course_cosine (void)
 	TEST_CHECK (fabsf (Yaw_Of (&rules_basic, 0, 25, 43.3013f) - 30) < 0.01f);	// the speed does not matter: 60 degrees
 }
 
-// the course's share scales the turn toward the direction of travel; at rest, or with a course of 0, the heading
+// the course scales the turn toward the direction of travel; at rest, or with a course of 0, the yaw is the heading
 static void test_course_share (void)
 {
 	camrules_t	r = rules_basic;
@@ -378,22 +380,22 @@ static void test_spring_no_lag (void)
 	CL_CamStep (&s, &in, &out);
 	for (i = 0; i < 400; i++)
 	{
-		in.eye[0] += 500 * 0.02f;
+		in.pivot[0] += 500 * 0.02f;
 		in.dt = 0.02f;
 		CL_CamStep (&s, &in, &out);
 		// the wanted point is 100 behind
-		TEST_CHECK (fabsf (out.eye[0] - (in.eye[0] - 100)) < 1e-2f);
+		TEST_CHECK (fabsf (out.eye[0] - (in.pivot[0] - 100)) < 1e-2f);
 		if (i == 0)
-			TEST_MSG ("steady, no lag: %g", out.eye[0] - in.eye[0]);
+			TEST_MSG ("steady, no lag: %g", out.eye[0] - in.pivot[0]);
 	}
 	// a start 50 units off settles onto it
 	s.pos[0] -= 50;
 	for (i = 0; i < 400; i++)
 	{
-		in.eye[0] += 500 * 0.02f;
+		in.pivot[0] += 500 * 0.02f;
 		CL_CamStep (&s, &in, &out);
 	}
-	TEST_CHECK (fabsf (out.eye[0] - (in.eye[0] - 100)) < 1e-2f);
+	TEST_CHECK (fabsf (out.eye[0] - (in.pivot[0] - 100)) < 1e-2f);
 }
 
 static void test_spring_brake (void)
@@ -409,7 +411,7 @@ static void test_spring_brake (void)
 	in.velocity[0] = 0;				// the vehicle stops at once: the camera runs on, then settles
 	in.dt = 0.1f;
 	CL_CamStep (&s, &in, &out);
-	wanted = in.eye[0] - 100;		// at rest: distance 100
+	wanted = in.pivot[0] - 100;		// at rest: distance 100
 	TEST_CHECK (out.eye[0] > wanted + 10);
 	TEST_MSG ("ahead of the wanted point by %g", out.eye[0] - wanted);
 	for (i = 0; i < 300; i++)
@@ -420,19 +422,19 @@ static void test_spring_brake (void)
 
 // ---- the ride: 1 s straight at 800 u/s, a 1 s bend at 0.8 rad/s, 0.5 s braking to rest ----
 
-#define RIDE_V		800.0f
-#define RIDE_W		0.8f
-#define RIDE_BRAKE	1600.0f
+#define RIDE_V		800.0f		// the ride's speed, units a second
+#define RIDE_TURN	0.8f		// the bend's yaw rate, radians a second
+#define RIDE_BRAKE	1600.0f		// the braking, units a second each second
 
-static float	ride_t0 = 1;			// when the bend starts
-static float	ride_slide;				// degrees the heading is off the course
+static float	ride_t0 = 1;			// when the bend starts, seconds
+static float	ride_slide;				// degrees the heading is off the direction of travel
 static float	ride_course = 1;		// the rules' course
 static qboolean	ride_varying;			// the distance, height and rates follow the speed
 
 // the view origin, the velocity and the heading at time t
 static void Ride_At (float t, vec3_t pos, vec3_t vel, float *heading)
 {
-	float	tau, r = RIDE_V / RIDE_W, a, d;
+	float	tau, r = RIDE_V / RIDE_TURN, a, d;
 
 	if (t <= ride_t0)
 	{
@@ -442,14 +444,14 @@ static void Ride_At (float t, vec3_t pos, vec3_t vel, float *heading)
 	}
 	else if (t <= ride_t0 + 1)
 	{
-		a = RIDE_W * (t - ride_t0);
+		a = RIDE_TURN * (t - ride_t0);
 		VectorSet (pos, RIDE_V * ride_t0 + r * sinf (a), r * (1 - cosf (a)), 0);
 		VectorSet (vel, RIDE_V * cosf (a), RIDE_V * sinf (a), 0);
 	}
 	else
 	{
 		tau = t - ride_t0 - 1;
-		a = RIDE_W;
+		a = RIDE_TURN;
 		d = RIDE_V * tau - 0.5f * RIDE_BRAKE * tau * tau;
 		VectorSet (pos, RIDE_V * ride_t0 + r * sinf (a) + d * cosf (a), r * (1 - cosf (a)) + d * sinf (a), 0);
 		VectorSet (vel, (RIDE_V - RIDE_BRAKE * tau) * cosf (a), (RIDE_V - RIDE_BRAKE * tau) * sinf (a), 0);
@@ -589,7 +591,7 @@ static void test_settled_rates (void)
 			&& fabsf (s.want[1] + 100 * sinf (40 * (float)M_PI / 180)) < 1e-3f && fabsf (s.want[2] - 20) < 1e-3f);
 
 		in.heading = 120;													// again, now with FLT_MAX in both frames
-		in.eye[0] = 400;
+		in.pivot[0] = 400;
 		CL_CamStep (&s, &in, &out);
 		TEST_CHECK (All_Finite (&s, &out));
 		TEST_CHECK (s.yaw == 120 && s.pos[0] == s.want[0]);
@@ -766,7 +768,7 @@ static void test_target_point (void)
 	camout_t	out;
 
 	memset (&s, 0, sizeof (s));
-	in.eye[2] = 30;
+	in.pivot[2] = 30;
 	CL_CamStep (&s, &in, &out);
 	TEST_CHECK (fabsf (out.target[0] - 100) < 1e-3f && fabsf (out.target[1] - 264) < 1e-3f
 		&& fabsf (out.target[2] - 30) < 1e-3f);

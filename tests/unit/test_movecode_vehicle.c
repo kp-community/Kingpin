@@ -31,8 +31,8 @@ See the GNU General Public License for more details.
 //
 //   Movecode_Open  the vehicle module                   opens; runs 16 and 17, not 0; 3 values, 18 words  module_opens
 //   Movecode_View  the presentation: the car's camera as curves over the speed, the local yaw rate
-//                  and shake, its field of view; the bike's view flags and no camera                 presentation
-//   Movecode_Local the car's local words: its yaw rate in degrees a second and the record's shake   local_words
+//                  and the record's shake, its field of view; the bike's view flags and no camera    presentation
+//   Movecode_Local the car's local word: its yaw rate in degrees a second                            local_words
 //                  the bike's vehicle_vec[1]: its heading in degrees, the record's                  bike_heading
 //   Movecode_Run   the tape on a new instance           the blessed digest, no step refused               tape_digest
 //                  a step's sweeps                      the body's oriented; the wheels' and the head's spheres, one
@@ -752,7 +752,7 @@ static void test_bike_leans (void)
 
 // ---- the presentation ----
 
-// the curve c of the car's camera as the module declares it: its input, and its count points, which it returns
+// checks curve c's input (source, index) and its number of points, and returns the points
 static const kpm_point_t *curve_is (const movecode_view_t *view, const kpm_curve_t *c, int source, int index, int count)
 {
 	TEST_CHECK (c->input.source == source && c->input.index == index);
@@ -776,7 +776,7 @@ static void points_are (const movecode_view_t *view, const kpm_curve_t *c, int s
 
 // the module's presentation through Movecode_View: the car has a camera, whose distance, height and rates and whose
 // field of view are curves over the speed between 200 and 1200 units a second, whose course fades in up to 200, whose
-// look is over the local yaw rate and whose shake is the local shake word; the bike has view flags and no camera
+// look is over the local yaw rate and whose shake is the record's shake word; the bike has view flags and no camera
 static void test_presentation (void)
 {
 	static const float	distance[] = { 200, 100, 1200, 150 }, height[] = { 200, 24, 1200, 32 };
@@ -799,7 +799,7 @@ static void test_presentation (void)
 	Movecode_View (m, MODE_CAR, &view);
 	TEST_ASSERT (view.present != NULL);
 	TEST_CHECK (view.state_floats == NUM_FLOATS && view.state_ints == NUM_WORDS - NUM_FLOATS);
-	TEST_CHECK (view.local_floats == 2 && view.local_ints == 0);
+	TEST_CHECK (view.local_floats == 1 && view.local_ints == 0);
 	TEST_CHECK (view.present->mode == MODE_CAR && view.present->view == 0);
 	points_are (&view, &view.present->fov, KPM_SIGNAL_SPEED, 0, fov, 2);
 	TEST_ASSERT (view.present->camera.count == 1 && view.present->camera.size == (int)sizeof(kpm_camera_t));
@@ -810,7 +810,7 @@ static void test_presentation (void)
 	points_are (&view, &camera->position_rate, KPM_SIGNAL_SPEED, 0, position, 2);
 	points_are (&view, &camera->course, KPM_SIGNAL_SPEED, 0, course, 2);
 	points_are (&view, &camera->look_ahead, KPM_SIGNAL_LOCAL, 0, look, 2);
-	points_are (&view, &camera->shake, KPM_SIGNAL_LOCAL, 1, shake, 2);
+	points_are (&view, &camera->shake, KPM_SIGNAL_RECORD, WORD_SHAKE, shake, 2);
 	TEST_CHECK (camera->roll == 0 && camera->shake_hz == 7);
 
 	Movecode_View (m, MODE_BIKE, &view);
@@ -821,7 +821,8 @@ static void test_presentation (void)
 	TEST_CHECK (fake_zone_blocks == blocks);
 }
 
-// the car's local words after a step: its yaw rate in degrees a second and the record's shake word; none after none
+// the car's one local word after a step is its yaw rate, in degrees a second where the record has radians; before
+// any step there are none
 static void test_local_words (void)
 {
 	const movecode_local_t	*local;
@@ -841,12 +842,11 @@ static void test_local_words (void)
 		TEST_CHECK (step (m, &t));
 	}
 	local = Movecode_Local (m);
-	TEST_ASSERT (local != NULL && local->floats == 2 && local->ints == 0);
+	TEST_ASSERT (local != NULL && local->floats == 1 && local->ints == 0);
 	TEST_CHECK_ (fabsf (from_bits ((uint32_t)local->words[0]) - word_float (&t.state, WORD_YAWRATE) * (180 / (float)M_PI))
 		< 1e-3f, "yaw rate %g degrees a second, the record's %g radians", from_bits ((uint32_t)local->words[0]),
 		word_float (&t.state, WORD_YAWRATE));
 	TEST_CHECK (fabsf (from_bits ((uint32_t)local->words[0])) > 1);		// it is turning
-	TEST_CHECK (local->words[1] == t.state.words[WORD_SHAKE]);
 	Movecode_Close (m);
 }
 

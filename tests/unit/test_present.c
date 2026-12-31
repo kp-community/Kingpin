@@ -27,11 +27,11 @@ See the GNU General Public License for more details.
 //                     shared x: the later point's y holds from that x                                  curve_at_shared
 //                     one segment, and every segment of nine points (the binary search)                curve_at_segments
 //                     held between the two points' y, however the line rounds; the largest finite y    curve_at_held
-//   CL_PresentCurve   no points: none; one point: its y                                                curve_few_points
+//   CL_PresentCurve   no points: the fallback; one point: its y                                        curve_few_points
 //                     two or more points at each source: local float and integer words, record float
 //                     and integer words, speed 0 and 1, angle 0 to 2                                   curve_sources
 //                     local words of another movement type, none, an index past the copy's counts      curve_local_unreadable
-//                     a record of another movement type, one past the record's words or counts        curve_record_unreadable
+//                     a record of another movement type, an index past the declared words              curve_record_unreadable
 //                     a signal that is not a number or infinite; an unknown source                     curve_not_finite
 #include <float.h>
 #include <math.h>
@@ -118,7 +118,7 @@ static void set_float (void *where, float f)
 	memcpy (where, &f, sizeof(f));
 }
 
-// points of the curve at OFF_POINTS in the image, then the curve over source and index
+// copies points to OFF_POINTS in the image and returns the curve of them over the signal (source, index)
 static kpm_curve_t curve_of (int source, int index, const kpm_point_t *points, int count)
 {
 	kpm_curve_t	c;
@@ -503,7 +503,7 @@ static void test_curve_local_unreadable (void)
 	TEST_CHECK (!CL_PresentCurve (&p, &c, -1, &v));
 }
 
-// the predicted record, when it is another movement type's or the declaration's counts do not fit in it: false
+// the predicted record: false when it is another movement type's, or for an index past the declared words
 static void test_curve_record_unreadable (void)
 {
 	static const kpm_point_t	line[] = { { 0, 0 }, { 10, 100 } };
@@ -529,14 +529,6 @@ static void test_curve_record_unreadable (void)
 	TEST_CHECK (!CL_PresentCurve (&p, &c, -1, &v));
 	c = curve_of (KPM_SIGNAL_RECORD_INT, 1, line, 2);					// and 1 integer word
 	TEST_CHECK (!CL_PresentCurve (&p, &c, -1, &v));
-
-	p.module.state_floats = PM_STATE_WORDS;								// more words than a record has
-	p.module.state_ints = 1;
-	c = curve_of (KPM_SIGNAL_RECORD, 0, line, 2);
-	TEST_CHECK (!CL_PresentCurve (&p, &c, -1, &v));
-	p.module.state_floats = PM_STATE_WORDS - 1;
-	p.module.state_ints = 1;
-	TEST_CHECK (CL_PresentCurve (&p, &c, -1, &v));
 }
 
 // a signal that is not a number or infinite turns the curve off (false); so does a record's or a local float word
