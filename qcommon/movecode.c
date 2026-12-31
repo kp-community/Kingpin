@@ -819,7 +819,7 @@ static qboolean MC_CheckSoundName (mcwalk_t *w, const char *list, int j, const k
 // an integer word or none; else no names and no pick
 static qboolean MC_CheckLayerNames (mcwalk_t *w, const char *name, const kpm_layer_t *l)
 {
-	char				field[MC_NAME_MAX];
+	char				field[2 * MC_NAME_MAX];
 	const void			*table;
 	const kpm_sound_t	*names;
 	int					j;
