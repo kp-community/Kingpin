@@ -25,6 +25,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #define	PAINTBUFFER_SIZE	2048
 portable_samplepair_t paintbuffer[PAINTBUFFER_SIZE];
+static portable_samplepair_t	paintdry[PAINTBUFFER_SIZE];	// the part of paintbuffer the room reverb leaves out
 int		snd_scaletable[32][256];
 int 	*snd_p, snd_linear_count, snd_vol;
 short	*snd_out;
@@ -106,9 +107,11 @@ void S_TransferStereo16 (uint32_t *pbuf, int endtime)
 ===================
 S_TransferPaintBuffer
 
+Adds the room reverb to the painted block up to endtime and writes the block to the device's buffer in the device's
+format. dry is the part of the block the reverb leaves out (NULL: none).
 ===================
 */
-void S_TransferPaintBuffer(int endtime)
+void S_TransferPaintBuffer(int endtime, const portable_samplepair_t *dry)
 {
 	int 	out_idx;
 	int 	count;
@@ -129,9 +132,10 @@ void S_TransferPaintBuffer(int endtime)
 		count = (endtime - paintedtime);
 		for (i=0 ; i<count ; i++)
 			paintbuffer[i].left = paintbuffer[i].right = sin((paintedtime+i)*0.1)*20000*256;
+		dry = NULL;		// the test tone replaced the whole block, so the reverb leaves none of it out
 	}
 
-	S_ReverbProcess (paintbuffer, endtime - paintedtime);
+	S_ReverbProcess (paintbuffer, dry, endtime - paintedtime);
 
 	if (dma.samplebits == 16 && dma.channels == 2)
 	{	// optimized case
@@ -212,6 +216,26 @@ static int S_EchoDelay (void)
 	return (int)S_Bounded (s_reverb_delay->value, S_ECHO_DELAY_MAX);
 }
 
+// starts a block of count samples: paintbuffer gets the music stream, then silence. The music also goes into paintdry,
+// so the room reverb can leave it out. Returns whether the block has any music
+static qboolean S_PaintStream (int count)
+{
+	int		i, streamed;	// streamed: how many of the block's samples the music stream has
+
+	streamed = s_rawend - paintedtime;
+	if (streamed > count)
+		streamed = count;
+	if (streamed < 0)
+		streamed = 0;
+	for (i = 0 ; i < streamed ; i++)
+		paintbuffer[i] = paintdry[i] = s_rawsamples[(paintedtime + i) & (MAX_RAW_SAMPLES-1)];
+	memset (paintbuffer + streamed, 0, (count - streamed) * sizeof(paintbuffer[0]));
+	if (!streamed)
+		return false;
+	memset (paintdry + streamed, 0, (count - streamed) * sizeof(paintdry[0]));
+	return true;
+}
+
 void S_PaintChannels(int endtime)
 {
 	int 	i;
@@ -221,6 +245,7 @@ void S_PaintChannels(int endtime)
 	int		ltime, count;
 	int		echo_tail;		// how long, in samples, an echoing channel is kept after its sound ends
 	playsound_t	*ps;
+	const portable_samplepair_t	*dry;		// the part of the block the reverb leaves out (NULL: none)
 
 	echo_tail = S_EchoCount () * S_EchoDelay ();
 	snd_vol = S_Bounded (s_volume->value, S_VOLUME_MAX)*256;
@@ -255,35 +280,7 @@ void S_PaintChannels(int endtime)
 		}
 		end = S_SetBlockStart (end);	// set starts due now; a later one that cuts a stock channel ends the block there
 
-	// clear the paint buffer
-		if (s_rawend < paintedtime)
-		{
-//			Com_Printf ("clear\n");
-			memset(paintbuffer, 0, (end - paintedtime) * sizeof(portable_samplepair_t));
-		}
-		else
-		{	// copy from the streaming sound source
-			int		s;
-			int		stop;
-
-			stop = (end < s_rawend) ? end : s_rawend;
-
-			for (i=paintedtime ; i<stop ; i++)
-			{
-				s = i&(MAX_RAW_SAMPLES-1);
-				paintbuffer[i-paintedtime] = s_rawsamples[s];
-			}
-//		if (i != end)
-//			Com_Printf ("partial stream\n");
-//		else
-//			Com_Printf ("full stream\n");
-			for ( ; i<end ; i++)
-			{
-				paintbuffer[i-paintedtime].left =
-				paintbuffer[i-paintedtime].right = 0;
-			}
-		}
-
+		dry = S_PaintStream (end - paintedtime) ? paintdry : NULL;
 
 	// paint in the channels.
 		ch = channels;
@@ -371,7 +368,7 @@ void S_PaintChannels(int endtime)
 	// transfer out according to DMA format
 		if (s_capturing)
 			S_CaptureWrite (paintbuffer, end - paintedtime);
-		S_TransferPaintBuffer(end);
+		S_TransferPaintBuffer(end, dry);
 		paintedtime = end;
 	}
 }

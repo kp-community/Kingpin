@@ -78,7 +78,7 @@ kp_unit_test(widetables ../../server/sv_widetables.c ../../qcommon/restable.c fa
 kp_unit_test(cltables ../../client/cl_tables.c ../../qcommon/restable.c)
 kp_unit_test(lagcore ../../server/sv_lagcore.c)
 kp_unit_test(kppose ../../client/kppose.c)
-kp_unit_test(sndmix ../../client/snd_mix.c)
+kp_unit_test(sndmix ../../client/snd_mix.c ../../client/snd_reverb.c fakes_cm.c)
 
 # the movement modules: the check, the bridge and the runtime seam with the runtime (fakes_fs.c: zone memory and files);
 # the determinism test (movecode_tape) runs a test module; movelevel picks the movement each side runs
