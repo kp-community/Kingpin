@@ -30,7 +30,7 @@ typedef enum
 	RL_SET_SIZE,			// rlights_t.size below the end of keys
 	RL_SET_LIGHT_SIZE,		// light_size below the end of flare_origin
 	RL_SET_COUNT,			// count or num_keys below 0
-	RL_SET_BYTES,			// the light records pass 2^31 bytes
+	RL_SET_BYTES,			// the light records or the keys pass 2^31 bytes
 	RL_SET_NULL,			// lights or keys NULL with its count above 0
 	RL_SET_KEY,				// a key below 0
 	RL_LIGHT_KIND,			// a kind or a flag rlights.h does not define
@@ -47,5 +47,7 @@ rl_reason_t	RL_Check (const rlights_t *set);
 // whether one light of a set RL_Check passed obeys rlights.h's rules, its cookie aside: 1, or 0 with *reason (reason
 // may be NULL) the first rule it breaks
 int			RL_LightValid (const rlight_t *light, rl_reason_t *reason);
+// copies record number index of a set RL_Check passed into *light; members the host's record does not have are 0
+void		RL_LightAt (const rlights_t *set, int index, rlight_t *light);
 
 #endif

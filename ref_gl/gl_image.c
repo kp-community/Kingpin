@@ -1471,9 +1471,8 @@ static void GL_UploadDone (image_t *image, qboolean has_alpha)
 	image->th = 1;
 }
 
-// whether image is a handle this renderer gave out and still holds: the start of an entry of the registry, in use, and
-// not a picture packed into the scrap page. The address is compared as a number, since a pointer from outside the
-// registry cannot be compared with one into it
+// whether image is a handle this renderer gave out and still holds: the start of an entry of the registry, in use. The
+// address is compared as a number, since a pointer from outside the registry cannot be compared with one into it
 qboolean GL_ImageIsLive (const image_t *image)
 {
 	uintptr_t	first = (uintptr_t)gltextures, at = (uintptr_t)image;
@@ -1485,7 +1484,7 @@ qboolean GL_ImageIsLive (const image_t *image)
 	if (offset >= (size_t)numgltextures * sizeof(image_t) || offset % sizeof(image_t))
 		return false;
 	image = &gltextures[offset / sizeof(image_t)];
-	return image->registration_sequence != 0 && !image->scrap;
+	return image->registration_sequence != 0;
 }
 
 image_t *GL_LoadPic (char *name, byte *pic, int width, int height, imagetype_t type, int bits)

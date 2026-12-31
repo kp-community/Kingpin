@@ -1985,7 +1985,7 @@ void R_Shutdown (void)
 	RMG_Shutdown ();
 	RM_DrawShutdown ();
 	RM_PoseShutdown ();
-	RL_FrameEnd ();
+	RL_Shutdown ();
 	RW_Shutdown ();
 	LM_Shutdown ();
 	REFL_Shutdown ();

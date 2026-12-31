@@ -245,10 +245,10 @@ typedef struct refexport_s
 	// the scene's lights (rlights.h; copied, checked) for the RenderFrame that follows, and gone after it: call before
 	// every RenderFrame that draws them. 2 kept, and this renderer draws the scene's lights now; 1 kept, but it draws
 	// none; 0 the set refused: a size below the end of keys, a light_size below the end of flare_origin, a count or
-	// num_keys below 0 or whose records pass 2^31 bytes, lights or keys NULL with a count, a key below 0. A light that
-	// breaks a rule of rlights.h is left out and the others are drawn. Each reason prints at most one line at the
-	// developer level. NULL: no lights, and the answer is 1 or 2 as for a set. The engine's client makes this call; a
-	// module adds lights to the scene (kpframe.h)
+	// num_keys below 0 or whose records pass 2^31 bytes, lights or keys NULL with a count, a key below 0, or no memory.
+	// A light that breaks a rule of rlights.h is left out and the others are drawn. Each reason prints at most one line
+	// at the developer level. NULL: no lights, and the answer is 1 or 2 as for a set. The engine's client makes this
+	// call; a module adds lights to the scene (kpframe.h)
 	int		(*SetLights) (const rlights_t *lights);
 } refexport_t;
 

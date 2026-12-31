@@ -14,10 +14,13 @@ See the GNU General Public License for more details.
 */
 // unit tests of the checks of the scene's lights (ref_gl/gl_rlightcore.c)
 //
-//   RL_Check        size, light_size, counts, bytes, NULL arrays, keys, a valid set       set_*
+//   RL_Check        size, light_size, counts, bytes of the records and of the keys, NULL    set_*
+//                   arrays, keys, a valid set
 //   RL_LightValid   kind, flags, each number's range and finiteness, axes, holder, flare   light_*
+//   RL_LightAt      a stride past the record, a record that ends at flare_origin           light_at_*
 #include <math.h>
 #include <stddef.h>
+#include <stdint.h>
 #include <string.h>
 #include "acutest.h"
 #include "../../ref_gl/gl_rlightcore.h"
@@ -127,7 +130,7 @@ static void test_set_bytes (void)
 {
 	rlight_t	light = good_point ();
 	rlights_t	set = good_set (&light, 0, NULL, 0);
-	int			fit = (int)(2147483648.0 / (double)set.light_size);
+	int			fit = (int)((INT64_C (1) << 31) / set.light_size);
 
 	set.count = fit;
 	set.lights = &light;
@@ -135,6 +138,17 @@ static void test_set_bytes (void)
 	set.count = fit + 1;
 	TEST_CHECK (RL_Check (&set) == RL_SET_BYTES);
 	set.count = 2147483647;
+	TEST_CHECK (RL_Check (&set) == RL_SET_BYTES);
+}
+
+// keys past 2^31 bytes are refused before any key is read
+static void test_set_key_bytes (void)
+{
+	int			key = 0;
+	rlights_t	set = good_set (NULL, 0, &key, (1 << 29) + 1);
+
+	TEST_CHECK (RL_Check (&set) == RL_SET_BYTES);
+	set.num_keys = 2147483647;
 	TEST_CHECK (RL_Check (&set) == RL_SET_BYTES);
 }
 
@@ -191,8 +205,8 @@ static void test_light_kind (void)
 	light = good_point ();
 	light.flags = 2;
 	check_refused (&light, RL_LIGHT_KIND);
-	memset (&light, 0, sizeof (light));
-	TEST_CHECK (!RL_LightValid (&light, NULL));
+	light.flags = RLIGHT_SHADOWS | 0x80000000u;		// beside a flag that is defined
+	check_refused (&light, RL_LIGHT_KIND);
 }
 
 static void test_light_numbers (void)
@@ -210,8 +224,10 @@ static void test_light_numbers (void)
 	light = good_point ();	light.range = vnan;							check_refused (&light, RL_LIGHT_NUMBER);
 	light = good_point ();	light.nearclip = -1.0f;						check_refused (&light, RL_LIGHT_NUMBER);
 	light = good_point ();	light.nearclip = light.range + 1.0f;		check_refused (&light, RL_LIGHT_NUMBER);
+	light = good_point ();	light.nearclip = vnan;						check_refused (&light, RL_LIGHT_NUMBER);
 	light = good_point ();	light.beam = -1.0f;							check_refused (&light, RL_LIGHT_NUMBER);
 	light = good_point ();	light.beam = RLIGHT_MAX_BEAM + 1.0f;		check_refused (&light, RL_LIGHT_NUMBER);
+	light = good_point ();	light.beam = vnan;							check_refused (&light, RL_LIGHT_NUMBER);
 	light = good_point ();	light.flare = -1.0f;						check_refused (&light, RL_LIGHT_NUMBER);
 	light = good_point ();	light.flare = RLIGHT_MAX_FLARE + 1.0f;		check_refused (&light, RL_LIGHT_NUMBER);
 	light = good_point ();	light.flare = vnan;							check_refused (&light, RL_LIGHT_NUMBER);
@@ -227,6 +243,7 @@ static void test_light_cone (void)
 	light = good_spot ();	light.cone = vnan;						check_refused (&light, RL_LIGHT_NUMBER);
 	light = good_spot ();	light.cone_inner = -1.0f;				check_refused (&light, RL_LIGHT_NUMBER);
 	light = good_spot ();	light.cone_inner = light.cone + 1.0f;	check_refused (&light, RL_LIGHT_NUMBER);
+	light = good_spot ();	light.cone_inner = vnan;				check_refused (&light, RL_LIGHT_NUMBER);
 	light = good_point ();	// a point light's cone is not read
 	light.cone = 0.0f;
 	light.cone_inner = 99.0f;
@@ -283,12 +300,82 @@ static void test_light_flare (void)
 	TEST_CHECK (RL_LightValid (&light, NULL));
 }
 
+// a light whose numbers all differ, from seed; its padding is 0 (filled in place: a copy of a struct may not keep it)
+static void numbered_light (float seed, rlight_t *light)
+{
+	int		i;
+
+	memset (light, 0, sizeof (*light));
+	light->kind = RLIGHT_SPOT;
+	light->flags = RLIGHT_SHADOWS;
+	light->holder = (int)seed + 1;
+	for (i = 0; i < 3; i++)
+	{
+		light->origin[i] = seed + (float)i;
+		light->forward[i] = seed + 3.0f + (float)i;
+		light->up[i] = seed + 6.0f + (float)i;
+		light->color[i] = seed + 9.0f + (float)i;
+		light->flare_origin[i] = seed + 12.0f + (float)i;
+	}
+	light->range = seed + 15.0f;
+	light->cone = seed + 16.0f;
+	light->cone_inner = seed + 17.0f;
+	light->nearclip = seed + 18.0f;
+	light->beam = seed + 19.0f;
+	light->flare = seed + 20.0f;
+	light->flare_size = seed + 21.0f;
+}
+
+// records further apart than a light, with other bytes between them: each light comes back as it was, without them
+static void test_light_at_stride (void)
+{
+	enum { STRIDE = sizeof (rlight_t) + 8 };
+	rlight_t		storage[4];		// room for three records STRIDE apart, aligned as a light
+	unsigned char	*records = (unsigned char *)storage;
+	rlights_t		set;
+	rlight_t		want, got;
+	int				i;
+
+	_Static_assert (3 * STRIDE <= sizeof (storage), "three records fit");
+	memset (records, 0xAB, sizeof (storage));
+	for (i = 0; i < 3; i++)
+	{
+		numbered_light ((float)i, &want);
+		memcpy (records + i * STRIDE, &want, sizeof (want));
+	}
+	set = good_set (storage, 3, NULL, 0);
+	set.light_size = STRIDE;
+	for (i = 0; i < 3; i++)
+	{
+		numbered_light ((float)i, &want);
+		RL_LightAt (&set, i, &got);
+		TEST_CHECK_ (!memcmp (&got, &want, sizeof (got)), "light %d", i);
+	}
+}
+
+// a host's record that ends at flare_origin: the members past it are 0, whatever the light held
+static void test_light_at_short (void)
+{
+	rlight_t	source, got;
+	rlights_t	set = good_set (&source, 1, NULL, 0);
+	int			end = (int)(offsetof (rlight_t, flare_origin) + sizeof (((rlight_t *)0)->flare_origin)), i;
+
+	numbered_light (3, &source);
+	set.light_size = end;
+	memset (&got, 0xFF, sizeof (got));
+	RL_LightAt (&set, 0, &got);
+	TEST_CHECK (!memcmp (&got, &source, (size_t)end));
+	for (i = end; i < (int)sizeof (got); i++)
+		TEST_CHECK_ (((unsigned char *)&got)[i] == 0, "byte %d", i);
+}
+
 TEST_LIST = {
 	{ "set_valid", test_set_valid },
 	{ "set_size", test_set_size },
 	{ "set_light_size", test_set_light_size },
 	{ "set_counts", test_set_counts },
 	{ "set_bytes", test_set_bytes },
+	{ "set_key_bytes", test_set_key_bytes },
 	{ "set_null", test_set_null },
 	{ "set_key", test_set_key },
 	{ "light_valid", test_light_valid },
@@ -298,5 +385,7 @@ TEST_LIST = {
 	{ "light_axes", test_light_axes },
 	{ "light_holder", test_light_holder },
 	{ "light_flare", test_light_flare },
+	{ "light_at_stride", test_light_at_stride },
+	{ "light_at_short", test_light_at_short },
 	{ NULL, NULL }
 };

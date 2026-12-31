@@ -20,46 +20,57 @@ See the GNU General Public License for more details.
 #include "gl_local.h"
 #include "gl_rlightcore.h"
 
-static const char *const rl_reason_text[RL_NUM_REASONS] =
+static const char *const rl_reason_text[] =
 {
 	"",
-	"the set is smaller than its members",
+	"the set's size is below the end of keys",
 	"light_size is below the end of flare_origin",
 	"count or num_keys is below 0",
-	"the light records pass 2^31 bytes",
+	"the light records or the keys pass 2^31 bytes",
 	"lights or keys is NULL with a count above 0",
 	"a key is below 0",
-	"a light has a kind or a flag that is not defined",
-	"a light has a number that is not finite or is out of range",
+	"a kind or a flag that is not defined",
+	"a number that is not finite or is out of range",
 	"a spot's forward and up are not unit vectors at right angles",
-	"a light's holder is below 0",
-	"a light's flare size or origin is out of range",
-	"a light's cookie is not a live image"
+	"holder is below 0",
+	"the flare's size or origin is out of range",
+	"the cookie is not a live image"
 };
+_Static_assert (sizeof (rl_reason_text) / sizeof (rl_reason_text[0]) == RL_NUM_REASONS, "a text for each reason");
 
-static rlight_t		*s_lights;		// the frame's lights that passed
+// the lines printed besides the reasons, each by its bit of s_logged after the reasons'
+enum { LIGHT_LOG_MEMORY = RL_NUM_REASONS, LIGHT_LOG_SCRAP, LIGHT_LOG_COUNT };
+_Static_assert (LIGHT_LOG_COUNT <= 32, "one bit of s_logged for each line");
+
+static rlight_t		*s_lights;		// the lights kept for the next RenderFrame; a refused light is not among them
 static int			s_num_lights;
 static int			s_lights_room;
 static int			*s_keys;
 static int			s_num_keys;
 static int			s_keys_room;
-static unsigned		s_said;			// the reasons already printed
+static unsigned		s_logged;		// the lines already printed
 
-static void Light_Refuse (rl_reason_t why)
+// prints line which (a reason, or LIGHT_LOG_*) the first time only; index is the light's place in the set, or -1
+static void Light_Say (int which, int index, const char *why)
 {
-	if (s_said & (1u << why))
+	if (s_logged & (1u << which))
 		return;
-	s_said |= 1u << why;
-	RLOGF (LA_RENDER, LL_DEBUG, "lights: %s\n", rl_reason_text[why]);
+	s_logged |= 1u << which;
+	if (index < 0)
+		RLOGF (LA_RENDER, LL_DEBUG, "lights: %s\n", why);
+	else
+		RLOGF (LA_RENDER, LL_DEBUG, "lights: light %d: %s\n", index, why);
 }
 
-// room for count entries of size bytes each in *array, which has room for *room now; 0 when there is none
+// makes *array hold count entries of size bytes each; *room is how many it holds. 0 when there is no memory
 static int Light_Grow (void **array, int *room, int count, size_t size)
 {
 	void	*grown;
 
 	if (count <= *room)
 		return 1;
+	if ((size_t)count > SIZE_MAX / size)
+		return 0;
 	grown = realloc (*array, (size_t)count * size);
 	if (!grown)
 		return 0;
@@ -68,31 +79,33 @@ static int Light_Grow (void **array, int *room, int count, size_t size)
 	return 1;
 }
 
-// the host's record at index, which are light_size bytes apart; members past the host's size are 0
-static void Light_Fetch (const rlights_t *set, int index, rlight_t *light)
+// 1 when light number index is kept. A point light's cookie is cleared, since nothing checks it, and so is a cookie
+// packed with the small pictures, which a spot cannot use: it is drawn as a round spot. A refused light's reason is
+// printed
+static int Light_Accept (rlight_t *light, int index)
 {
-	size_t	have = (size_t)set->light_size < sizeof (*light) ? (size_t)set->light_size : sizeof (*light);
-
-	memset (light, 0, sizeof (*light));
-	memcpy (light, (const byte *)set->lights + (size_t)index * (size_t)set->light_size, have);
-}
-
-// whether the light is kept, saying why when it is not
-static int Light_Accept (rlight_t *light)
-{
+	image_t			*cookie = light->cookie;
 	rl_reason_t		why;
 
 	if (!RL_LightValid (light, &why))
 	{
-		Light_Refuse (why);
+		Light_Say ((int)why, index, rl_reason_text[why]);
 		return 0;
 	}
-	if (light->kind != RLIGHT_SPOT)
-		light->cookie = NULL;
-	else if (light->cookie && !GL_ImageIsLive (light->cookie))
+	if (light->kind != RLIGHT_SPOT || !cookie)
 	{
-		Light_Refuse (RL_LIGHT_COOKIE);
+		light->cookie = NULL;
+		return 1;
+	}
+	if (!GL_ImageIsLive (cookie))
+	{
+		Light_Say (RL_LIGHT_COOKIE, index, rl_reason_text[RL_LIGHT_COOKIE]);
 		return 0;
+	}
+	if (cookie->scrap)
+	{
+		Light_Say (LIGHT_LOG_SCRAP, index, "its cookie is packed with the small pictures: drawn as a round spot");
+		light->cookie = NULL;
 	}
 	return 1;
 }
@@ -109,19 +122,19 @@ int R_SetLights (const rlights_t *lights)
 	why = RL_Check (lights);
 	if (why != RL_OK)
 	{
-		Light_Refuse (why);
+		Light_Say ((int)why, -1, rl_reason_text[why]);
 		return 0;
 	}
 	if (!Light_Grow ((void **)&s_lights, &s_lights_room, lights->count, sizeof (*s_lights))
 		|| !Light_Grow ((void **)&s_keys, &s_keys_room, lights->num_keys, sizeof (*s_keys)))
 	{
-		RLOGF (LA_RENDER, LL_DEBUG, "lights: no memory\n");
+		Light_Say (LIGHT_LOG_MEMORY, -1, "no memory");
 		return 0;
 	}
 	for (i = 0; i < lights->count; i++)
 	{
-		Light_Fetch (lights, i, &light);
-		if (Light_Accept (&light))
+		RL_LightAt (lights, i, &light);
+		if (Light_Accept (&light, i))
 			s_lights[s_num_lights++] = light;
 	}
 	if (lights->num_keys > 0)
@@ -134,4 +147,16 @@ void RL_FrameEnd (void)
 {
 	s_num_lights = 0;
 	s_num_keys = 0;
+}
+
+void RL_Shutdown (void)
+{
+	RL_FrameEnd ();
+	free (s_lights);
+	s_lights = NULL;
+	s_lights_room = 0;
+	free (s_keys);
+	s_keys = NULL;
+	s_keys_room = 0;
+	s_logged = 0;
 }

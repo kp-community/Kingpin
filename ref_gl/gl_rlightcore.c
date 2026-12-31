@@ -18,12 +18,14 @@ See the GNU General Public License for more details.
  */
 #include <math.h>
 #include <stddef.h>
+#include <stdint.h>
+#include <string.h>
 #include "gl_rlightcore.h"
 
 #define RL_AXIS_TOLERANCE	0.001f
-#define RL_MAX_RECORD_BYTES	2147483648.0	// 2^31
+#define RL_MAX_RECORD_BYTES	(INT64_C (1) << 31)
 
-// whether v lies from low to high (false for NaN)
+// 1 when v is from low to high; a NaN is in no range
 static int RL_InRange (float v, float low, float high)
 {
 	return v >= low && v <= high;
@@ -49,7 +51,8 @@ rl_reason_t RL_Check (const rlights_t *set)
 		return RL_SET_LIGHT_SIZE;
 	if (set->count < 0 || set->num_keys < 0)
 		return RL_SET_COUNT;
-	if ((double)set->count * (double)set->light_size > RL_MAX_RECORD_BYTES)
+	if ((int64_t)set->count * set->light_size > RL_MAX_RECORD_BYTES
+		|| (int64_t)set->num_keys * (int64_t)sizeof (int) > RL_MAX_RECORD_BYTES)
 		return RL_SET_BYTES;
 	if ((set->count > 0 && !set->lights) || (set->num_keys > 0 && !set->keys))
 		return RL_SET_NULL;
@@ -62,13 +65,11 @@ rl_reason_t RL_Check (const rlights_t *set)
 // a spot's axes: each of unit length and at right angles to the other, within RL_AXIS_TOLERANCE
 static int RL_AxesValid (const float *forward, const float *up)
 {
-	float	fl = forward[0] * forward[0] + forward[1] * forward[1] + forward[2] * forward[2];
-	float	ul = up[0] * up[0] + up[1] * up[1] + up[2] * up[2];
+	float	forward_length = sqrtf (forward[0] * forward[0] + forward[1] * forward[1] + forward[2] * forward[2]);
+	float	up_length = sqrtf (up[0] * up[0] + up[1] * up[1] + up[2] * up[2]);
 	float	dot = forward[0] * up[0] + forward[1] * up[1] + forward[2] * up[2];
 
-	if (!RL_AllInRange (forward, 3, -1.0f, 1.0f) || !RL_AllInRange (up, 3, -1.0f, 1.0f))
-		return 0;
-	return fabsf (sqrtf (fl) - 1.0f) <= RL_AXIS_TOLERANCE && fabsf (sqrtf (ul) - 1.0f) <= RL_AXIS_TOLERANCE
+	return fabsf (forward_length - 1.0f) <= RL_AXIS_TOLERANCE && fabsf (up_length - 1.0f) <= RL_AXIS_TOLERANCE
 		&& fabsf (dot) <= RL_AXIS_TOLERANCE;
 }
 
@@ -91,9 +92,7 @@ int RL_LightValid (const rlight_t *light, rl_reason_t *reason)
 {
 	rl_reason_t		why = RL_OK;
 
-	if (light->kind != RLIGHT_POINT && light->kind != RLIGHT_SPOT)
-		why = RL_LIGHT_KIND;
-	else if (light->flags & ~(unsigned)RLIGHT_SHADOWS)
+	if ((light->kind != RLIGHT_POINT && light->kind != RLIGHT_SPOT) || (light->flags & ~(unsigned)RLIGHT_SHADOWS))
 		why = RL_LIGHT_KIND;
 	else if (!RL_NumbersValid (light))
 		why = RL_LIGHT_NUMBER;
@@ -107,4 +106,12 @@ int RL_LightValid (const rlight_t *light, rl_reason_t *reason)
 	if (reason)
 		*reason = why;
 	return why == RL_OK;
+}
+
+void RL_LightAt (const rlights_t *set, int index, rlight_t *light)
+{
+	size_t	have = (size_t)set->light_size < sizeof (*light) ? (size_t)set->light_size : sizeof (*light);
+
+	memset (light, 0, sizeof (*light));
+	memcpy (light, (const unsigned char *)set->lights + (size_t)index * (size_t)set->light_size, have);
 }
