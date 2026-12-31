@@ -371,8 +371,29 @@ static void test_entry_bound (void)
 	TEST_CHECK (fake_fit_calls == 2 && fake_fit_entries == 3 && fake_fit_bytes == 2 * (int64_t)KL_ENTRY_MAX);
 }
 
-// every value is kept as KL_FromPairs reads it, intensity folded into the colour; a block's keys not given take the
-// header's defaults; the entry's bytes are the wire text's
+// test_values' first light: every key given, intensity folded into the colour
+static void CheckEveryKey (const kplight_t *l)
+{
+	TEST_CHECK (l->kind == KL_KIND_SPOT && l->flags == (KL_SHADOWS | KL_VIEW));
+	TEST_CHECK (Same3 (l->color, 2, 1, 0.5f) && l->range == 900 && l->cone == 60 && l->cone_inner == 18);
+	TEST_CHECK (l->nearclip == 8 && l->beam == 0.25f && l->style == 6 && !strcmp (l->cookie, "pics/lights/lens.png"));
+	TEST_CHECK (l->attach == KL_ATTACH_PART && l->part == 3 && Same3 (l->offset, 0, -6, 18));
+	TEST_CHECK (Same3 (l->view_offset, 10, -7, -6) && l->aim == KL_AIM_CONVERGE && l->converge[0] == 50
+		&& l->converge[1] == 400 && Same3 (l->angles, 10, 20, -30));
+	TEST_CHECK (l->flare == 2 && l->flare_size == 16 && Same3 (l->flare_offset, 1, 2, 3));
+}
+
+// test_values' second light: the keys not given take the header's defaults
+static void CheckDefaults (const kplight_t *l)
+{
+	TEST_CHECK (l->kind == KL_KIND_POINT && l->flags == 0 && Same3 (l->color, 1, 1, 1) && l->range == 100);
+	TEST_CHECK (l->cone == 60 && l->cone_inner == 0 && l->nearclip == 4 && l->beam == 0 && l->style == 0);
+	TEST_CHECK (l->attach == KL_ATTACH_DIRECTION && l->aim == KL_AIM_DIRECTION && l->converge[0] == 40
+		&& l->converge[1] == 380 && l->flare == 0 && l->flare_size == 8 && !l->cookie[0]);
+}
+
+// every value is kept as KL_FromPairs reads it, and a block's keys not given take the header's defaults; the entry's
+// bytes are the wire text's
 static void test_values (void)
 {
 	static const char	text[] = "{ kind spot color \"1 0.5 0.25\" intensity 2 range 900 cone 60 cone_inner 18 "
@@ -386,18 +407,8 @@ static void test_values (void)
 	TEST_CHECK (SV_LightDefine (KP_ENTITY_LIGHT_MAX, text) == KP_ENTITY_OK);
 	l = SV_EntityLights (KP_ENTITY_LIGHT_MAX, &n);
 	TEST_ASSERT (l != NULL && n == 2);
-	TEST_CHECK (l[0].kind == KL_KIND_SPOT && l[0].flags == (KL_SHADOWS | KL_VIEW));
-	TEST_CHECK (Same3 (l[0].color, 2, 1, 0.5f) && l[0].range == 900 && l[0].cone == 60 && l[0].cone_inner == 18);
-	TEST_CHECK (l[0].nearclip == 8 && l[0].beam == 0.25f && l[0].style == 6 && !strcmp (l[0].cookie,
-		"pics/lights/lens.png"));
-	TEST_CHECK (l[0].attach == KL_ATTACH_PART && l[0].part == 3 && Same3 (l[0].offset, 0, -6, 18));
-	TEST_CHECK (Same3 (l[0].view_offset, 10, -7, -6) && l[0].aim == KL_AIM_CONVERGE && l[0].converge[0] == 50
-		&& l[0].converge[1] == 400 && Same3 (l[0].angles, 10, 20, -30));
-	TEST_CHECK (l[0].flare == 2 && l[0].flare_size == 16 && Same3 (l[0].flare_offset, 1, 2, 3));
-	TEST_CHECK (l[1].kind == KL_KIND_POINT && l[1].flags == 0 && Same3 (l[1].color, 1, 1, 1) && l[1].range == 100);
-	TEST_CHECK (l[1].cone == 60 && l[1].cone_inner == 0 && l[1].nearclip == 4 && l[1].beam == 0 && l[1].style == 0);
-	TEST_CHECK (l[1].attach == KL_ATTACH_DIRECTION && l[1].aim == KL_AIM_DIRECTION && l[1].converge[0] == 40
-		&& l[1].converge[1] == 380 && l[1].flare == 0 && l[1].flare_size == 8 && !l[1].cookie[0]);
+	CheckEveryKey (&l[0]);
+	CheckDefaults (&l[1]);
 	TEST_CHECK (SV_EntityLightLongest () == 2 * KL_TEXT_MIN + 2 * 20);
 	TEST_CHECK (SV_EntityLightTableBytes () == 2 * KL_TEXT_MIN + 2 * 20);
 	TEST_CHECK (fake_fit_bytes == 2 * KL_TEXT_MIN + 2 * 20 && fake_zone_blocks == 1);

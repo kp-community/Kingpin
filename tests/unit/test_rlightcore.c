@@ -326,6 +326,12 @@ static void numbered_light (float seed, rlight_t *light)
 	light->flare_size = seed + 21.0f;
 }
 
+// whether the first length bytes of two lights are the same: RL_LightAt copies a record's bytes, padding included
+static int SameBytes (const rlight_t *a, const rlight_t *b, size_t length)
+{
+	return !memcmp ((const unsigned char *)a, (const unsigned char *)b, length);
+}
+
 // records further apart than a light, with other bytes between them: each light comes back as it was, without them
 static void test_light_at_stride (void)
 {
@@ -349,7 +355,7 @@ static void test_light_at_stride (void)
 	{
 		numbered_light ((float)i, &want);
 		RL_LightAt (&set, i, &got);
-		TEST_CHECK_ (!memcmp (&got, &want, sizeof (got)), "light %d", i);
+		TEST_CHECK_ (SameBytes (&got, &want, sizeof (got)), "light %d", i);
 	}
 }
 
@@ -364,7 +370,7 @@ static void test_light_at_short (void)
 	set.light_size = end;
 	memset (&got, 0xFF, sizeof (got));
 	RL_LightAt (&set, 0, &got);
-	TEST_CHECK (!memcmp (&got, &source, (size_t)end));
+	TEST_CHECK (SameBytes (&got, &source, (size_t)end));
 	for (i = end; i < (int)sizeof (got); i++)
 		TEST_CHECK_ (((unsigned char *)&got)[i] == 0, "byte %d", i);
 }

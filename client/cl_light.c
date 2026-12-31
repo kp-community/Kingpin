@@ -25,9 +25,10 @@ See the GNU General Public License for more details.
 #define	CL_LIGHT_FIRST_ROOM	16		// the elements a growing array first has room for
 #define	CL_LIGHT_BLOCK		64		// the scene's lights are kept in blocks of this many, which never move
 
-// a map light's origin is held to the renderer's bound; both are whole numbers, compared as integers (a constant
-// expression)
-_Static_assert ((int)KL_MAX_ORIGIN == (int)RLIGHT_MAX_COORD, "a map light's origin and the renderer's bound agree");
+// a map light's origin is held to the renderer's bound. Both are whole numbers, compared as integers because a
+// static assert needs an integer expression (as kppose.c compares its bounds)
+#define SAME_WHOLE(a, b)	((int)(a) == (int)(b))
+_Static_assert (SAME_WHOLE (KL_MAX_ORIGIN, RLIGHT_MAX_COORD), "a map light's origin and the renderer's bound agree");
 
 // where a scene light came from: the members of kpscenelight_t that describe it
 typedef struct
