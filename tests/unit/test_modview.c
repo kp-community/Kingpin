@@ -48,6 +48,7 @@ See the GNU General Public License for more details.
 #include "../../client/cl_modview.h"
 
 client_state_t	cl;
+centity_t		cl_entities[MAX_EDICTS];		// cl_present.c reads the player entity's loop sound
 client_static_t	cls;
 cvar_t			*cl_predict;
 cvar_t			*cam_motion;
