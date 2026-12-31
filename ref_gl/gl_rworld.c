@@ -631,22 +631,18 @@ static int RW_IndexBytes (int verts)
 	return bytes > RW_IBO_BYTES ? bytes : RW_IBO_BYTES;
 }
 
-// how many vertices surf's polygons along chain have: all a static surface's, one piece of a warped one
-static int RW_ChainVertices (const msurface_t *surf)
+// how many vertices surf has in the buffer: those of all its polygons, or 0 for warped surfaces
+static int RW_SurfaceVertices (const msurface_t *surf)
 {
 	const glpoly_t	*p;
 	int				n = 0;
 
+	if (surf->flags & SURF_DRAWTURB)
+		return 0;
 	for (p = surf->polys; p; p = p->chain)
 		if (p->numverts > 0)
 			n += p->numverts;
 	return n;
-}
-
-// how many vertices surf has in the buffer: those of all its polygons, or 0 for warped surfaces
-static int RW_SurfaceVertices (const msurface_t *surf)
-{
-	return (surf->flags & SURF_DRAWTURB) ? 0 : RW_ChainVertices (surf);
 }
 
 // how many vertices all of a warped surface's pieces have. RW_PieceRuns and EmitWaterPolys_ take the same pieces:
@@ -1728,9 +1724,9 @@ void RW_Flush (void)
 		GL_SelectTexture (GL_TEXTURE0_SGIS);
 }
 
-// records the streams surf's reflection is drawn from. A warped surface: its vertices along chain with st, written
-// into the frame stream; else its positions in rw_vbo and st copied into the frame stream. False when there is
-// nothing to draw from
+// records the streams surf's reflection is drawn from. A warped surface: every piece's vertices with st, written into
+// the frame stream in the order its water takes them; else its positions in rw_vbo and st copied into the frame
+// stream. False when there is nothing to draw from
 static qboolean RW_ReflectionStreams (const msurface_t *surf, const float *st)
 {
 	const glpoly_t	*p;
@@ -1740,10 +1736,10 @@ static qboolean RW_ReflectionStreams (const msurface_t *surf, const float *st)
 
 	if (surf->flags & SURF_DRAWTURB)
 	{
-		room = RW_FrameVertices (RW_ChainVertices (surf), &off);
+		room = RW_FrameVertices (RW_WarpedVertices (surf), &off);
 		if (!room)
 			return false;
-		for (p = surf->polys; p; p = p->chain)
+		for (p = surf->polys; p; p = p->next)
 			for (v = 0; v < p->numverts; v++, room++, st += 2)
 			{
 				VectorCopy (p->verts[v], room->xyz);
@@ -1766,25 +1762,43 @@ static qboolean RW_ReflectionStreams (const msurface_t *surf, const float *st)
 	return true;
 }
 
-// the sky's window reflection over surf's polygons along chain (one piece of a warped surface), split as llvmpipe
-// splits a GL_POLYGON, in the position form of the draw under them
+// the sky's window reflection over a warped surface, drawn as the same fans as its water so that it passes the depth
+// test everywhere
+static void RW_DrawWarpedReflection (const msurface_t *surf, const float *st)
+{
+	glvruns_t	runs;
+
+	if (!RW_ReflectionStreams (surf, st))
+		return;
+	runs = RW_PieceRuns (surf);
+	GLV_MultiDraw (GL_TRIANGLE_FAN, 0, NULL, &runs);
+}
+
+// the sky's window reflection over surf: a warped surface's pieces as its water draws them, else its polygons along
+// chain, split as llvmpipe splits a GL_POLYGON, in the position form of the draw under them
 void RW_DrawReflection (const msurface_t *surf, const float *st, float strength)
 {
 	rwvariant_t	*v = &rw_var[RW_DrawnByStyles (surf) ? RW_PROG_REFLECT_STYLES : RW_PROG_REFLECT];
-	int			count = RW_IndexCount (surf), idx_off;
+	int			count = 0, idx_off = 0;
 	unsigned	*idx;
 
-	if (!count)
-		return;
-	idx = RW_Indices (count * (int)sizeof (unsigned), &idx_off);
-	if (!idx)
-		return;
-	RW_PolygonIndices (surf, 0, idx);
-	GLB_StreamCommit (&rw_ibo);
+	if (!(surf->flags & SURF_DRAWTURB))
+	{
+		count = RW_IndexCount (surf);
+		if (!count)
+			return;
+		idx = RW_Indices (count * (int)sizeof (unsigned), &idx_off);
+		if (!idx)
+			return;
+		RW_PolygonIndices (surf, 0, idx);
+		GLB_StreamCommit (&rw_ibo);
+	}
 	GLP_Use (&v->prog);
 	GLP_Set1f (&v->prog, v->strength, strength);
 	// after GLP_Use: it draws the queued quads, which would take streams recorded earlier
-	if (RW_ReflectionStreams (surf, st))
+	if (surf->flags & SURF_DRAWTURB)
+		RW_DrawWarpedReflection (surf, st);
+	else if (RW_ReflectionStreams (surf, st))
 		GLV_Draw (GL_TRIANGLES, count, GL_UNSIGNED_INT, &rw_ibo, idx_off);
 	RW_LegacyReset ();
 }

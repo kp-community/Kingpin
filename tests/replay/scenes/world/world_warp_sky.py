@@ -51,20 +51,19 @@ LOGS = [
 def world_warp_sky(s: Scene) -> None:
     """water and the sky box on generated maps made for this scene, one picture each. gen_warpsky, from above: 1 two
     pools, one whose texture's .props sets a flow speed (seen after a second) and one whose .props sets a lighting
-    colour; 2 a floor of 4 x 4 pieces of 64 units that reflects the sky, the reflection on one piece only, as the
-    renderer draws it; 3 three warped faces stacked over one another, drawn back to front in the alpha pass so each
-    shows through the ones above: a trans33 one, one blended and one alpha-tested by their textures' .props; 4 two brush
-    entities moved off their model's origin, each a slab with a warped top (the right one opaque, the left trans33).
-    gen_warpsky_sky, from its middle, a floor, a ceiling and a wall of one large sky face: 5 the sky box straight up, 6
-    straight down, 7 along the edge between its up face and the one ahead, with the side faces at the picture's edges,
-    8 into the corner of three faces, 9 looking back, where its last face shows over the plain wall. 10 gen_warpsky_far:
-    water filling the view in fog, about 30,000 units from the origin. 11 gen_warpsky_all: a room of nothing but warped
-    faces. 12 gen_warpsky_ovl: two translucent brush entities, one with a trans66 warped top and one with a plain warped
-    top, under the water of the map's overlay: the alpha pass draws them while it draws the overlay's translucent
-    group"""
+    colour; 2 a floor of 4 x 4 pieces of 64 units that reflects the sky over every piece; 3 three warped faces stacked
+    over one another, drawn back to front in the alpha pass so each shows through the ones above: a trans33 one, one
+    blended and one alpha-tested by their textures' .props; 4 two brush entities moved off their model's origin, each a
+    slab with a warped top (the right one opaque, the left trans33). gen_warpsky_sky, from its middle, a floor, a
+    ceiling and a wall of one large sky face: 5 the sky box straight up, 6 straight down, 7 along the edge between its
+    up face and the one ahead, with the side faces at the picture's edges, 8 into the corner of three faces, 9 looking
+    back, where its last face shows over the plain wall. 10 gen_warpsky_far: water filling the view in fog, about 30,000
+    units from the origin. 11 gen_warpsky_all: a room of nothing but warped faces. 12 gen_warpsky_ovl: two translucent
+    brush entities, one with a trans66 warped top and one with a plain warped top, under the water of the map's overlay:
+    the alpha pass draws them while it draws the overlay's translucent group"""
     (slab, trans_slab), _ = room(s, "gen_warpsky", models=["*1", "*2"], sky=REFLECTION_SKY)
     s.frame(POOLS, dt=1.0, twod=caption("pools: flow speed, lighting colour"), shot=True)
-    s.frame(REFLECTING_FLOOR, twod=caption("reflecting warped floor: the reflection on one piece"), shot=True)
+    s.frame(REFLECTING_FLOOR, twod=caption("reflecting warped floor"), shot=True)
     s.frame(TRANSLUCENT_STACK, twod=caption("trans33, blended and masked warped faces"), shot=True)
     ents: list[Entity] = [  # bay 4, side by side across y
         {"model": slab, "origin": (720, 700, 0)},

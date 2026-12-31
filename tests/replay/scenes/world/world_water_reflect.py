@@ -38,7 +38,7 @@ def world_water_reflect(s: Scene) -> None:
     plain pool beyond it that does not reflect; 2 the opaque bay low along the water, its near pieces large; 3 the
     translucent bay from the side; 4 the translucent bay low across a corner; 5 an opaque box on the floor under the
     translucent water, seen through it; 6 the opaque bay from close above, looking down at its pieces' edges; 7 the
-    translucent bay from under the water, looking up"""
+    translucent bay from under the water, looking up at its face on that side, which reflects too"""
     (box,), _ = room(s, "gen_waterrefl", models=["*1"], sky=REFLECTION_SKY)
     s.frame(OPAQUE_ABOVE, twod=caption("opaque water from above, a plain pool beyond"), shot=True)
     s.frame(OPAQUE_LOW, twod=caption("opaque water, low along it"), shot=True)
