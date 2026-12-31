@@ -66,26 +66,19 @@ typedef struct setplay_s
 	float			gain;					// the layer's volume (linear)
 	float			pitch;					// the playback rate (1 = as recorded; the set's cents times Kingpin's pitch request)
 	int				evtag;					// the view-weapon event it belongs to (0: none), for S_CancelEvent
+	int				start_ms, lowpass_hz, dry, flags;	// what the start added (snd_start_t), each 0 for none
 } setplay_t;
 
 typedef struct
 {
-	channel_t		ch;						// the stock fields: sfx, leftvol / rightvol (S_Spatialize), end, pos, entnum, entchannel, origin, dist_mult, master_vol
+	channel_t		ch;						// the stock fields (S_Spatialize's), and in ch.voice the position, pitch, gain ramp and release
 	sndset_t		*set;					// compared only (a voice never dereferences its set: sets are freed at registration)
 	int				layer, file;
 	unsigned		trigger;
 	unsigned		serial;					// start order (the oldest voice)
 	int				chanmode;				// SS_ORIGINAL | SS_FREE
 	int				own;
-	int				gq;						// gain, Q16 (65536 = unity: the 1999 arithmetic)
-	int				cutfade;				// samples a release lasts (0: the 1999 hard cut)
-	int				rel_len, rel_left;		// a release in progress: a linear ramp from the gain to 0 over rel_len samples, rel_left to go
-	// pitch at mix time and distance fades
-	int				pitched;				// 1: the position runs in 32.32 fixed point at `step` per output sample, read with a 4-point interpolation
-	unsigned long long	fpos, step;
-	float			pitch;
-	float			gain;					// the layer's volume (linear); gq = Q16 (gain * fade (distance))
-	int				gq_target, gramp;		// a changed fade gain is reached linearly over gramp samples (no zipper noise)
+	float			gain;					// the layer's volume (linear); ch.voice.gq = Q16 (gain * fade (distance))
 	int				has_fin, has_fout;
 	float			fin[2], fout[2];
 	float			dist;					// at the start (the capture log)
@@ -111,32 +104,35 @@ static int		s_env_indoor, s_env_count;
 static vec3_t	s_env_last;
 static int		s_env_valid;
 
-static int S_SetEnvTrace (vec3_t org, int world_only)
+// the environment 2048 units up from org: through the listener's world view (the map and the solid entities other than
+// the listener) when world is given, else through the map only
+static int S_SetEnvTrace (vec3_t org, const cl_world_t *world)
 {
-	vec3_t	end;
-	trace_t	tr;
+	vec3_t		end;
+	trace_t		tr;
+	cl_clip_t	clip = {MASK_PLAYERSOLID, MASK_PLAYERSOLID, cl.playernum + 1};
 
 	VectorCopy (org, end);
 	end[2] += 2048;
-	tr = world_only ? CM_BoxTrace (org, end, vec3_origin, vec3_origin, 0, MASK_SOLID) : CL_PMTrace (org, vec3_origin, vec3_origin, end);
+	tr = world ? CL_WorldTrace (world, org, vec3_origin, vec3_origin, end, &clip) : CM_BoxTrace (org, end, vec3_origin, vec3_origin, 0, MASK_SOLID);
 	if (tr.fraction >= 1 || tr.endpos[2] - org[2] <= 64 || (tr.surface && (tr.surface->flags & SURF_SKY)))
 		return SS_OUTDOOR;
 	return SS_INDOOR;
 }
 
-// once a frame (S_SetUpdate): the listener's classification with the 1999 hysteresis
-static void S_SetEnvListener (void)
+// once a frame (S_SetUpdate): the listener's classification with the 1999 hysteresis, traced through its world view
+static void S_SetEnvListener (const snd_listener_t *listener)
 {
 	vec3_t	d;
 
-	if (!s_env_sets || cls.state != ca_active)
+	if (!s_env_sets || cls.state != ca_active || !listener->world)
 		return;
 	VectorSubtract (listener_origin, s_env_last, d);
 	if (s_env_valid && VectorLength (d) <= 8)
 		return;
 	s_env_valid = 1;
 	VectorCopy (listener_origin, s_env_last);
-	if (S_SetEnvTrace (listener_origin, 0) == SS_OUTDOOR)
+	if (S_SetEnvTrace (listener_origin, listener->world) == SS_OUTDOOR)
 	{
 		s_env_count -= 2;
 		if (s_env_count <= 0)
@@ -152,7 +148,7 @@ static void S_SetEnvListener (void)
 // the environment of a trigger: the listener's for an own sound, else one trace from the sound's origin
 static int		s_setplay_env = -1;		// s_setplay ... indoor | outdoor: this trigger's environment
 
-static int S_SetEnvOf (vec3_t origin, int entnum, int own)
+static int S_SetEnvOf (const float *origin, int entnum, int own)
 {
 	vec3_t	org;
 
@@ -166,7 +162,7 @@ static int S_SetEnvOf (vec3_t origin, int entnum, int own)
 		VectorCopy (origin, org);
 	else
 		CL_GetEntitySoundOrigin (entnum, org);
-	return S_SetEnvTrace (org, 1);
+	return S_SetEnvTrace (org, NULL);
 }
 
 static setvoice_t	s_setvoices[MAX_SETVOICES];
@@ -174,6 +170,7 @@ static setplay_t	s_setplays[MAX_SETPLAYS];
 static setplay_t	s_setfree, s_setpending;
 static unsigned		s_setserial, s_settrigger;
 static int			s_setdropped;
+static const snd_listener_t	*s_set_listener;	// the frame's listener (S_SetUpdate), for a new voice's first targets
 
 //=============================================================================
 // attach: the set of a sound, once per registration
@@ -438,14 +435,16 @@ static void S_SetStopVoice (setvoice_t *v)
 // from its gain to 0; `cut fade = 0` is the 1999 hard cut. A releasing voice holds no slot and does not count against `voices`.
 static void S_SetReleaseVoice (setvoice_t *v)
 {
-	if (v->rel_len)
+	snd_voice_t	*vo = &v->ch.voice;
+
+	if (vo->rel_len)
 		return;			// already releasing
-	if (!v->cutfade)
+	if (!vo->cutfade)
 	{
 		S_SetStopVoice (v);
 		return;
 	}
-	v->rel_len = v->rel_left = v->cutfade;
+	vo->rel_len = vo->rel_left = vo->cutfade;
 }
 
 // a start on (entnum, entchannel), channel not 0, in either pool: the set voices that hold that slot are released (not those of the same trigger)
@@ -459,7 +458,7 @@ static void S_SetReleaseSlot (int entnum, int entchannel, unsigned trigger)
 	{
 		setvoice_t	*v = &s_setvoices[i];
 
-		if (v->ch.sfx && !v->rel_len && v->chanmode == SS_ORIGINAL && v->ch.entnum == entnum && v->ch.entchannel == entchannel && (!trigger || v->trigger != trigger))
+		if (v->ch.sfx && !v->ch.voice.rel_len && v->chanmode == SS_ORIGINAL && v->ch.entnum == entnum && v->ch.entchannel == entchannel && (!trigger || v->trigger != trigger))
 			S_SetReleaseVoice (v);
 	}
 }
@@ -525,12 +524,12 @@ static setvoice_t *S_SetAllocVoice (int entnum)
 			return &s_setvoices[i];
 	for (i = 0; i < MAX_SETVOICES; i++)
 	{
-		setvoice_t	*v = &s_setvoices[i];
+		snd_voice_t	*vo = &s_setvoices[i].ch.voice;
 		float		vol;
 
-		if (v->own && entnum != cl.playernum + 1)
+		if (s_setvoices[i].own && entnum != cl.playernum + 1)
 			continue;
-		vol = (float)(v->ch.leftvol + v->ch.rightvol) * v->gq * (v->rel_len ? (float)v->rel_left / v->rel_len : 1.0f);
+		vol = (float)(s_setvoices[i].ch.leftvol + s_setvoices[i].ch.rightvol) * vo->gq * (vo->rel_len ? (float)vo->rel_left / vo->rel_len : 1.0f);
 		if (vol < lo)
 		{
 			lo = vol;
@@ -543,12 +542,60 @@ static setvoice_t *S_SetAllocVoice (int entnum)
 	return &s_setvoices[best];
 }
 
+// a start that makes no voice: its pending start is freed (and a private pitch copy with it)
+static void S_SetDropPlay (setplay_t *sp)
+{
+	if (sp->sfx->kp_scale != 0.0f && sp->sfx->kp_scale != 1.0)
+	{
+		Z_Free (sp->sfx->cache);
+		Z_Free (sp->sfx);
+	}
+	S_SetFreePlay (sp);
+}
+
+// the sample a layer's voice starts on: the start's start_ms, else its own sound's first real audio when the start or
+// s_skip_silence asks, else 0; -1 when a sound without a loop has ended by then
+static int S_SetStartPos (const setplay_t *sp, const sfxcache_t *sc)
+{
+	int		ms = sp->start_ms;
+
+	if (ms <= 0)
+		ms = (sp->flags & SND_START_SKIP_SILENCE) || S_Bounded (s_skip_silence->value, 1) >= 1 ? sc->onset_ms : 0;
+	return ms > 0 ? SndDsp_StartPos (sc->length, sc->loopstart, sc->length, dma.speed, ms) : 0;
+}
+
+// a new voice's place in its sound (pos, heard at sample t) and what its start added, with its first targets set at once
+static void S_SetVoiceStart (setvoice_t *v, const setplay_t *sp, const sfxcache_t *sc, int pos, int t)
+{
+	snd_voice_t	*vo = &v->ch.voice;
+
+	v->ch.pos = pos;
+	vo->fpos = (uint64_t)pos << 32;
+	if (vo->pitched && sc)
+		v->ch.end = t + (int)((((uint64_t)sc->length << 32) - vo->fpos + vo->step - 1) / vo->step);	// output samples until the position passes the end
+	else
+		v->ch.end = t + (sc ? sc->length - pos : 0);
+	vo->lowpass_hz = sp->lowpass_hz;
+	vo->targets.cutoff = (float)sp->lowpass_hz;
+	vo->start_dry = vo->targets.dry = sp->dry;
+	vo->start_flags = sp->flags;
+	if (s_set_listener)
+		S_SpatialTargets (&v->ch, s_set_listener);
+}
+
 static void S_SetIssue (setplay_t *sp, int t)
 {
 	setvoice_t	*v;
-	sfxcache_t	*sc;
+	snd_voice_t	*vo;
+	sfxcache_t	*sc = S_LoadSound (sp->sfx);
+	int			pos = sc ? S_SetStartPos (sp, sc) : 0;
 	const ss_layer_t	*L = &sp->set->def.layers[sp->layer];
 
+	if (pos < 0)
+	{
+		S_SetDropPlay (sp);		// started past its sound's end
+		return;
+	}
 	if (sp->entchannel && L->channel == SS_ORIGINAL)
 	{
 		S_SetReleaseSlot (sp->entnum, sp->entchannel, sp->trigger);
@@ -567,7 +614,7 @@ static void S_SetIssue (setplay_t *sp, int t)
 			{
 				setvoice_t	*o = &s_setvoices[i];
 
-				if (o->ch.sfx && !o->rel_len && o->set == sp->set && o->layer == sp->layer && o->ch.entnum == sp->entnum)
+				if (o->ch.sfx && !o->ch.voice.rel_len && o->set == sp->set && o->layer == sp->layer && o->ch.entnum == sp->entnum)
 				{
 					n++;
 					if (oldest < 0 || o->serial < s_setvoices[oldest].serial)
@@ -581,15 +628,11 @@ static void S_SetIssue (setplay_t *sp, int t)
 	v = S_SetAllocVoice (sp->entnum);
 	if (!v)
 	{
-		if (sp->sfx->kp_scale != 0.0f && sp->sfx->kp_scale != 1.0)
-		{
-			Z_Free (sp->sfx->cache);
-			Z_Free (sp->sfx);
-		}
-		S_SetFreePlay (sp);
+		S_SetDropPlay (sp);
 		return;
 	}
 	memset (v, 0, sizeof(*v));
+	vo = &v->ch.voice;
 	if (sp->attenuation == ATTN_STATIC)
 		v->ch.dist_mult = sp->attenuation * 0.001;
 	else
@@ -608,7 +651,7 @@ static void S_SetIssue (setplay_t *sp, int t)
 	v->chanmode = L->channel;
 	v->own = sp->own;
 	v->gain = sp->gain;
-	v->cutfade = (int)(L->cut_fade_ms * dma.speed * 0.001f + 0.5f);
+	vo->cutfade = (int)(L->cut_fade_ms * dma.speed * 0.001f + 0.5f);
 	v->has_fin = L->has_fade_in;
 	v->has_fout = L->has_fade_out;
 	v->fin[0] = L->fade_in[0];
@@ -616,11 +659,11 @@ static void S_SetIssue (setplay_t *sp, int t)
 	v->fout[0] = L->fade_out[0];
 	v->fout[1] = L->fade_out[1];
 	v->dist = S_SetDist (v);
-	v->gq = v->gq_target = SS_GainQ16 (v->gain * SS_Fade (v->has_fin, v->fin, v->has_fout, v->fout, v->dist));
-	v->pitch = sp->pitch;
-	v->pitched = sp->pitch != 1.0f;
-	if (v->pitched)
-		v->step = (unsigned long long)((double)sp->pitch * 4294967296.0 + 0.5);
+	vo->gq = vo->gq_target = SS_GainQ16 (v->gain * SS_Fade (v->has_fin, v->fin, v->has_fout, v->fout, v->dist));
+	vo->pitch = sp->pitch;
+	vo->pitched = sp->pitch != 1.0f;
+	if (vo->pitched)
+		vo->step = vo->step_target = SndDsp_Step (sp->pitch);
 
 	S_Spatialize (&v->ch);
 
@@ -630,16 +673,11 @@ static void S_SetIssue (setplay_t *sp, int t)
 
 		Com_sprintf (line, sizeof(line), "%i vol %g attn %g ent %i chan %i %s set %s layer %s file %i gain %.4f pitch %.4f dist %.1f env %s echo %i", t,
 			(float)sp->volume, sp->attenuation, sp->entnum, sp->entchannel, sp->sfx->name, sp->set->owner->name,
-			L->name[0] ? L->name : "-", sp->file, v->gq / 65536.0f, v->pitch, v->dist, sp->env == SS_INDOOR ? "indoor" : sp->env == SS_OUTDOOR ? "outdoor" : "any", s_reverb_test && s_reverb_test->value != 0);
+			L->name[0] ? L->name : "-", sp->file, vo->gq / 65536.0f, vo->pitch, v->dist, sp->env == SS_INDOOR ? "indoor" : sp->env == SS_OUTDOOR ? "outdoor" : "any", s_reverb_test && s_reverb_test->value != 0);
 		S_CaptureLogLine (line);
 	}
 
-	v->ch.pos = 0;
-	sc = S_LoadSound (v->ch.sfx);
-	if (v->pitched && sc)
-		v->ch.end = t + (int)((((unsigned long long)sc->length << 32) + v->step - 1) / v->step);	// output samples until the position passes the end
-	else
-		v->ch.end = t + (sc ? sc->length : 0);
+	S_SetVoiceStart (v, sp, sc, pos, t);
 	S_SetFreePlay (sp);
 }
 
@@ -669,18 +707,33 @@ static int S_SetDrift (void)
 	return start;
 }
 
-static void S_SetExpand (vec3_t origin, int entnum, int entchannel, sfx_t *sfx, int vol, float attenuation, float scale, unsigned begin);
+static void S_SetExpand (const snd_start_t *start, float scale, unsigned begin);
 static int	s_set_evtag;		// the event tag S_SetExpand gives its starts
+
+// a sound with a set started with nothing added, on sample begin: at origin, else (NULL) at its entity
+static void S_SetExpandPlain (vec3_t origin, int entnum, sfx_t *sfx, float fvol, unsigned begin)
+{
+	snd_start_t	start;
+
+	memset (&start, 0, sizeof(start));
+	if (origin)
+	{
+		VectorCopy (origin, start.origin);
+		start.positioned = true;
+	}
+	start.entnum = entnum;
+	start.sfx = sfx;
+	start.volume = fvol;
+	start.attenuation = ATTN_NORM;
+	S_SetExpand (&start, 1.0f, begin);
+}
 
 void S_SetTrigger (const snd_start_t *start)
 {
-	vec3_t		origin;
-	int			vol, startsample;
+	int			startsample;
 	unsigned	begin;
 	float		scale = 1.0f, timeofs = start->timeofs;
 
-	VectorCopy (start->origin, origin);
-	vol = start->volume*255;
 	if (timeofs < 0)
 		scale = -timeofs;		// Kingpin's pitch request (a negative timeofs) multiplies the set's pitch (at mix time, no private copy)
 	if (timeofs < 0)
@@ -690,8 +743,7 @@ void S_SetTrigger (const snd_start_t *start)
 		begin = paintedtime;
 	else
 		begin = startsample + timeofs * dma.speed;
-	S_SetExpand (start->positioned ? origin : NULL, start->entnum, start->entchannel, start->sfx, vol, start->attenuation,
-		scale, begin);
+	S_SetExpand (start, scale, begin);
 }
 
 /*
@@ -791,7 +843,7 @@ int S_StartEventAt (sfx_t *sfx, float fvol, int begin, double T, int obs, const 
 	if (sfx->kp_set)
 	{
 		s_set_evtag = tag;
-		S_SetExpand (NULL, cl.playernum + 1, 0, sfx, (int)(fvol*255), ATTN_NORM, 1.0f, (unsigned)begin);
+		S_SetExpandPlain (NULL, cl.playernum + 1, sfx, fvol, (unsigned)begin);
 		s_set_evtag = 0;
 		return tag;
 	}
@@ -872,7 +924,7 @@ void S_StartWorldSound (vec3_t origin, sfx_t *sfx, float fvol)
 		return;
 	if (sfx->kp_set)
 	{
-		S_SetExpand (origin, 0, 0, sfx, (int)(fvol*255), ATTN_NORM, 1.0f, paintedtime);
+		S_SetExpandPlain (origin, 0, sfx, fvol, paintedtime);
 		return;
 	}
 	ps = S_AllocPlaysound ();
@@ -895,19 +947,19 @@ void S_StartWorldSound (vec3_t origin, sfx_t *sfx, float fvol)
 	ps->prev->next = ps;
 }
 
-// one trigger of a set: one start per active layer on `begin` (plus each layer's delay)
-static void S_SetExpand (vec3_t origin, int entnum, int entchannel, sfx_t *sfx, int vol, float attenuation, float scale, unsigned begin)
+// one trigger of a set: one start per active layer on `begin` (plus each layer's delay), each with what the start added
+static void S_SetExpand (const snd_start_t *start, float scale, unsigned begin)
 {
-	sndset_t	*set = sfx->kp_set;
+	sndset_t	*set = start->sfx->kp_set;
 	ss_set_t	*def = &set->def;
-	int			i, tog = 0, own = entnum == cl.playernum + 1, env = SS_ENV_ANY;
+	int			i, tog = 0, own = start->entnum == cl.playernum + 1, env = SS_ENV_ANY;
 	float		u_tog = 0;
 	int			tog_range = 0;
 
 	set->triggers++;
 	s_settrigger++;
 	if (set->uses_env)
-		env = S_SetEnvOf (origin, entnum, own);
+		env = S_SetEnvOf (start->positioned ? start->origin : NULL, start->entnum, own);
 	for (i = 0; i < def->nlayers; i++)
 		if (def->layers[i].pick == SS_TOGETHER && def->layers[i].cents[1] != def->layers[i].cents[0])
 			tog_range = 1;
@@ -956,21 +1008,20 @@ static void S_SetExpand (vec3_t origin, int entnum, int entchannel, sfx_t *sfx, 
 		sp->layer = i;
 		sp->file = file;
 		sp->trigger = s_settrigger;
-		sp->volume = vol;
-		sp->attenuation = attenuation;
-		sp->entnum = entnum;
-		sp->entchannel = entchannel;
+		sp->volume = (int)(start->volume*255);
+		sp->attenuation = start->attenuation;
+		sp->entnum = start->entnum;
+		sp->entchannel = start->entchannel;
 		sp->own = own;
 		sp->gain = SS_DbToGain (db);
 		sp->pitch = SS_CentsToRatio (cents) * (scale > 0 ? scale : 1.0f);
 		sp->env = env;
-		if (origin)
-		{
-			VectorCopy (origin, sp->origin);
-			sp->fixed_origin = true;
-		}
-		else
-			sp->fixed_origin = false;
+		VectorCopy (start->origin, sp->origin);
+		sp->fixed_origin = start->positioned;
+		sp->start_ms = start->start_ms;
+		sp->lowpass_hz = start->lowpass_hz;
+		sp->dry = start->dry;
+		sp->flags = start->flags;
 		sp->begin = begin + (unsigned)(L->delay_ms * dma.speed * 0.001f + 0.5f);
 		sp->evtag = s_set_evtag;
 		for (sort = s_setpending.next; sort != &s_setpending && sort->begin < sp->begin; sort = sort->next)	// as S_StartSound: a start goes before the pending ones of the same sample
@@ -1002,112 +1053,19 @@ int S_SetBlockStart (int end)
 	return end;
 }
 
-// sample i of channel c (of `stride` interleaved) of a sound, as a 16-bit value (8-bit samples are stored signed, see ResampleSfx)
-static int S_SetSampleAt (const sfxcache_t *sc, int stride, int c, long long i)
-{
-	if (sc->width == 1)
-		return ((const signed char *)sc->data)[i * stride + c] * 256;
-	return ((const short *)sc->data)[i * stride + c];
-}
-
-// one interpolated sample of channel c (of `stride` interleaved) at position i + t (0 <= t < 1): Catmull-Rom over 4 samples, 0 outside the file
-static float S_SetInterp (const sfxcache_t *sc, int stride, int c, long long i, float t)
-{
-	int		len = sc->length;
-	float	xm1 = (i - 1 >= 0 && i - 1 < len) ? S_SetSampleAt (sc, stride, c, i - 1) : 0;
-	float	x0 = (i >= 0 && i < len) ? S_SetSampleAt (sc, stride, c, i) : 0;
-	float	x1 = (i + 1 < len) ? S_SetSampleAt (sc, stride, c, i + 1) : 0;
-	float	x2 = (i + 2 < len) ? S_SetSampleAt (sc, stride, c, i + 2) : 0;
-
-	return x0 + 0.5f * t * (x1 - xm1 + t * (2.0f * xm1 - 5.0f * x0 + 4.0f * x1 - x2 + t * (3.0f * (x0 - x1) + x2 - xm1)));
-}
-
-static int S_SetRound (float f)
-{
-	return (int)floor (f + 0.5f);
-}
-
-/*
-The general paint of a set voice: mix-time pitch (32.32 fixed-point position, 4-point interpolation), a gain that moves to a new distance fade over
-SET_GAIN_RAMP samples, and a release ramp (gq * rel_left / rel_len). The arithmetic per sample is the 1999 one, ((data * vol) * gain) >> 24.
-*/
-static void S_SetPaintGeneral (setvoice_t *v, sfxcache_t *sc, int count, int offset)
-{
-	channel_t	*ch = &v->ch;
-	portable_samplepair_t	*samp = &paintbuffer[offset];
-	int			i, lv, rv, own, l, r, left, right;
-	long long	g;
-
-	lv = ch->leftvol*snd_vol;
-	rv = ch->rightvol*snd_vol;
-	own = ch->entnum == cl.playernum+1 || (!ch->autosound && ch->dist_mult == 0);
-	for (i = 0; i < count; i++, samp++)
-	{
-		if (v->gramp)
-		{
-			v->gq += (v->gq_target - v->gq) / v->gramp;
-			v->gramp--;
-		}
-		g = v->gq;
-		if (v->rel_len)
-		{
-			if (v->rel_left <= 0)
-				break;
-			g = g * v->rel_left / v->rel_len;
-			v->rel_left--;
-		}
-		if (v->pitched)
-		{
-			long long	k = (long long)(v->fpos >> 32);
-			float		t = (float)(v->fpos & 0xFFFFFFFFu) * (1.0f / 4294967296.0f);
-
-			if (sc->stereo)
-			{
-				l = S_SetRound (S_SetInterp (sc, 2, 0, k, t));
-				r = S_SetRound (S_SetInterp (sc, 2, 1, k, t));
-				if (!own)
-					l = r = (l + r) >> 1;
-			}
-			else
-				l = r = S_SetRound (S_SetInterp (sc, 1, 0, k, t));
-			v->fpos += v->step;
-		}
-		else
-		{
-			int		k = ch->pos + i;
-
-			if (sc->stereo)
-			{
-				l = S_SetSampleAt (sc, 2, 0, k);
-				r = S_SetSampleAt (sc, 2, 1, k);
-				if (!own)
-					l = r = (l + r) >> 1;
-			}
-			else
-				l = r = S_SetSampleAt (sc, 1, 0, k);
-		}
-		left = (int)(((long long)l * lv * g) >> 24);
-		right = (int)(((long long)r * rv * g) >> 24);
-		S_PaintAdd (samp, left, right);
-	}
-	if (v->pitched)
-		ch->pos = (int)(v->fpos >> 32);
-	else
-		ch->pos += i;
-}
-
-// paints one voice into count samples from paintbuffer[offset], with the integer arithmetic of S_PaintChannelFrom8,
-// From16 and FromStereo16 (without Kingpin's echoes), times the voice's gain; a gain of 65536 is 1
+// paints one voice into count samples from paintbuffer[offset]: a neutral one with the integer arithmetic of
+// S_PaintChannelFrom8, From16 and FromStereo16 (without Kingpin's echoes) times its gain (65536 is 1), any other through
+// S_PaintVoice
 static void S_SetPaintVoice (setvoice_t *v, sfxcache_t *sc, int count, int offset)
 {
 	channel_t	*ch = &v->ch;
 	portable_samplepair_t	*samp = &paintbuffer[offset];
-	long long	g = v->gq;
+	long long	g = ch->voice.gq;
 	int			i, lv, rv, data, left, right;
 
-	if (v->rel_len || v->pitched || v->gramp)
+	if (!SndDsp_Neutral (&ch->voice))
 	{
-		S_SetPaintGeneral (v, sc, count, offset);
+		S_PaintVoice (ch, sc, count, offset);
 		return;
 	}
 
@@ -1191,14 +1149,14 @@ static void S_SetPaintRange (int t0, int t1)
 			sc = S_LoadSound (ch->sfx);
 			if (!sc)
 				break;
-			if (v->rel_len && v->rel_left < count)
-				count = v->rel_left;
+			if (ch->voice.rel_len && ch->voice.rel_left < count)
+				count = ch->voice.rel_left;
 			if (count > 0)
 			{
 				S_SetPaintVoice (v, sc, count, ltime - paintedtime);
 				ltime += count;
 			}
-			if (ltime >= ch->end || (v->rel_len && v->rel_left <= 0))
+			if (ltime >= ch->end || (ch->voice.rel_len && ch->voice.rel_left <= 0))
 			{
 				S_SetStopVoice (v);
 				break;
@@ -1225,12 +1183,14 @@ void S_SetPaint (int end)
 	}
 }
 
-// S_Update, after the stock channels: respatialize; a voice that went silent ends (as a stock channel does)
-void S_SetUpdate (void)
+// S_Update, after the stock channels: respatialize; a voice that went silent ends (as a stock channel does), any
+// other gets the frame's targets
+void S_SetUpdate (const snd_listener_t *listener)
 {
 	int		i;
 
-	S_SetEnvListener ();
+	s_set_listener = listener;
+	S_SetEnvListener (listener);
 
 	for (i = 0; i < MAX_SETVOICES; i++)
 	{
@@ -1248,12 +1208,13 @@ void S_SetUpdate (void)
 		{
 			int		target = SS_GainQ16 (v->gain * SS_Fade (v->has_fin, v->fin, v->has_fout, v->fout, S_SetDist (v)));
 
-			if (target != v->gq_target)
+			if (target != v->ch.voice.gq_target)
 			{
-				v->gq_target = target;
-				v->gramp = SET_GAIN_RAMP;
+				v->ch.voice.gq_target = target;
+				v->ch.voice.gramp = SET_GAIN_RAMP;
 			}
 		}
+		S_SpatialTargets (&v->ch, listener);
 	}
 }
 

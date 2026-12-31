@@ -361,7 +361,8 @@ sfxcache_t *S_LoadSound (sfx_t *s)
 	return r;
 }
 
-static sfxcache_t *S_LoadSound_ (sfx_t *s, snd_load_t *ld)
+// the sound's samples from its file, in a cache at the mixer's rate; NULL when it does not load
+static sfxcache_t *S_LoadSoundFile (sfx_t *s, snd_load_t *ld)
 {
     char	namebuffer[MAX_QPATH];
 	byte	*data;
@@ -481,6 +482,19 @@ static sfxcache_t *S_LoadSound_ (sfx_t *s, snd_load_t *ld)
 
 	S_LdFreeFile (ld, data);
 
+	return sc;
+}
+
+// loads a sound on either thread; a new load also finds where the sound's first real audio is (SndDsp_Onset)
+static sfxcache_t *S_LoadSound_ (sfx_t *s, snd_load_t *ld)
+{
+	sfxcache_t	*sc = s->cache;
+
+	if (sc)
+		return sc;
+	sc = S_LoadSoundFile (s, ld);
+	if (sc)
+		sc->onset_ms = SndDsp_Onset (sc->data, sc->width, sc->stereo + 1, sc->length, sc->loopstart, dma.speed);
 	return sc;
 }
 

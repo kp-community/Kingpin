@@ -13,8 +13,10 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 See the GNU General Public License for more details.
 */
 // unit tests of the mixer's paints (client/snd_mix.c) at s_volume above 1: channels painted by S_PaintChannels into
-// the paint buffer and transferred to the device's buffer, which the test reads afterwards; and the room reverb
-// (client/snd_reverb.c) on the music and on a game sound
+// the paint buffer and transferred to the device's buffer, which the test reads afterwards; the room reverb
+// (client/snd_reverb.c) on the music and on a game sound; and the general paint of a voice that is not neutral
+// (S_PaintVoice) against the 1999 paints and the set pool's old general paint. Cases marked "needs the core" check
+// only with the core's real answers (client/snd_dsp.c) and say so when its stubs are linked
 #include <math.h>
 #include "acutest.h"
 #include "../../client/client.h"
@@ -60,20 +62,21 @@ sfxcache_t *S_LoadSound (sfx_t *s)
 }
 
 static short	dma_buffer[64];
-static int		cache_mem[64];		// an sfxcache_t and its samples
+static int		cache_mem[512];		// an sfxcache_t and its samples
 static sfx_t	sfx;
 
 // a fresh mixer with s_volume at vol, no echo
 static void mix_open (float vol)
 {
 	memset (channels, 0, sizeof(channels));
-	memset (paintbuffer, 0, 16 * sizeof(paintbuffer[0]));
+	memset (paintbuffer, 0, 256 * sizeof(paintbuffer[0]));
 	memset (&cl, 0, sizeof(cl));
 	cl.playernum = PLAYER - 1;
 	dma.channels = 2;
 	dma.samplebits = 16;
 	dma.samples = 64;
 	dma.buffer = (byte *)dma_buffer;
+	dma.speed = 22050;
 	paintedtime = 0;
 	s_rawend = 0;
 	s_pendingplays.next = s_pendingplays.prev = &s_pendingplays;
@@ -361,6 +364,338 @@ static void test_reverb_music_dry (void)
 	TEST_CHECK (reverb_tail (false, &first) > 0);
 }
 
+/*
+the voice path: a neutral voice paints exactly what the 1999 paints did, and a voice that is not neutral only
+because of a dry share paints the same integers through the general paint
+*/
+
+#define VOICE_FRAMES	96		// the test sound's frames
+
+// the 1999 paints of a channel (client/snd_mix.c before the voice path), as the reference
+static void ref_paint (const channel_t *ch, const sfxcache_t *sc, int count, portable_samplepair_t *out)
+{
+	int		i, lv = ch->leftvol * snd_vol, rv = ch->rightvol * snd_vol, data;
+
+	for (i = 0 ; i < count ; i++)
+	{
+		if (sc->stereo)
+		{
+			const short	*sfx = (const short *)sc->data + (ch->pos + i) * 2;
+
+			if (ch->entnum == PLAYER || (!ch->autosound && ch->dist_mult == 0))
+			{
+				out[i].left += (int)(((long long)sfx[0] * lv) >> 8);
+				out[i].right += (int)(((long long)sfx[1] * rv) >> 8);
+				continue;
+			}
+			data = (sfx[0] + sfx[1]) >> 1;
+		}
+		else if (sc->width == 1)
+		{
+			data = ((const unsigned char *)sc->data)[ch->pos + i];
+			out[i].left += snd_scaletable[ch->leftvol >> 3][data];
+			out[i].right += snd_scaletable[ch->rightvol >> 3][data];
+			continue;
+		}
+		else
+			data = ((const short *)sc->data)[ch->pos + i];
+		out[i].left += (int)(((long long)data * lv) >> 8);
+		out[i].right += (int)(((long long)data * rv) >> 8);
+	}
+}
+
+// a test sound of VOICE_FRAMES frames: 16-bit mono, 16-bit stereo or 8-bit mono, a sweep over the sample range
+static void voice_load (int stereo, int width)
+{
+	sfxcache_t	*sc = (sfxcache_t *)cache_mem;
+	int			i, n = VOICE_FRAMES * (stereo ? 2 : 1);
+
+	memset (cache_mem, 0, sizeof(cache_mem));
+	sc->length = VOICE_FRAMES;
+	sc->loopstart = -1;
+	sc->width = width;
+	sc->stereo = stereo;
+	for (i = 0 ; i < n ; i++)
+	{
+		if (width == 1)
+			((signed char *)sc->data)[i] = (signed char)(i * 37 - 128);
+		else
+			((short *)sc->data)[i] = (short)(i * 1361 - 32768 + (i & 1) * 7919);
+	}
+	memset (&sfx, 0, sizeof(sfx));
+	sfx.cache = sc;
+	sfx.kp_scale = 1;
+}
+
+// plays the test sound on channel 0 of entity entnum at volumes 200 / 90, the voice set up by setup (NULL: neutral),
+// painting it in two blocks; returns through out what the paint buffer holds
+static void voice_paint (int entnum, void (*setup) (channel_t *ch), portable_samplepair_t *out)
+{
+	channel_t	*ch = &channels[0];
+
+	mix_open (2);
+	S_InitScaletable ();
+	mix_channel (ch, entnum);
+	ch->leftvol = 200;
+	ch->rightvol = 90;
+	if (setup)
+		setup (ch);
+	S_PaintChannels (VOICE_FRAMES / 2);
+	if (setup)
+		memset (&ch->voice.targets, 0, sizeof(ch->voice.targets));	// the second block on the 1999 paints again
+	S_PaintChannels (VOICE_FRAMES);
+	memcpy (out, paintbuffer, (VOICE_FRAMES / 2) * sizeof(out[0]));		// the second block
+}
+
+static void voice_dry_share (channel_t *ch)
+{
+	ch->voice.targets.dry = 255;
+}
+
+// the reference for voice_paint: both blocks through the 1999 paints
+static void voice_reference (int entnum, portable_samplepair_t *out)
+{
+	channel_t	ch;
+
+	memset (out, 0, (VOICE_FRAMES / 2) * sizeof(out[0]));
+	memset (&ch, 0, sizeof(ch));
+	ch.leftvol = 200;
+	ch.rightvol = 90;
+	ch.entnum = entnum;
+	ch.dist_mult = 1;
+	ch.pos = VOICE_FRAMES / 2;
+	ref_paint (&ch, sfx.cache, VOICE_FRAMES / 2, out);
+}
+
+// a neutral voice (a record of zeros) paints the 1999 integers on all three formats
+static void test_voice_neutral (void)
+{
+	static const int	formats[4][3] = { { 0, 2, OTHER }, { 1, 2, PLAYER }, { 1, 2, OTHER }, { 0, 1, OTHER } };
+	portable_samplepair_t	got[VOICE_FRAMES / 2], want[VOICE_FRAMES / 2];
+	int		f;
+
+	for (f = 0 ; f < 4 ; f++)
+	{
+		voice_load (formats[f][0], formats[f][1]);
+		voice_paint (formats[f][2], NULL, got);
+		voice_reference (formats[f][2], want);
+		TEST_CHECK_ (!memcmp (got, want, sizeof(got)), "format %i paints the 1999 integers", f);
+	}
+}
+
+/*
+a stock voice that leaves the neutral paints for a block (a dry share) keeps its level and its place in the sound: the
+second block, back on the 1999 paints, is what the 1999 paints give, and the first block is the same integers
+*/
+static void test_voice_hand_over (void)
+{
+	static const int	formats[3][2] = { { 0, OTHER }, { 1, PLAYER }, { 1, OTHER } };
+	portable_samplepair_t	got[VOICE_FRAMES / 2], want[VOICE_FRAMES / 2], first[VOICE_FRAMES / 2];
+	int		f;
+
+	for (f = 0 ; f < 3 ; f++)
+	{
+		voice_load (formats[f][0], 2);
+		voice_paint (formats[f][1], voice_dry_share, got);
+		voice_reference (formats[f][1], want);
+		TEST_CHECK_ (!memcmp (got, want, sizeof(got)), "format %i: the block after the general paint", f);
+		TEST_CHECK_ (channels[0].voice.gq == 65536 && !channels[0].voice.pitched, "format %i: back on the 1999 paints", f);
+		mix_open (2);
+		mix_channel (&channels[0], formats[f][1]);
+		channels[0].leftvol = 200;
+		channels[0].rightvol = 90;
+		channels[0].voice.targets.dry = 255;
+		S_PaintChannels (VOICE_FRAMES / 2);
+		memcpy (first, paintbuffer, sizeof(first));
+		memset (want, 0, sizeof(want));
+		channels[0].pos = 0;
+		ref_paint (&channels[0], sfx.cache, VOICE_FRAMES / 2, want);
+		TEST_CHECK_ (!memcmp (first, want, sizeof(first)), "format %i: the general paint keeps the level", f);
+	}
+}
+
+// the loudest left value of the TAIL samples after a one-sample game sound with the room reverb on, its voice's dry
+// share dry; *first is that sample's own value
+static int dry_tail (int dry, int *first)
+{
+	int		i, peak = 0;
+
+	mix_open (1);
+	reverb_room ();
+	mix_load (0, &full[1], 1);
+	mix_channel (&channels[0], OTHER);
+	channels[0].voice.targets.dry = dry;
+	S_PaintChannels (1);
+	*first = paintbuffer[0].left;
+	S_PaintChannels (1 + TAIL);
+	for (i = 0 ; i < TAIL ; i++)
+		if (abs (paintbuffer[i].left) > peak)
+			peak = abs (paintbuffer[i].left);
+	return peak;
+}
+
+// a dry share leaves the paint buffer as it is without one, and the room reverb hears that much less of the voice: a
+// fully dry voice has no echo
+static void test_voice_dry (void)
+{
+	int		first, first_dry;
+
+	TEST_CHECK (dry_tail (0, &first) > 0);
+	TEST_CHECK (dry_tail (255, &first_dry) == 0);
+	TEST_CHECK (first_dry == first);
+	TEST_CHECK (dry_tail (128, &first_dry) > 0);
+}
+
+// whether the core's real answers are linked (its stubs play every pitch as recorded)
+static qboolean core_is_real (const char *test)
+{
+	if (SndDsp_Step (2.0f) != SND_POS_ONE)
+		return true;
+	printf ("  %s: needs the core (client/snd_dsp.c), whose stubs are linked: not checked\n", test);
+	return false;
+}
+
+// a voice with a low-pass filter paints other integers than without, and none far outside the 16-bit range times the
+// volume (needs the core)
+static void test_voice_filtered (void)
+{
+	portable_samplepair_t	open[VOICE_FRAMES], cut[VOICE_FRAMES];
+	int		i, k, differ = 0, inrange = 1;
+
+	if (!core_is_real ("voice_filtered"))
+		return;
+	for (k = 0 ; k < 2 ; k++)
+	{
+		voice_load (0, 2);
+		mix_open (1);
+		mix_channel (&channels[0], OTHER);
+		channels[0].voice.targets.dry = 1;		// the general paint either way
+		channels[0].voice.targets.cutoff = k ? 500.0f : 0;
+		S_PaintChannels (VOICE_FRAMES);
+		memcpy (k ? cut : open, paintbuffer, sizeof(open));
+	}
+	for (i = 0 ; i < VOICE_FRAMES ; i++)
+	{
+		differ |= cut[i].left != open[i].left;
+		inrange &= abs (cut[i].left) <= 2 * 32768 * 255;
+	}
+	TEST_CHECK (differ);
+	TEST_CHECK (inrange);
+}
+
+/*
+the set pool's old general paint (client/snd_setplay.c before the voice path: S_SetPaintGeneral with S_SetInterp,
+S_SetSampleAt and S_SetRound), as the reference for a pitched set voice
+*/
+typedef struct
+{
+	int					gq, gq_target, gramp, rel_len, rel_left;
+	unsigned long long	fpos, step;
+	int					pos;
+} oldvoice_t;
+
+static int old_sample_at (const sfxcache_t *sc, int stride, int c, long long i)
+{
+	if (sc->width == 1)
+		return ((const signed char *)sc->data)[i * stride + c] * 256;
+	return ((const short *)sc->data)[i * stride + c];
+}
+
+static float old_interp (const sfxcache_t *sc, int stride, int c, long long i, float t)
+{
+	int		len = sc->length;
+	float	xm1 = (i - 1 >= 0 && i - 1 < len) ? old_sample_at (sc, stride, c, i - 1) : 0;
+	float	x0 = (i >= 0 && i < len) ? old_sample_at (sc, stride, c, i) : 0;
+	float	x1 = (i + 1 < len) ? old_sample_at (sc, stride, c, i + 1) : 0;
+	float	x2 = (i + 2 < len) ? old_sample_at (sc, stride, c, i + 2) : 0;
+
+	return x0 + 0.5f * t * (x1 - xm1 + t * (2.0f * xm1 - 5.0f * x0 + 4.0f * x1 - x2 + t * (3.0f * (x0 - x1) + x2 - xm1)));
+}
+
+static int old_round (float f)
+{
+	return (int)floor (f + 0.5f);
+}
+
+static void old_paint_general (oldvoice_t *v, const channel_t *ch, const sfxcache_t *sc, int count, portable_samplepair_t *samp)
+{
+	int			i, lv = ch->leftvol*snd_vol, rv = ch->rightvol*snd_vol, l, r;
+	int			own = ch->entnum == PLAYER || (!ch->autosound && ch->dist_mult == 0);
+	long long	g;
+
+	for (i = 0; i < count; i++, samp++)
+	{
+		long long	k = (long long)(v->fpos >> 32);
+		float		t = (float)(v->fpos & 0xFFFFFFFFu) * (1.0f / 4294967296.0f);
+
+		if (v->gramp)
+		{
+			v->gq += (v->gq_target - v->gq) / v->gramp;
+			v->gramp--;
+		}
+		g = v->gq;
+		if (v->rel_len)
+		{
+			if (v->rel_left <= 0)
+				break;
+			g = g * v->rel_left / v->rel_len;
+			v->rel_left--;
+		}
+		if (sc->stereo)
+		{
+			l = old_round (old_interp (sc, 2, 0, k, t));
+			r = old_round (old_interp (sc, 2, 1, k, t));
+			if (!own)
+				l = r = (l + r) >> 1;
+		}
+		else
+			l = r = old_round (old_interp (sc, 1, 0, k, t));
+		v->fpos += v->step;
+		samp->left += (int)(((long long)l * lv * g) >> 24);
+		samp->right += (int)(((long long)r * rv * g) >> 24);
+	}
+}
+
+// a pitched set voice (a gain ramp, then a release) paints the integers the set pool's old general paint did, on all
+// three formats (needs the core)
+static void test_voice_set_pitched (void)
+{
+	static const int	formats[3][3] = { { 0, 2, OTHER }, { 1, 2, PLAYER }, { 0, 1, OTHER } };
+	static const float	pitch = 1.37f;
+	portable_samplepair_t	want[VOICE_FRAMES];
+	channel_t	*ch = &channels[0];
+	oldvoice_t	old;
+	int			f, count;
+
+	if (!core_is_real ("voice_set_pitched"))
+		return;
+	for (f = 0 ; f < 3 ; f++)
+	{
+		voice_load (formats[f][0], formats[f][1]);
+		mix_open (2);
+		snd_vol = 512;
+		mix_channel (ch, formats[f][2]);
+		ch->dist_mult = 0.5f;
+		memset (&old, 0, sizeof(old));
+		old.gq = ch->voice.gq = 30000;
+		old.gq_target = ch->voice.gq_target = 50000;
+		old.gramp = ch->voice.gramp = 20;
+		old.step = (unsigned long long)((double)pitch * 4294967296.0 + 0.5);
+		ch->voice.pitch = pitch;
+		ch->voice.pitched = 1;
+		ch->voice.step = ch->voice.step_target = SndDsp_Step (pitch);
+		count = (int)((((unsigned long long)VOICE_FRAMES << 32) + old.step - 1) / old.step);
+		memset (want, 0, sizeof(want));
+		old_paint_general (&old, ch, sfx.cache, 30, want);
+		old.rel_len = old.rel_left = 12;
+		old_paint_general (&old, ch, sfx.cache, count - 30, want + 30);
+		S_PaintVoice (ch, sfx.cache, 30, 0);
+		ch->voice.rel_len = ch->voice.rel_left = 12;
+		S_PaintVoice (ch, sfx.cache, count - 30, 30);
+		TEST_CHECK_ (!memcmp (paintbuffer, want, count * sizeof(want[0])), "format %i paints the old integers", f);
+	}
+}
+
 TEST_LIST = {
 	{ "classic", test_classic },
 	{ "from16_largest", test_from16_largest },
@@ -374,5 +709,10 @@ TEST_LIST = {
 	{ "sum_held", test_sum_held },
 	{ "scaletable_held", test_scaletable_held },
 	{ "reverb_music_dry", test_reverb_music_dry },
+	{ "voice_neutral", test_voice_neutral },
+	{ "voice_hand_over", test_voice_hand_over },
+	{ "voice_dry", test_voice_dry },
+	{ "voice_filtered", test_voice_filtered },
+	{ "voice_set_pitched", test_voice_set_pitched },
 	{ NULL, NULL }
 };

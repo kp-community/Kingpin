@@ -26,6 +26,8 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #define	PAINTBUFFER_SIZE	2048
 portable_samplepair_t paintbuffer[PAINTBUFFER_SIZE];
 static portable_samplepair_t	paintdry[PAINTBUFFER_SIZE];	// the part of paintbuffer the room reverb leaves out
+static int		s_blocksize;		// the samples of the block being painted
+static qboolean	s_dryused;			// paintdry holds this block's dry part: the music's, or a voice's dry share
 int		snd_scaletable[32][256];
 int 	*snd_p, snd_linear_count, snd_vol;
 short	*snd_out;
@@ -33,6 +35,8 @@ short	*snd_out;
 #define	S_VOLUME_MAX	4		// the mixer treats a larger s_volume as this (the menu's slider stops at 1)
 #define	S_ECHO_COUNT_MAX	16			// the mixer treats a larger s_reverb_count as this (the default is 4, the client sets 1 to 3)
 #define	S_ECHO_DELAY_MAX	22050		// the mixer treats a larger s_reverb_delay as this many samples, 1 second at 22 kHz (the client sets 1000 to 2000)
+#define	S_GAIN_ONE			65536		// a voice's gain (snd_voice_t.gq) of 1, Q16
+#define	S_DRY_FULL			255			// a dry share that the room reverb hears none of
 
 // a sample scaled by vol, where 256 is full volume; the product is taken in 64 bits so that it cannot overflow
 static int S_ScaleSample (int data, int vol)
@@ -209,11 +213,12 @@ static int S_EchoDelay (void)
 }
 
 // starts a block of count samples: paintbuffer gets the music stream, then silence. The music also goes into paintdry,
-// so the room reverb can leave it out. Returns whether the block has any music
-static qboolean S_PaintStream (int count)
+// so the room reverb can leave it out
+static void S_PaintStream (int count)
 {
 	int		i, streamed;	// streamed: how many of the block's samples the music stream has
 
+	s_blocksize = count;
 	streamed = s_rawend - paintedtime;
 	if (streamed > count)
 		streamed = count;
@@ -222,10 +227,50 @@ static qboolean S_PaintStream (int count)
 	for (i = 0 ; i < streamed ; i++)
 		paintbuffer[i] = paintdry[i] = s_rawsamples[(paintedtime + i) & (MAX_RAW_SAMPLES-1)];
 	memset (paintbuffer + streamed, 0, (count - streamed) * sizeof(paintbuffer[0]));
-	if (!streamed)
-		return false;
-	memset (paintdry + streamed, 0, (count - streamed) * sizeof(paintdry[0]));
-	return true;
+	s_dryused = streamed > 0;
+	if (s_dryused)
+		memset (paintdry + streamed, 0, (count - streamed) * sizeof(paintdry[0]));
+}
+
+// the pair of paintdry for the block's sample at offset; the first voice with a dry share in a block that has no music
+// clears paintdry first
+static portable_samplepair_t *S_DryAt (int offset)
+{
+	if (!s_dryused)
+	{
+		memset (paintdry, 0, s_blocksize * sizeof(paintdry[0]));
+		s_dryused = true;
+	}
+	return &paintdry[offset];
+}
+
+/*
+paints count samples of a stock channel from paintbuffer[offset]: a neutral voice, and any voice the echoes of
+s_reverb_test take, through the 1999 paints; any other through S_PaintVoice, at unity gain. Returns the samples painted,
+fewer than count when the voice reached its sound's end sooner
+*/
+static int S_PaintChannelBlock (channel_t *ch, sfxcache_t *sc, int count, int offset)
+{
+	snd_voice_t	*v = &ch->voice;
+	int			left;
+
+	if (S_EchoChannel (ch) || SndDsp_Neutral (v))
+	{
+		if (sc->stereo)
+			S_PaintChannelFromStereo16 (ch, sc, count, offset);
+		else if (sc->width == 1)
+			S_PaintChannelFrom8 (ch, sc, count, offset);
+		else
+			S_PaintChannelFrom16 (ch, sc, count, offset);
+		return count;
+	}
+	if (!v->gq)
+		v->gq = S_GAIN_ONE;		// a record of zeros has gain 0; a stock voice plays at its channel's volume
+	S_PaintVoice (ch, sc, count, offset);
+	if (v->rel_len && v->rel_left <= 0)
+		ch->leftvol = ch->rightvol = 0;		// released: silent until S_AddLoopSounds frees the channel
+	left = ch->end - paintedtime - offset;
+	return left < count ? left : count;
 }
 
 void S_PaintChannels(int endtime)
@@ -237,7 +282,6 @@ void S_PaintChannels(int endtime)
 	int		ltime, count;
 	int		echo_tail;		// how long, in samples, an echoing channel is kept after its sound ends
 	playsound_t	*ps;
-	const portable_samplepair_t	*dry;		// the part of the block the reverb leaves out (NULL: none)
 
 	echo_tail = S_EchoCount () * S_EchoDelay ();
 	snd_vol = S_Bounded (s_volume->value, S_VOLUME_MAX)*256;
@@ -272,7 +316,7 @@ void S_PaintChannels(int endtime)
 		}
 		end = S_SetBlockStart (end);	// set starts due now; a later one that cuts a stock channel ends the block there
 
-		dry = S_PaintStream (end - paintedtime) ? paintdry : NULL;
+		S_PaintStream (end - paintedtime);
 
 	// paint in the channels.
 		ch = channels;
@@ -302,16 +346,7 @@ void S_PaintChannels(int endtime)
 					break;
 
 				if (count > 0 && ch->sfx)
-				{	
-					if (sc->stereo)
-						S_PaintChannelFromStereo16 (ch, sc, count, ltime - paintedtime);
-					else if (sc->width == 1)
-						S_PaintChannelFrom8(ch, sc, count, ltime - paintedtime);
-					else
-						S_PaintChannelFrom16(ch, sc, count, ltime - paintedtime);
-	
-					ltime += count;
-				}
+					ltime += S_PaintChannelBlock (ch, sc, count, ltime - paintedtime);
 
 			// if at end of loop, restart
 				if (ltime >= ch->end)
@@ -360,7 +395,7 @@ void S_PaintChannels(int endtime)
 	// transfer out according to DMA format
 		if (s_capturing)
 			S_CaptureWrite (paintbuffer, end - paintedtime);
-		S_TransferPaintBuffer(end, dry);
+		S_TransferPaintBuffer(end, s_dryused ? paintdry : NULL);
 		paintedtime = end;
 	}
 }
@@ -497,4 +532,158 @@ void S_PaintChannelFromStereo16 (channel_t *ch, sfxcache_t *sc, int count, int o
 		}
 	}
 	ch->pos += count;
+}
+
+/*
+===============================================================================
+
+THE GENERAL PAINT: a voice that is not neutral (SndDsp_Neutral), of either pool
+
+===============================================================================
+*/
+
+// a rate of 0 (or not a number) is as recorded
+static float S_Rate (float pitch)
+{
+	return pitch > 0 ? pitch : 1;
+}
+
+static int S_Round (float f)
+{
+	return (int)floor (f + 0.5f);
+}
+
+// starts a voice's block of count samples: its position goes on in 32.32 from ch->pos (where the 1999 paints or a loop
+// left it), and its step, filter and dry share move to the frame's targets. The step is its own rate times Doppler's
+static void S_VoiceBlock (channel_t *ch, int count)
+{
+	snd_voice_t					*v = &ch->voice;
+	const snd_voicetargets_t	*t = &v->targets;
+	uint64_t					step;
+
+	if (!v->pitched)
+	{
+		v->pitched = 1;
+		v->step = SND_POS_ONE;
+		v->fpos = (uint64_t)ch->pos << 32;
+	}
+	else if ((v->fpos >> 32) != (uint64_t)ch->pos)
+		v->fpos = (uint64_t)ch->pos << 32;
+	step = SndDsp_Step (S_Rate (v->pitch) * S_Rate (t->pitch));
+	if (step != v->step_target)
+	{
+		v->step_target = step;
+		v->step_ramp = count;
+	}
+	SndDsp_FilterTarget (&v->filter, dma.speed, t->cutoff, 1 - t->loss);
+	SndDsp_FilterBlock (&v->filter, count);
+	v->dry = t->dry;
+}
+
+// the voice's sample at its position through its filter: a positional stereo sound is mixed down to mono
+static void S_VoiceRead (snd_voice_t *v, const sfxcache_t *sc, qboolean own, int *l, int *r)
+{
+	qboolean	two = sc->stereo && own;		// the left and the right side differ
+	float		fl, fr;
+
+	if (sc->stereo)
+	{
+		SndDsp_ReadStereo ((const short *)sc->data, sc->length, v->fpos, l, r);
+		if (!own)
+			*l = *r = (*l + *r) >> 1;
+	}
+	else
+		*l = *r = SndDsp_ReadMono (sc->data, sc->width, sc->length, v->fpos);
+	if (!v->filter.active)
+		return;
+	fl = (float)*l;
+	fr = (float)*r;
+	SndDsp_FilterSample (&v->filter, &fl, two ? &fr : NULL);
+	*l = S_Round (fl);
+	*r = two ? S_Round (fr) : *l;
+}
+
+// moves the voice's position one sample on, and its step one sample along the pitch ramp
+static void S_VoiceStep (snd_voice_t *v)
+{
+	v->fpos += v->step;
+	if (v->step_ramp)
+	{
+		v->step = (uint64_t)((int64_t)v->step + ((int64_t)v->step_target - (int64_t)v->step) / v->step_ramp);
+		v->step_ramp--;
+	}
+}
+
+// the samples until the voice's position passes its sound's end, at its current step
+static int S_VoiceSamplesLeft (const snd_voice_t *v, int length)
+{
+	uint64_t	end = (uint64_t)length << 32;
+
+	if (v->fpos >= end || !v->step)
+		return 0;
+	return (int)((end - v->fpos + v->step - 1) / v->step);
+}
+
+// a voice back at the rate as recorded, with nothing else to do, leaves the 32.32 position (any fraction of a sample is
+// dropped): the 1999 paints take it on from ch->pos
+static void S_VoiceSettle (snd_voice_t *v)
+{
+	if (v->step != SND_POS_ONE || v->step_ramp)
+		return;
+	v->pitched = 0;
+	if (!SndDsp_Neutral (v))
+	{
+		v->pitched = 1;
+		return;
+	}
+	v->fpos = v->step = v->step_target = 0;
+}
+
+/*
+S_PaintVoice
+
+paints count samples of a voice from paintbuffer[offset], stopping at its sound's end or its release's: per sample the
+core's read at the 32.32 position, the filter, the gain ramp and the release, then the 1999 integer gain,
+((data * vol) * gain) >> 24, and its dry share into paintdry. Afterwards ch->pos and ch->end follow the position
+*/
+void S_PaintVoice (channel_t *ch, sfxcache_t *sc, int count, int offset)
+{
+	snd_voice_t	*v = &ch->voice;
+	portable_samplepair_t	*samp = &paintbuffer[offset];
+	uint64_t	end = (uint64_t)sc->length << 32;
+	int			i, lv, rv, l, r, left, right;
+	qboolean	own;
+	long long	g;
+
+	S_VoiceBlock (ch, count);
+	lv = ch->leftvol*snd_vol;
+	rv = ch->rightvol*snd_vol;
+	own = ch->entnum == cl.playernum+1 || (!ch->autosound && ch->dist_mult == 0);
+	for (i = 0; i < count && v->fpos < end; i++, samp++)
+	{
+		if (v->gramp)
+		{
+			v->gq += (v->gq_target - v->gq) / v->gramp;
+			v->gramp--;
+		}
+		g = v->gq;
+		if (v->rel_len)
+		{
+			if (v->rel_left <= 0)
+				break;
+			g = g * v->rel_left / v->rel_len;
+			v->rel_left--;
+		}
+		S_VoiceRead (v, sc, own, &l, &r);
+		left = (int)(((long long)l * lv * g) >> 24);
+		right = (int)(((long long)r * rv * g) >> 24);
+		S_PaintAdd (samp, left, right);
+		if (v->dry)
+			S_PaintAdd (S_DryAt (offset + i), (int)((long long)left * v->dry / S_DRY_FULL),
+				(int)((long long)right * v->dry / S_DRY_FULL));
+		S_VoiceStep (v);
+	}
+	ch->pos = (int)(v->fpos >> 32);
+	ch->end = paintedtime + offset + i + S_VoiceSamplesLeft (v, sc->length);
+	S_VoiceSettle (v);
 }

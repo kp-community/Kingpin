@@ -274,5 +274,5 @@ void	S_SetStopAll (void);
 void	S_SetStockStart (int entnum, int entchannel);	// S_IssuePlaysound: a stock sound takes a slot
 int		S_SetBlockStart (int end);			// S_PaintChannels
 void	S_SetPaint (int end);				// S_PaintChannels
-void	S_SetUpdate (void);					// S_Update
+void	S_SetUpdate (const snd_listener_t *listener);	// S_Update
 void	S_SetLoopNote (sfx_t *sfx);			// S_AddLoopSounds

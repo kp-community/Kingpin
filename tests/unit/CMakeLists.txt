@@ -94,9 +94,9 @@ kp_unit_test(widetables ../../server/sv_widetables.c ../../qcommon/restable.c fa
 kp_unit_test(cltables ../../client/cl_tables.c ../../qcommon/restable.c)
 kp_unit_test(lagcore ../../server/sv_lagcore.c)
 # the stock channels' allocation (S_PickChannel)
-kp_unit_test(snddma ../../client/snd_dma.c)
+kp_unit_test(snddma ../../client/snd_dma.c ../../client/snd_dsp.c)
 kp_unit_test(kppose ../../client/kppose.c)
-kp_unit_test(sndmix ../../client/snd_mix.c ../../client/snd_reverb.c fakes_cm.c)
+kp_unit_test(sndmix ../../client/snd_mix.c ../../client/snd_reverb.c ../../client/snd_dsp.c fakes_cm.c)
 # the core of each voice's processing (snd_dsp.c), which needs nothing of the engine
 kp_unit_test(snddsp ../../client/snd_dsp.c)
 

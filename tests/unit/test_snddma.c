@@ -12,8 +12,10 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-// unit tests of the stock channels' allocation (client/snd_dma.c, S_PickChannel): how many sounds play at once, and
-// which one a new sound cuts when every channel is taken
+// unit tests of the stock channels (client/snd_dma.c): their allocation (S_PickChannel), how many sounds play at once
+// and which one a new sound cuts when every channel is taken; where a voice starts in its sound and what its start
+// adds to it (S_IssuePlaysound); and the kept entity loop sounds (S_AddLoopSounds)
+#include <math.h>
 #include "acutest.h"
 #include "../../client/client.h"
 #include "../../client/snd_loc.h"
@@ -22,14 +24,19 @@ See the GNU General Public License for more details.
 #define FIRST_ENTITY	2			// the first entity that makes a sound; entity 1 is the listener's own
 #define SOUNDS			64			// how many sounds must play at once: one for each stock channel
 
-// empty stand-ins for what snd_dma.c takes from the client and the other sound files; S_PickChannel calls none of the
-// functions
+// stand-ins for what snd_dma.c takes from the client and the other sound files
 client_state_t	cl;
 client_static_t	cls;
 centity_t		cl_entities[MAX_EDICTS];
 entity_state_t	cl_parse_entities[MAX_PARSE_ENTITIES];
 cvar_t			*cl_paused;
 cvar_t			*cl_physical_memory;
+static cvar_t	paused, skip_silence, doppler, spatial_eq;
+cvar_t			*s_doppler = &doppler;
+cvar_t			*s_spatial_eq = &spatial_eq;
+
+void S_AddLoopSounds (void);		// snd_dma.c's, called by S_Update
+extern playsound_t	s_freeplays;		// snd_dma.c's free playsounds
 
 qboolean CL_AnimMuted (const char *sound) { return false; }
 void CL_CopyString (char *dst, const char *src, int size) { }
@@ -58,7 +65,7 @@ void S_AsyncShutdown (void) { }
 void S_AsyncUpdate (void) { }
 void S_EventClockSample (void) { }
 void S_InitScaletable (void) { }
-sfxcache_t *S_LoadSound (sfx_t *s) { return NULL; }
+sfxcache_t *S_LoadSound (sfx_t *s) { return s->cache; }
 void S_MusicFill (int endtime) { }
 void S_PaintChannels (int endtime) { }
 void S_ReverbStop (void) { }
@@ -69,7 +76,7 @@ void S_SetRegistration (void) { }
 void S_SetStockStart (int entnum, int entchannel) { }
 void S_SetStopAll (void) { }
 void S_SetTrigger (const snd_start_t *start) { }
-void S_SetUpdate (void) { }
+void S_SetUpdate (const snd_listener_t *listener) { }
 void S_SpatialInit (void) { }
 void S_SpatialTargets (channel_t *ch, const snd_listener_t *listener) { }
 void Z_Free (void *ptr) { }
@@ -134,8 +141,153 @@ static void test_full_cuts_nearest_end (void)
 	TEST_CHECK (nearest->entnum == FIRST_ENTITY + SOUNDS);
 }
 
+#define START_RATE		22050		// the mixer's rate in the start tests
+#define START_FRAMES	4410		// the test sound: 200 ms
+#define START_ONSET		50			// its first real audio, milliseconds
+
+static int		start_cache[1 + START_FRAMES / 2 + 16];	// an sfxcache_t and its 16-bit samples
+
+// a fresh mixer and the test sound (no loop, its onset START_ONSET), with s_skip_silence at skip
+static void start_reset (float skip)
+{
+	sfxcache_t	*sc = (sfxcache_t *)start_cache;
+
+	channels_reset ();
+	memset (start_cache, 0, sizeof(start_cache));
+	sc->length = START_FRAMES;
+	sc->loopstart = -1;
+	sc->width = 2;
+	sc->onset_ms = START_ONSET;
+	sfx.cache = sc;
+	strcpy (sfx.name, "test.wav");
+	dma.speed = START_RATE;
+	skip_silence.value = skip;
+	s_skip_silence = &skip_silence;
+	s_show = &paused;		// any cvar at 0
+	s_freeplays.next = s_freeplays.prev = &s_freeplays;
+	cls.state = ca_disconnected;		// every voice at full volume
+}
+
+// issues a start of the test sound with what it added; returns the channel it took (NULL: none)
+static channel_t *start_issue (int start_ms, int flags, int lowpass_hz, int dry)
+{
+	playsound_t	ps;
+	int			i;
+
+	memset (&ps, 0, sizeof(ps));
+	ps.prev = ps.next = &ps;
+	ps.sfx = &sfx;
+	ps.entnum = FIRST_ENTITY;
+	ps.entchannel = 1;
+	ps.volume = 255;
+	ps.start_ms = start_ms;
+	ps.flags = flags;
+	ps.lowpass_hz = lowpass_hz;
+	ps.dry = dry;
+	S_IssuePlaysound (&ps);
+	for (i = 0 ; i < MAX_CHANNELS ; i++)
+		if (channels[i].sfx)
+			return &channels[i];
+	return NULL;
+}
+
+// the sample a start of ms lands on in the test sound, as the core says (0 with its stubs)
+static int start_pos (int ms)
+{
+	return SndDsp_StartPos (START_FRAMES, -1, START_FRAMES, START_RATE, ms);
+}
+
+/*
+a voice starts at the start's start_ms when it gives one (the flag and the setting do nothing then); else at the
+sound's first real audio when the start's flag or s_skip_silence asks; else at its first sample. With the core's stubs
+every start lands on sample 0, so only its real answers tell the cases apart
+*/
+static void test_start_choice (void)
+{
+	channel_t	*ch;
+
+	start_reset (0);
+	ch = start_issue (100, SND_START_SKIP_SILENCE, 0, 0);
+	TEST_ASSERT (ch != NULL);
+	TEST_CHECK (ch->pos == start_pos (100) && ch->end == START_FRAMES - ch->pos);
+	start_reset (0);
+	TEST_CHECK (start_issue (0, SND_START_SKIP_SILENCE, 0, 0)->pos == start_pos (START_ONSET));
+	start_reset (1);
+	TEST_CHECK (start_issue (0, 0, 0, 0)->pos == start_pos (START_ONSET));
+	start_reset (NAN);
+	TEST_CHECK (start_issue (0, 0, 0, 0)->pos == 0);
+	start_reset (0);
+	TEST_CHECK (start_issue (0, 0, 0, 0)->pos == 0);
+	start_reset (0);
+	if (start_pos (1000) < 0)
+		TEST_CHECK (start_issue (1000, 0, 0, 0) == NULL);	// past the end of a sound without a loop: no voice
+}
+
+// a start's low-pass and dry share are the voice's targets before its first sample is painted
+static void test_start_additions (void)
+{
+	channel_t	*ch;
+
+	start_reset (0);
+	ch = start_issue (0, SND_START_UNOCCLUDED, 800, 200);
+	TEST_ASSERT (ch != NULL);
+	TEST_CHECK (ch->voice.targets.cutoff == 800 && ch->voice.targets.dry == 200);
+	TEST_CHECK (ch->voice.lowpass_hz == 800 && ch->voice.start_dry == 200 && ch->voice.start_flags == SND_START_UNOCCLUDED);
+	TEST_CHECK (!SndDsp_Neutral (&ch->voice));
+}
+
+// a kept loop channel of entity FIRST_ENTITY, and a channel of another sound beside it
+static void kept_setup (void)
+{
+	channels_reset ();
+	memset (&cl, 0, sizeof(cl));
+	cl_paused = &paused;
+	paused.value = 0;
+	doppler.value = 1;
+	spatial_eq.value = 0;
+	cls.state = ca_active;
+	cl.sound_prepped = true;
+	channels[3].sfx = &sfx;
+	channels[3].entnum = FIRST_ENTITY;
+	channels[3].autosound = channels[3].kept_loop = true;
+	channels[3].leftvol = channels[3].rightvol = 100;
+	channels[5].sfx = &sfx;
+	channels[5].entnum = FIRST_ENTITY + 1;
+	channels[5].entchannel = 1;
+	channels[5].leftvol = channels[5].rightvol = 100;
+}
+
+// a kept loop stops when the game pauses, when the client leaves the level and when both settings are 0; other
+// channels play on
+static void test_kept_loop_freed (void)
+{
+	kept_setup ();
+	paused.value = 1;
+	S_AddLoopSounds ();
+	TEST_CHECK (!channels[3].sfx && !channels[3].kept_loop);
+	TEST_CHECK (channels[5].sfx == &sfx);
+
+	kept_setup ();
+	cls.state = ca_disconnected;
+	S_AddLoopSounds ();
+	TEST_CHECK (!channels[3].sfx);
+
+	kept_setup ();
+	doppler.value = 0;
+	S_AddLoopSounds ();
+	TEST_CHECK (!channels[3].sfx);
+	TEST_CHECK (channels[5].sfx == &sfx);
+
+	kept_setup ();
+	S_AddLoopSounds ();			// its entity is not in the snapshot (it has none)
+	TEST_CHECK (!channels[3].sfx);
+}
+
 TEST_LIST = {
 	{ "sounds_at_once", test_sounds_at_once },
 	{ "full_cuts_nearest_end", test_full_cuts_nearest_end },
+	{ "start_choice", test_start_choice },
+	{ "start_additions", test_start_additions },
+	{ "kept_loop_freed", test_kept_loop_freed },
 	{ NULL, NULL }
 };
