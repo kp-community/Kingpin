@@ -630,18 +630,22 @@ static int RW_IndexBytes (int verts)
 	return bytes > RW_IBO_BYTES ? bytes : RW_IBO_BYTES;
 }
 
-// how many vertices surf has in the buffer: those of all its polygons, or 0 for warped surfaces
-static int RW_SurfaceVertices (const msurface_t *surf)
+// how many vertices surf's polygons along chain have: all a static surface's, one piece of a warped one
+static int RW_ChainVertices (const msurface_t *surf)
 {
 	const glpoly_t	*p;
 	int				n = 0;
 
-	if (surf->flags & SURF_DRAWTURB)
-		return 0;
 	for (p = surf->polys; p; p = p->chain)
 		if (p->numverts > 0)
 			n += p->numverts;
 	return n;
+}
+
+// how many vertices surf has in the buffer: those of all its polygons, or 0 for warped surfaces
+static int RW_SurfaceVertices (const msurface_t *surf)
+{
+	return (surf->flags & SURF_DRAWTURB) ? 0 : RW_ChainVertices (surf);
 }
 
 // the vertices of all of a warped surface's pieces. RW_PieceRuns and EmitWaterPolys_ take the same pieces: each one on
@@ -860,7 +864,8 @@ static void RW_RunRoom (int runs)
 	rw_run_firsts = (GLint *)R_Realloc (rw_run_firsts, (size_t)runs * sizeof (GLint), "RW_RunRoom");
 }
 
-// the per-frame streams, with room for the largest surfaces' draws: the reflections' indices, and the frame stream
+// the per-frame streams, with room for the largest surfaces' draws: the reflections' indices (over a static or a warped
+// surface), and the frame stream
 static void RW_MakeStreams (const rwsizes_t *sizes)
 {
 	int		frame = RW_FRAME_BYTES;
@@ -869,7 +874,8 @@ static void RW_MakeStreams (const rwsizes_t *sizes)
 		frame = sizes->largest * RW_ST_STRIDE;
 	if (sizes->warped * (int)sizeof (rwframevertex_t) > frame)
 		frame = sizes->warped * (int)sizeof (rwframevertex_t);
-	if (!GLB_TryCreateStream (&rw_ibo, GLC_ELEMENT_ARRAY_BUFFER, RW_IndexBytes (sizes->largest))
+	if (!GLB_TryCreateStream (&rw_ibo, GLC_ELEMENT_ARRAY_BUFFER,
+			RW_IndexBytes (sizes->largest > sizes->warped ? sizes->largest : sizes->warped))
 		|| !GLB_TryCreateStream (&rw_frame, GLC_ARRAY_BUFFER, frame))
 		Mod_NoMemory ();
 }
@@ -1722,35 +1728,65 @@ void RW_Flush (void)
 		GL_SelectTexture (GL_TEXTURE0_SGIS);
 }
 
-// surf's polygons from rw_vbo with st streamed beside them, in the position form of the variant that drew surf; false
-// when the buffers do not hold surf
-qboolean RW_DrawReflection (const msurface_t *surf, const float *st, float strength)
+// records the streams of surf's reflection, st (two floats a vertex) beside the positions: a warped surface's
+// vertices along chain written into the frame stream, else its positions from rw_vbo and st in the frame stream. False
+// when the buffers do not hold a static surface or a stream has no room
+static qboolean RW_ReflectionStreams (const msurface_t *surf, const float *st)
 {
-	rwvariant_t	*v = &rw_var[RW_DrawnByStyles (surf) ? RW_PROG_REFLECT_STYLES : RW_PROG_REFLECT];
-	int			count = RW_IndexCount (surf), st_off, idx_off;
-	float		*st_room;
-	unsigned	*idx;
+	const glpoly_t	*p;
+	rwframevertex_t	*room;
+	float			*st_room;
+	int				v, off;
 
-	if (surf->vbo_n <= 0 || !rw_vbo.id || !count)
+	if (surf->flags & SURF_DRAWTURB)
+	{
+		room = RW_FrameVertices (RW_ChainVertices (surf), &off);
+		if (!room)
+			return false;
+		for (p = surf->polys; p; p = p->chain)
+			for (v = 0; v < p->numverts; v++, room++, st += 2)
+			{
+				VectorCopy (p->verts[v], room->xyz);
+				room->st[0] = st[0];
+				room->st[1] = st[1];
+			}
+		GLB_StreamCommit (&rw_frame);
+		GLV_SetStream (&rw_frame_format, &rw_frame, off);
+		return true;
+	}
+	if (surf->vbo_n <= 0 || !rw_vbo.id)
 		return false;
-	st_room = (float *)GLB_StreamAlloc (&rw_frame, surf->vbo_n * RW_ST_STRIDE, 4, &st_off);
+	st_room = (float *)GLB_StreamAlloc (&rw_frame, surf->vbo_n * RW_ST_STRIDE, 4, &off);
 	if (!st_room)
 		return false;
 	memcpy (st_room, st, (size_t)surf->vbo_n * RW_ST_STRIDE);
 	GLB_StreamCommit (&rw_frame);
+	GLV_SetStream (&rw_pos_format, &rw_vbo, surf->vbo_first * RW_STRIDE);
+	GLV_SetStream (&rw_st_format, &rw_frame, off);
+	return true;
+}
+
+// surf's polygons along chain (one piece of a warped surface) with st, split as llvmpipe splits a GL_POLYGON, in the
+// position form of the draw under them. The streams are recorded after the program is bound: binding it first draws
+// any queued quads, which would take streams recorded before
+void RW_DrawReflection (const msurface_t *surf, const float *st, float strength)
+{
+	rwvariant_t	*v = &rw_var[RW_DrawnByStyles (surf) ? RW_PROG_REFLECT_STYLES : RW_PROG_REFLECT];
+	int			count = RW_IndexCount (surf), idx_off;
+	unsigned	*idx;
+
+	if (!count)
+		return;
 	idx = RW_Indices (count * (int)sizeof (unsigned), &idx_off);
 	if (!idx)
-		return false;
+		return;
 	RW_PolygonIndices (surf, 0, idx);
 	GLB_StreamCommit (&rw_ibo);
-
 	GLP_Use (&v->prog);
 	GLP_Set1f (&v->prog, v->strength, strength);
-	GLV_SetStream (&rw_pos_format, &rw_vbo, surf->vbo_first * RW_STRIDE);
-	GLV_SetStream (&rw_st_format, &rw_frame, st_off);
-	GLV_Draw (GL_TRIANGLES, count, GL_UNSIGNED_INT, &rw_ibo, idx_off);
+	if (RW_ReflectionStreams (surf, st))
+		GLV_Draw (GL_TRIANGLES, count, GL_UNSIGNED_INT, &rw_ibo, idx_off);
 	RW_LegacyReset ();
-	return true;
 }
 
 // true when the style variants drew surf this frame: WL_Queue stamps what it takes with the frame, and a surface

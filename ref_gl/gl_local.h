@@ -425,10 +425,8 @@ int RW_WarpedVertices (const msurface_t *surf);		// the vertices of all of a war
 void RW_DrawWarped (const msurface_t *surf, int offset, const rwface_t *face);
 		// a warped surface's pieces from the frame stream at offset, one fan each, with face's colour and alpha test
 void RW_DrawSkyFace (int offset);	// one face of the sky box: four vertices at offset, its bound texture alone, unfogged
-qboolean RW_DrawReflection (const msurface_t *surf, const float *st, float strength);
-		// the sky's window reflection over surf, which the world program drew: surf's polygons again in rw_polys'
-		// order, st two coordinates a vertex. The texture and blending are the caller's. False when the world's buffers
-		// do not hold surf (a warped face) or have no room for the draw: the caller draws it
+void RW_DrawReflection (const msurface_t *surf, const float *st, float strength);
+		// the sky's window reflection over surf (st: REFL_SurfaceCoords'), in the position form of the draw under it
 qboolean RW_DrawnByStyles (const msurface_t *surf);
 		// true when the style programs drew surf this frame: a pass over it then uses kp_Transform, else
 		// kp_FixedTransform. A brush model drawn by several entities counts as drawn if any of them was
