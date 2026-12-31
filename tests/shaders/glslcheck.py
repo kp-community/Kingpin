@@ -13,8 +13,9 @@
 # See the GNU General Public License for more details.
 """glslcheck.py: compiles and links every renderer program (ref_gl/shaders) with glslangValidator, each variant the
 renderer builds and each profile it builds it in (tests/README.md, "The shader check"). Each stage is put together as
-ref_gl/gl_program.c does it. Fails on any message from glslang, and on a name a shader tests with #ifdef or defined ()
-that no listed variant of its program defines, or that every one does, and on a source file no program uses."""
+ref_gl/gl_program.c does it. Fails on any message from glslang, on a fragment input the vertex stage does not write
+with the same type and interpolation, on a name a shader tests with #ifdef or defined () that no listed variant of its
+program defines, or that every one does, and on a source file no program uses."""
 
 import argparse
 import itertools
@@ -35,6 +36,14 @@ MAX_DLIGHTS = 32  # ref_gl/ref.h
 CONDITION = re.compile(r"^[ \t]*#[ \t]*(?:el)?if(?:n?def)?\b([^\n]*)", re.MULTILINE)  # what an #if line tests
 DEFINE_NAME = re.compile(r"\b[A-Z][A-Z0-9_]*\b")
 STAGE_DEFINES = {"KP_VERTEX", "KP_FRAGMENT"}  # gl_program.c's Prog_Compile330
+# a declaration of what passes between the stages, in the preprocessed text: interpolation qualifiers, storage, type and
+# names. smooth (the default) and invariant (which changes no value) are left out of the comparison
+INTERFACE = re.compile(
+    r"^[ \t]*(?:layout\s*\([^)]*\)\s*)?(?P<qualifiers>(?:(?:flat|smooth|noperspective|centroid|invariant)\s+)*)"
+    r"(?P<storage>in|out|varying)\s+(?:(?:highp|mediump|lowp)\s+)?(?P<type>\w+)\s+(?P<names>[\w\s,\[\]]+?)\s*;",
+    re.MULTILINE,
+)
+INTERPOLATION = {"flat", "noperspective", "centroid"}
 CORE_DEFINE = "GLE_DISCARD"  # gl_env.c's Env_Defines adds it to the base program in a core context
 
 
@@ -217,23 +226,81 @@ def jobs() -> Iterator[Job]:
                 yield Job(program, profile, index, variant)
 
 
-def run(glslang: str, folder: Path, job: Job) -> str:
-    """Compiles and links one variant; returns glslang's messages, empty when there are none."""
-    stem = folder / f"{job.program.name}.{job.profile}.{job.index}"
-    files: list[str] = []
-    for stage in ("vert", "frag"):
-        path = Path(f"{stem}.{stage}")
-        path.write_text(stage_text(job.program, stage, job.profile, job.variant), encoding="utf-8", newline="\n")
-        files.append(str(path))
+def stage_interface(glslang: str, path: str, stage: str) -> dict[str, str]:
+    """What a stage passes between the stages, from its preprocessed text: the vertex stage's outputs or the fragment
+    stage's inputs, each name with its type and interpolation qualifiers."""
+    result = subprocess.run([glslang, "-E", path], capture_output=True, text=True, check=False)  # noqa: S603
+    word = "out" if stage == "vert" else "in"
+    found: dict[str, str] = {}
+    for m in INTERFACE.finditer(result.stdout):
+        if m.group("storage") in (word, "varying"):
+            for name in m.group("names").split(","):
+                qualifiers = [q for q in m.group("qualifiers").split() if q in INTERPOLATION]
+                found[name.strip()] = " ".join([*qualifiers, m.group("type")])
+    return found
+
+
+def glslang_messages(glslang: str, files: list[str]) -> list[str]:
+    """glslang's messages on compiling and linking the two stages, empty when there are none."""
     result = subprocess.run([glslang, "-l", *files], capture_output=True, text=True, check=False)  # noqa: S603
     messages = [line for line in result.stdout.splitlines() + result.stderr.splitlines() if line.strip()]
     # glslang names each file it reads; that alone is not a message
     names = set(files) | {Path(f).name for f in files}
     messages = [line for line in messages if line.strip() not in names]
-    if result.returncode or messages:
+    if result.returncode and not messages:
+        messages = [f"glslang exit status {result.returncode}"]
+    return messages
+
+
+def interface_messages(glslang: str, files: list[str]) -> list[str]:
+    """A fragment input the vertex stage does not write, or writes with another type or interpolation."""
+    outputs, inputs = stage_interface(glslang, files[0], "vert"), stage_interface(glslang, files[1], "frag")
+    return [
+        f"fragment input {name} ({kind}): the vertex stage writes {outputs.get(name, 'no such output')}"
+        for name, kind in sorted(inputs.items())
+        if outputs.get(name) != kind
+    ]
+
+
+def write_stages(stem: Path, vert: str, frag: str) -> list[str]:
+    files: list[str] = []
+    for stage, text in (("vert", vert), ("frag", frag)):
+        path = Path(f"{stem}.{stage}")
+        path.write_text(text, encoding="utf-8", newline="\n")
+        files.append(str(path))
+    return files
+
+
+def run(glslang: str, folder: Path, job: Job) -> str:
+    """Compiles and links one variant and compares its stages' interface; returns the problems, empty when none."""
+    stem = folder / f"{job.program.name}.{job.profile}.{job.index}"
+    files = write_stages(
+        stem,
+        stage_text(job.program, "vert", job.profile, job.variant),
+        stage_text(job.program, "frag", job.profile, job.variant),
+    )
+    messages = glslang_messages(glslang, files) or interface_messages(glslang, files)
+    if messages:
         what = f"{job.program.name} ({job.profile}) variant {job.index}: {job.variant.strip() or 'no defines'}"
         return what.replace("\n", ", ") + "\n" + "\n".join(messages)
     return ""
+
+
+def self_test(glslang: str, folder: Path) -> str:
+    """The check on a pair whose fragment stage reads one input with the wrong type and one the vertex stage lacks: both
+    must be reported. Says whether glslang's own link step reported them too."""
+    files = write_stages(
+        folder / "selftest_mismatch",
+        "#version 330 core\nout vec2 v_a;\nvoid main ()\n{\n\tv_a = vec2 (0.0);\n\tgl_Position = vec4 (0.0);\n}\n",
+        "#version 330 core\nin vec3 v_a;\nin float v_b;\nout vec4 c;\nvoid main ()\n{\n\tc = vec4 (v_a, v_b);\n}\n",
+    )
+    linked = glslang_messages(glslang, files)
+    found = interface_messages(glslang, files)
+    print(
+        f"self-test: the interface comparison reports {len(found)} of 2 mismatches; glslang's link step reports "
+        f"{'them' if linked else 'nothing'}"
+    )
+    return "" if len(found) == 2 else "self-test: the interface comparison missed a mismatch"  # noqa: PLR2004
 
 
 def table_problems() -> list[str]:
@@ -271,6 +338,7 @@ def main() -> int:
     failures = table_problems()
     all_jobs = list(jobs())
     with tempfile.TemporaryDirectory() as tmp, ThreadPoolExecutor() as pool:
+        failures += [m for m in [self_test(args.glslang, Path(tmp))] if m]
         failures += [m for m in pool.map(lambda j: run(args.glslang, Path(tmp), j), all_jobs) if m]
     for failure in failures:
         print(failure, file=sys.stderr)

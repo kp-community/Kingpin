@@ -2291,9 +2291,11 @@ no file at run time.
 for each variant in its table (the `#define` lines the program's builder passes) and, for a GLSL 3.30 program, in both
 the compatibility and the core profile. The model program has too many combinations to build them all, so its table is a
 set in which every two options that can go together do at least once. Any message from glslang fails the check. So does
-a name that a shader tests with `#ifdef` or `defined ()` when no variant in its program's table defines it, or every
-variant does: a program that gains a `#define` gets it in the table here too. A file in `ref_gl/shaders/` that no
-program in the table uses also fails. The check needs no build:
+a fragment input that the vertex stage does not write with the same type and interpolation, compared on the preprocessed
+stages (a self-test at the start of each run shows the comparison catches a mismatched pair, and says whether glslang's
+own link step does). So does a name that a shader tests with `#ifdef` or `defined ()` when no variant in its program's
+table defines it, or every variant does: a program that gains a `#define` gets it in the table here too. A file in
+`ref_gl/shaders/` that no program in the table uses also fails. The check needs no build:
 
 ```
 python3 tests/shaders/glslcheck.py                                 # glslangValidator on the PATH
@@ -2301,6 +2303,13 @@ python3 tests/shaders/glslcheck.py --glslang PATH/glslangValidator
 ```
 
 On Debian and Ubuntu, glslangValidator is in the package `glslang-tools`. The `Python (tests)` job of CI runs the check.
+
+A program added or changed in `ref_gl/shaders/` keeps a layout that reads in one pass, and the review of its pull request
+checks it: one feature per block, function or part file; no `#ifdef` nests woven through each other; a short `main ()`
+that is a list of calls; a `#define` only for what changes a variant's inputs or outputs, not for logic a function could
+hold; and names in the shaders' own scheme: `kp_` for the preludes' shared names, `u_` for uniforms (the GLSL 1.20
+programs' samplers too), `s_tex0` .. `s_tex7` for the GLSL 3.30 programs' samplers, `v_` for values passed between the
+stages, `a_` for attributes.
 
 ## Python checks
 
