@@ -5312,10 +5312,10 @@ CAMERA_PRINTS = [
 
 @scene
 def kpnp_vehicle_aim() -> Scene:
-    """The example vehicle module's car in its chase camera turns to the player's aim (its camera's aim: it follows the
-    view's yaw at 12 a second while the player turns the view, and turns back behind the car 0.6 s after the player
-    stops), with the crosshair on, drawn where the view's line meets the world. cam_aim is 2 by default (the
-    camera stays on the aim); the scene sets 1. On gen_ramp the car drives up the ramp and along the platform toward
+    """The example vehicle module's car in its chase camera, which turns to the player's aim: it follows the view's yaw
+    at 12 a second while the player turns the view, and turns back behind the car 0.6 s after the player stops. The
+    crosshair is on, drawn where the aim line meets the world. cam_aim is 2 by default (the camera stays on the aim);
+    the scene sets 1. On gen_ramp the car drives up the ramp and along the platform toward
     the wall, and the player turns the view to the right (+right) for a quarter of a second and stops, then turns it
     much further to the right, past the car's side, and stops again. The prints pin the camera's place and the
     crosshair's (viewpos's two lines): while the view turns (the camera short of the aim, the crosshair right of the

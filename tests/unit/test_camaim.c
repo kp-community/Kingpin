@@ -98,7 +98,7 @@ static qboolean State_Same (const camstate_t *a, const camstate_t *b)
 
 #define AIM_RIDE_SPEED		800.0f
 #define AIM_RIDE_TURN		0.8f
-#define AIM_RIDE_BRAKE	1600.0f
+#define AIM_RIDE_BRAKE		1600.0f
 
 // the view origin, the velocity and the heading at time t
 static void Aim_Ride_At (float t, vec3_t pos, vec3_t vel, float *heading)
@@ -123,7 +123,8 @@ static void Aim_Ride_At (float t, vec3_t pos, vec3_t vel, float *heading)
 		a = AIM_RIDE_TURN;
 		d = AIM_RIDE_SPEED * tau - 0.5f * AIM_RIDE_BRAKE * tau * tau;
 		VectorSet (pos, AIM_RIDE_SPEED + r * sinf (a) + d * cosf (a), r * (1 - cosf (a)) + d * sinf (a), 0);
-		VectorSet (vel, (AIM_RIDE_SPEED - AIM_RIDE_BRAKE * tau) * cosf (a), (AIM_RIDE_SPEED - AIM_RIDE_BRAKE * tau) * sinf (a), 0);
+		VectorSet (vel, (AIM_RIDE_SPEED - AIM_RIDE_BRAKE * tau) * cosf (a),
+			(AIM_RIDE_SPEED - AIM_RIDE_BRAKE * tau) * sinf (a), 0);
 	}
 	*heading = a * (180 / (float)M_PI);
 }

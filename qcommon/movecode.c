@@ -887,9 +887,9 @@ static qboolean MC_CheckLayers (mcwalk_t *w, const kpm_present_t *p, int i)
 	return true;
 }
 
-// whether mode's view is one the client turns, holds or freezes itself, which a camera cannot turn to the aim: the
-// engine's vehicles (2 to 5), and the dead and the frozen (7 to 9)
-static qboolean MC_AimlessMode (int mode)
+// whether a camera of mode may not turn to the aim: the client turns the view itself in the engine's vehicles (2 to
+// 5) and holds it for the dead and the frozen (7 to 9)
+static qboolean MC_ModeRefusesAim (int mode)
 {
 	return (mode >= PM_HOVERCAR && mode <= PM_CAR) || (mode >= PM_DEAD && mode <= PM_FREEZE);
 }
@@ -899,7 +899,8 @@ static qboolean MC_CheckEntry (mcwalk_t *w, const kpm_present_t *entries, int i)
 {
 	static const mcfield_t	fov = { "fov", 0, MCF_CURVE, -180, 180, false, false, -1 };
 	const kpm_present_t		*p = &entries[i];
-	const void				*camera;
+	const void				*table;
+	const kpm_camera_t		*camera;
 	char					name[MC_NAME_MAX];
 
 	if (!MC_CheckMode (w, entries, i))
@@ -908,14 +909,15 @@ static qboolean MC_CheckEntry (mcwalk_t *w, const kpm_present_t *entries, int i)
 	if (!MC_CheckCurve (w, name, &fov, &p->fov))
 		return false;
 	snprintf (name, sizeof(name), "present[%d].camera", i);
-	if (!MC_CheckSpan (w, name, &p->camera, sizeof(kpm_camera_t), 1, &camera))
+	if (!MC_CheckSpan (w, name, &p->camera, sizeof(kpm_camera_t), 1, &table))
 		return false;
+	camera = table;
 	snprintf (name, sizeof(name), "present[%d].camera[0]", i);
-	if (camera && !MC_CheckFields (w, name, movecode_camera, MCC_COUNT, camera))
+	if (camera && !MC_CheckFields (w, name, movecode_camera, MCC_COUNT, (const byte *)camera))
 		return false;
-	if (camera && ((const kpm_camera_t *)camera)->aim_rate > 0 && MC_AimlessMode (p->mode))
+	if (camera && camera->aim_rate > 0 && MC_ModeRefusesAim (p->mode))
 		return MC_PresentFail (w, KPM_PRESENT_BAD_AIM, "%s.aim_rate is %g on mode %d, one of 2 to 5 or 7 to 9", name,
-			((const kpm_camera_t *)camera)->aim_rate, p->mode);
+			camera->aim_rate, p->mode);
 	return MC_CheckEffects (w, p, i) && MC_CheckLayers (w, p, i);
 }
 

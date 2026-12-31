@@ -222,10 +222,11 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  * look_ahead degrees to its yaw (a curve over the vehicle's yaw rate makes it look into a turn), and shakes the eye up
  * to shake units on each axis about shake_hz times a second. A trace from the pivot keeps the eye out of the map's
  * walls. The motion is the same at any frame rate.
- *   The aim: with aim_rate above 0, while the player aims (the look moves, or attack is held) the camera turns to the
- *   view's yaw at aim_rate a second, and after recenter_wait seconds without aiming it turns back to the yaw it follows
- *   otherwise. The player's cam_aim can keep it on that yaw or on the aim. Refused on modes 2 to 5 (whose view the
- *   client turns itself) and 7 to 9 (the dead and the frozen).
+ *   The aim: with aim_rate above 0, while the player aims (the look moves, or attack is held) the yaw follows the
+ *   view's yaw at aim_rate instead. After recenter_wait seconds without aiming it follows its own direction again, at
+ *   rotation_rate. The player's cam_aim can switch the aim off, or keep the camera on the aim all the time (its
+ *   default). An aim is refused on modes 2 to 5 (whose view the client turns itself) and 7 to 9 (the dead and the
+ *   frozen).
  *
  * Effects (kpm_effect_t). Each is emitted at point: forward, left and up of the body, which turns with the heading and
  * with the view flags' pitch and roll. It emits rate times a second while bit gate_bit of the integer signal gate is
