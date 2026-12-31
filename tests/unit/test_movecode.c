@@ -2767,7 +2767,8 @@ static void Pres_Poke (pres_t *p, const poke_t *k)
 
 // where a field of layer j lies in the tables, and the changes that make entry 0 name both layers
 #define LYB(j, f)	((size_t)T_LAY + (j) * sizeof(kpm_layer_t) + offsetof (kpm_layer_t, f))
-#define LAYON		TI (E0F (layers.offset), PT (T_LAY)), TI (E0F (layers.count), 2), 					TI (E0F (layers.size), sizeof(kpm_layer_t))
+#define LAYON		TI (E0F (layers.offset), PT (T_LAY)), TI (E0F (layers.count), 2), \
+					TI (E0F (layers.size), sizeof(kpm_layer_t))
 
 // the first effect's point component c at v
 #define EPOINT(c, v, why)	{ "point[" #c "] " #v, { FXON, TF (FXB (0, point[c]), v) }, why }
