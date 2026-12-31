@@ -212,13 +212,13 @@ def answer(s: Shape, m: Mover, start: Vec, end: Vec, *, grow: float = 0.0) -> An
 
 
 def plane_bits(n: Vec) -> tuple[int, int] | None:
-    """the type (the axis of an axial normal, else 3 + the axis of its largest component) and sign bits of a map plane
+    """the type (the axis of a +1 axial normal, else 3 + the axis of its largest component) and sign bits of a plane
     along n; None where a component within 1/1024 of 0, or the two largest within 1/1024 of each other, leave them to
     the float's last bits"""
     a = sorted(abs(v) for v in n)
     if any(0 < abs(v) < 1 / 1024 for v in n) or (a[2] - a[1] < 1 / 1024 and a[1] > 0):
         return None
-    axial = [i for i in range(3) if abs(n[i]) == 1]
+    axial = [i for i in range(3) if n[i] == 1]
     kind = axial[0] if axial else 3 + max(range(3), key=lambda i: abs(n[i]))
     return kind, sum(1 << i for i in range(3) if n[i] < 0)
 
@@ -350,10 +350,10 @@ def unturned_cases() -> Iterator[Case]:
     s = Shape("box", (-16.0, -16.0, -16.0), (16.0, 16.0, 16.0), (0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
     words = (s.kind, s.mins, s.maxs)
     queries = [
-        unturned_query(s, (-64, 0, 0), (64, 0, 0), (-1, 0, 0), bits=(0, 1), at=(-16.03125, 0, 0)),
+        unturned_query(s, (-64, 0, 0), (64, 0, 0), (-1, 0, 0), bits=(3, 1), at=(-16.03125, 0, 0)),
         unturned_query(s, (64, 0, 0), (-64, 0, 0), (1, 0, 0), bits=(0, 0), at=(16.03125, 0, 0)),
-        unturned_query(s, (0, -64, 0), (0, 64, 0), (0, -1, 0), bits=(1, 2), at=(0, -16.03125, 0)),
-        unturned_query(s, (0, 0, -64), (0, 0, 64), (0, 0, -1), bits=(2, 4), at=(0, 0, -16.03125)),
+        unturned_query(s, (0, -64, 0), (0, 64, 0), (0, -1, 0), bits=(4, 2), at=(0, -16.03125, 0)),
+        unturned_query(s, (0, 0, -64), (0, 0, 64), (0, 0, -1), bits=(5, 4), at=(0, 0, -16.03125)),
         Query(
             q.etrace((-64, 0, 0), (64, 0, 0), POINT.words(), words, org=s.org, ang=s.ang, mask=SOLID_MASK),
             q.nohit((64, 0, 0)),
@@ -367,9 +367,9 @@ def unturned_cases() -> Iterator[Case]:
         "cm.etrace.unturned",
         "CM-ET-1",
         "a box of -16..16 at the origin, angles 0, swept by a point as cm.trace.box_hull sweeps the box hull: fraction "
-        "1535/4096 at each face, the plane at 16; the plane's type and sign bits a map plane's (-x: 0 and 1, -y: 1 and "
-        "2, -z: 2 and 4), where the box hull's are 3 and 0, 4 and 0, 5 and 0; the solid mask passes through (no "
-        "monster contents), and the position test at the middle is all solid with monster contents",
+        "1535/4096 at each face, the plane at 16; the plane's type and sign bits match BoxOnPlaneSide (+x: 0 and 0, "
+        "-x: 3 and 1, -y: 4 and 2, -z: 5 and 4), where the box hull's are 3 and 0, 4 and 0, 5 and 0; the solid mask "
+        "passes through (no monster contents), and the position test at the middle is all solid with monster contents",
         queries,
     )
 
