@@ -4702,7 +4702,11 @@ static int OVL_BuildRelief (int kind, const char *vs, const char *fs, const char
 		Com_sprintf (name, sizeof(name), form ? "%s, styles" : "%s", names[kind]);
 		Com_sprintf (defs, sizeof(defs), "%s%s", form ? "#define OVER_STYLES 1\n" : GLP_FmaDefines (), defines[kind]);
 		if (!GLP_Build (&r->prog, name, vs, fs, defs, attribs, 14))
+		{
+			if (form)
+				GLP_Free (&ovl_relief[kind][0].prog);
 			return 0;
+		}
 		r->fogon = GLP_Uniform (&r->prog, "u_fogon");
 		r->dbg = GLP_Uniform (&r->prog, "u_dbg");
 		r->lpos = GLP_Uniform (&r->prog, "u_lpos");

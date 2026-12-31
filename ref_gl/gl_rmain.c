@@ -107,7 +107,7 @@ cvar_t	*gl_particle_att_c;
 
 cvar_t	*gl_ext_swapinterval;
 cvar_t	*gl_ext_palettedtexture;
-cvar_t	*gl_ext_multitexture;
+static cvar_t	*gl_ext_multitexture;
 cvar_t	*gl_ext_pointparameters;
 cvar_t	*gl_ext_compiled_vertex_array;
 
@@ -153,7 +153,7 @@ cvar_t	*vid_ref;
 // Kingpin cvars: lighting and surfaces
 cvar_t	*gl_fog;
 cvar_t	*gl_maxtexsize;
-cvar_t	*gl_reflections;
+static cvar_t	*gl_reflections;
 cvar_t	*gl_specular;
 cvar_t	*gl_test_specular;
 cvar_t	*r_debug_lighting;
@@ -161,7 +161,7 @@ cvar_t	*r_directional_lighting;
 cvar_t	*r_gunflashlight;
 cvar_t	*r_lightkeephue;
 cvar_t	*r_glowpulse;
-cvar_t	*r_alphalightmaps;
+static cvar_t	*r_alphalightmaps;
 cvar_t	*r_picblend;
 cvar_t	*r_painskins;
 
