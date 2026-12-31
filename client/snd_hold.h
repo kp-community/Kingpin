@@ -15,11 +15,11 @@ See the GNU General Public License for more details.
 /*
  * snd_hold.h: the held voices' arithmetic and rule, with no engine state, for snd_setplay.c and its unit test.
  *
- * S_HoldAction says what a held slot does at an update, from four facts about it; S_HoldLoop gives the sample a held
- * voice loops back to; S_HoldPhase gives the position a new sound starts at when a held voice changes its sound: the
- * same share of its loop as the old one had reached, in 32.32 fixed point, by integer arithmetic only. Its fpos lies below
- * length << 32 (a held voice's position always does), so the result lies inside [to_loop << 32, to_length << 32) and no
- * product reaches 2^63 for any sound below 2^31 samples.
+ * S_HoldAction says what a held slot does at an update, from four facts about it. S_HoldLoop gives the sample a held
+ * voice loops back to. S_HoldPlace and S_HoldPhase give the 32.32 position a voice starts at, by integer arithmetic
+ * only: a given share of its loop, or the share of its loop that the voice it takes over from had reached. A held
+ * voice's position lies below length << 32, so a result lies inside its own loop and no product reaches 2^63 for any
+ * sound below 2^31 samples.
  *
  * q_shared.h comes first: this header needs its types.
  */
@@ -30,7 +30,7 @@ typedef enum
 {
 	HOLD_NONE,		// nothing plays and nothing starts
 	HOLD_KEEP,		// the held voice plays on at the frame's pitch and gain
-	HOLD_START,		// a new voice starts from the sound's start
+	HOLD_START,		// a new voice starts at the place the caller gives (S_HoldPlace)
 	HOLD_SWAP,		// the held voice fades and a new one starts at its share of the loop (S_HoldPhase)
 	HOLD_WAIT,		// one of the slot's voices still fades: the held one (if any) plays on unchanged
 	HOLD_RELEASE	// the held voice fades

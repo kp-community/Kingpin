@@ -48,6 +48,10 @@ See the GNU General Public License for more details.
 //                     volume times gain, held to 1, from 0 and at the largest floats                   layer_volume_gain
 //                     pitch and lowpass from their curves                                              layer_pitch_lowpass
 //                     a signal of any of the four curves that cannot be read: false, all 0             layer_unreadable
+//   CL_PresentLoopEntity
+//                     the player's entity while it is in the frame and a layer plays its loop
+//                     sound, whichever layer, heard or off; none with value layers only, no layers,
+//                     the entity out of the frame or the player number out of range                    loop_entity
 #include <float.h>
 #include <limits.h>
 #include <math.h>
@@ -910,14 +914,13 @@ static kpm_curve_t layer_constant (int slot, float y)
 	return layer_curve (slot, KPM_SIGNAL_NONE, 0, &one, 1);
 }
 
-// the sound is the entity's loop sound while the entity is in the frame, with the entity named; a movement value's
-// otherwise, with no entity
 // whether every member of a layer is 0
 static qboolean Layer_Zero (const cllayer_t *l)
 {
-	return !l->sound && !l->entity && !l->volume && !l->pitch && !l->lowpass;
+	return !l->sound && !l->volume && !l->pitch && !l->lowpass;
 }
 
+// the sound is the entity's loop sound while the entity is in the frame, or a movement value's
 static void test_layer_sources (void)
 {
 	kpm_layer_t	*ly;
@@ -929,11 +932,11 @@ static void test_layer_sources (void)
 	entity_plays (12);
 	memset (&out, 0xFF, sizeof(out));
 	TEST_CHECK (CL_PresentLayer (&p, 0, &out));
-	TEST_CHECK (out.sound == 12 && out.entity == PLAYERNUM + 1);
+	TEST_CHECK (out.sound == 12);
 
 	cl_entities[PLAYERNUM + 1].serverframe = SOUND_FRAME - 1;			// the entity is not in this frame
 	memset (&out, 0xFF, sizeof(out));
-	TEST_CHECK (!CL_PresentLayer (&p, 0, &out) && out.sound == 0 && out.entity == 0 && out.volume == 0);
+	TEST_CHECK (!CL_PresentLayer (&p, 0, &out) && out.sound == 0 && out.volume == 0);
 	cl_entities[PLAYERNUM + 1].serverframe = SOUND_FRAME + 1;
 	TEST_CHECK (!CL_PresentLayer (&p, 0, &out));
 	cl_entities[PLAYERNUM + 1].serverframe = SOUND_FRAME;
@@ -942,17 +945,17 @@ static void test_layer_sources (void)
 	cl_entities[PLAYERNUM + 1].current.sound = 0;						// the entity plays none
 	TEST_CHECK (!CL_PresentLayer (&p, 0, &out));
 	cl_entities[PLAYERNUM + 1].current.sound = 255;
-	TEST_CHECK (CL_PresentLayer (&p, 0, &out) && out.sound == 255 && out.entity == PLAYERNUM + 1);
+	TEST_CHECK (CL_PresentLayer (&p, 0, &out) && out.sound == 255);
 	entity_plays (12);
 
 	cl.playernum = 0;													// the first and the last player entities
 	cl_entities[1].serverframe = SOUND_FRAME;
 	cl_entities[1].current.sound = 5;
-	TEST_CHECK (CL_PresentLayer (&p, 0, &out) && out.sound == 5 && out.entity == 1);
+	TEST_CHECK (CL_PresentLayer (&p, 0, &out) && out.sound == 5);
 	cl.playernum = MAX_CLIENTS - 1;
 	cl_entities[MAX_CLIENTS].serverframe = SOUND_FRAME;
 	cl_entities[MAX_CLIENTS].current.sound = 6;
-	TEST_CHECK (CL_PresentLayer (&p, 0, &out) && out.sound == 6 && out.entity == MAX_CLIENTS);
+	TEST_CHECK (CL_PresentLayer (&p, 0, &out) && out.sound == 6);
 
 	cl_entities[MAX_CLIENTS + 1].serverframe = SOUND_FRAME;				// a player number out of range reads no entity
 	cl_entities[MAX_CLIENTS + 1].current.sound = 8;
@@ -960,10 +963,10 @@ static void test_layer_sources (void)
 	cl_entities[0].current.sound = 9;
 	cl.playernum = MAX_CLIENTS;
 	memset (&out, 0xFF, sizeof(out));
-	TEST_CHECK (!CL_PresentLayer (&p, 0, &out) && out.sound == 0 && out.entity == 0);
+	TEST_CHECK (!CL_PresentLayer (&p, 0, &out) && out.sound == 0);
 	cl.playernum = -1;
 	memset (&out, 0xFF, sizeof(out));
-	TEST_CHECK (!CL_PresentLayer (&p, 0, &out) && out.sound == 0 && out.entity == 0);
+	TEST_CHECK (!CL_PresentLayer (&p, 0, &out) && out.sound == 0);
 	cl.playernum = INT_MAX;
 	TEST_CHECK (!CL_PresentLayer (&p, 0, &out));
 	cl.playernum = INT_MIN;
@@ -972,9 +975,9 @@ static void test_layer_sources (void)
 	entity_plays (12);													// a movement value's sound: the entity is not read
 	cl.frame.movevalues[1] = 33;
 	memset (&out, 0xFF, sizeof(out));
-	TEST_CHECK (CL_PresentLayer (&p, 1, &out) && out.sound == 33 && out.entity == 0);
+	TEST_CHECK (CL_PresentLayer (&p, 1, &out) && out.sound == 33);
 	cl_entities[PLAYERNUM + 1].serverframe = 0;
-	TEST_CHECK (CL_PresentLayer (&p, 1, &out) && out.sound == 33 && out.entity == 0);
+	TEST_CHECK (CL_PresentLayer (&p, 1, &out) && out.sound == 33);
 	cl.playernum = -1;
 	TEST_CHECK (CL_PresentLayer (&p, 1, &out) && out.sound == 33);
 	ly[1].value = PM_NUM_VALUES - 1;									// the last of the frame's values
@@ -1027,7 +1030,7 @@ static void test_layer_defaults (void)
 	entity_plays (12);
 	memset (&out, 0xFF, sizeof(out));
 	TEST_CHECK (CL_PresentLayer (&p, 0, &out));
-	TEST_CHECK (out.sound == 12 && out.entity == PLAYERNUM + 1 && out.volume == 1 && out.pitch == 1 && out.lowpass == 0);
+	TEST_CHECK (out.sound == 12 && out.volume == 1 && out.pitch == 1 && out.lowpass == 0);
 
 	ly[0].volume.points.offset = 12345;									// the offset of a curve with no points is not read
 	ly[0].pitch.points.size = 3;
@@ -1036,8 +1039,8 @@ static void test_layer_defaults (void)
 
 	cl.frame.movevalues[1] = 4;											// the value's sound has the same
 	memset (&out, 0xFF, sizeof(out));
-	TEST_CHECK (CL_PresentLayer (&p, 1, &out) && out.sound == 4 && out.entity == 0 && out.volume == 1
-		&& out.pitch == 1 && out.lowpass == 0);
+	TEST_CHECK (CL_PresentLayer (&p, 1, &out) && out.sound == 4 && out.volume == 1 && out.pitch == 1
+		&& out.lowpass == 0);
 }
 
 // the volume is volume times gain, held to 1: 0 stays 0, a product below 1 is exact, 1 and above is 1, and the product
@@ -1198,6 +1201,59 @@ static void test_layer_unreadable (void)
 	TEST_CHECK (CL_PresentLayer (&p, 0, &out) && out.sound == 12 && out.volume == 1);
 }
 
+// the entity whose loop sound the layers play: the player's entity while it is in the frame and a layer's sound is
+// KPM_SOUND_ENTITY, whatever that layer evaluates to; else none
+static void test_loop_entity (void)
+{
+	static const kpm_point_t	line[] = { { 0, 1 }, { 1, 2 } };
+	kpm_layer_t					*ly;
+	clpresent_t					p;
+	cllayer_t					out;
+
+	reset ();
+	p = layers_present (&ly);
+	entity_plays (12);
+	TEST_CHECK (CL_PresentLoopEntity (&p) == PLAYERNUM + 1);
+
+	cl_entities[PLAYERNUM + 1].current.sound = 0;						// the entity plays none: still the entity
+	TEST_CHECK (!CL_PresentLayer (&p, 0, &out) && CL_PresentLoopEntity (&p) == PLAYERNUM + 1);
+	entity_plays (12);
+	ly[0].volume = layer_curve (0, KPM_SIGNAL_LOCAL, 0, line, 2);		// the layer is off (no local words): still
+	TEST_CHECK (!CL_PresentLayer (&p, 0, &out) && CL_PresentLoopEntity (&p) == PLAYERNUM + 1);
+	memset (&ly[0].volume, 0, sizeof(ly[0].volume));
+
+	cl_entities[PLAYERNUM + 1].serverframe = SOUND_FRAME - 1;			// the entity is not in this frame
+	TEST_CHECK (CL_PresentLoopEntity (&p) == 0);
+	cl_entities[PLAYERNUM + 1].serverframe = SOUND_FRAME;
+
+	cl.playernum = 0;													// the first and the last player entities
+	cl_entities[1].serverframe = SOUND_FRAME;
+	TEST_CHECK (CL_PresentLoopEntity (&p) == 1);
+	cl.playernum = MAX_CLIENTS - 1;
+	cl_entities[MAX_CLIENTS].serverframe = SOUND_FRAME;
+	TEST_CHECK (CL_PresentLoopEntity (&p) == MAX_CLIENTS);
+	cl_entities[MAX_CLIENTS + 1].serverframe = SOUND_FRAME;				// a player number out of range: none
+	cl_entities[0].serverframe = SOUND_FRAME;
+	cl.playernum = MAX_CLIENTS;
+	TEST_CHECK (CL_PresentLoopEntity (&p) == 0);
+	cl.playernum = -1;
+	TEST_CHECK (CL_PresentLoopEntity (&p) == 0);
+	cl.playernum = INT_MAX;
+	TEST_CHECK (CL_PresentLoopEntity (&p) == 0);
+	cl.playernum = PLAYERNUM;
+
+	ly[0].sound = KPM_SOUND_VALUE;										// the entity's layer second in the table
+	ly[1].sound = KPM_SOUND_ENTITY;
+	ly[1].value = 0;
+	TEST_CHECK (CL_PresentLoopEntity (&p) == PLAYERNUM + 1);
+	ly[1].sound = KPM_SOUND_VALUE;										// value layers only: none
+	TEST_CHECK (CL_PresentLoopEntity (&p) == 0);
+	ly[0].sound = KPM_SOUND_ENTITY;
+	p.num_layers = 0;													// no layers: none
+	p.layers = NULL;
+	TEST_CHECK (CL_PresentLoopEntity (&p) == 0);
+}
+
 TEST_LIST = {
 	{ "present_none", test_present_none },
 	{ "present_no_entry", test_present_no_entry },
@@ -1225,5 +1281,6 @@ TEST_LIST = {
 	{ "layer_volume_gain", test_layer_volume_gain },
 	{ "layer_pitch_lowpass", test_layer_pitch_lowpass },
 	{ "layer_unreadable", test_layer_unreadable },
+	{ "loop_entity", test_loop_entity },
 	{ NULL, NULL }
 };

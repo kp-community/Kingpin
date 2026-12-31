@@ -231,22 +231,24 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  * emitting, and a frame emits at most as many puffs as the client has particles.
  *
  * Layers (kpm_layer_t). Each plays one sound looped, not placed in the world:
- *  - KPM_SOUND_ENTITY: the player entity's own loop sound, which the game sets; it is then not also played as the
- *    entity's loop;
+ *  - KPM_SOUND_ENTITY: the player entity's own loop sound, which the game sets. While the frame's entry has such a
+ *    layer, the client does not also play that sound as the entity's loop, whether the layer is heard or not;
  *  - KPM_SOUND_VALUE: the sound whose index the game set in movement value value.
  * Its volume is volume times gain (two curves, so that it can follow two signals; no points: 1), held to 1, and it
  * plays at pitch times its recorded rate (no points: 1), which the client holds to what its mixer plays. lowpass is a
  * low-pass cut-off in hertz (no points: none), which the client holds to what its filter plays. A client without a
- * filter for each voice plays the layer unfiltered, and where another cut-off also applies the lower one wins. A
- * layer's place in its loop moves on at its pitch while it is silent, so a layer heard again is in step with the
- * others. The client may play fewer layers at once than an entry has; it leaves out the quietest. A change of pitch or
+ * filter for each voice plays the layer unfiltered, and where another cut-off also applies the lower one wins. The
+ * client may play fewer layers at once than an entry has; it leaves out the quietest. A layer's place in its loop
+ * moves on at its pitch (as held to the mixer's) also while the layer is silent or left out, so a layer heard again is
+ * in step with the others. The place does not move in a frame the layer is off or has no sound. A change of pitch or
  * volume is heard after the sound device's mix-ahead (s_mixahead). A sound the level did not register is silent. How
  * a layer's change of sound is heard is the client's, not this interface's (this one cross-fades).
  *
  * Refused at load, with the module, at the first check that fails; the engine's log names its KPM_PRESENT_* status (the
  * list below). The order is: the local words, the presentation table, then each entry in turn: its mode, its view, its
  * fov, its camera's span, the camera's fields in the order of kpm_camera_t, its effects' span, each effect's fields in
- * the order of kpm_effect_t, and its layers. A number "within" a limit may equal it.
+ * the order of kpm_effect_t, its layers' span, and each layer's fields in the order of kpm_layer_t. A number "within" a
+ * limit may equal it.
  *
  * KP_DRAFT_MOVE_PRESENT_1 is one contract: the declaration of sizeof (kpm_decl_t) bytes and every table, entry size,
  * flag, status and range below. Until a release carries it, it is edited in place, and every entry size is this

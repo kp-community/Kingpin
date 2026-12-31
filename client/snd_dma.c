@@ -1257,7 +1257,7 @@ void S_AddLoopSounds (void)
 		return;
 
 	count = cl.frame.num_entities;		// the frame's entities, read once for the loops below
-	voice_entity = S_ModuleVoiceEntity ();	// its loop sound is a movement module's layer
+	voice_entity = S_ModuleVoiceEntity ();	// a movement module's layer plays this entity's loop sound in its place
 	for (i=0 ; i<count ; i++)
 	{
 		num = (cl.frame.parse_entities + i)&(MAX_PARSE_ENTITIES-1);

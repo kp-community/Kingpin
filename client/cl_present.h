@@ -56,7 +56,6 @@ typedef struct
 typedef struct
 {
 	int		sound;			// an index of the level's sound table (checked where it is played)
-	int		entity;			// the entity whose loop sound it is; 0: none
 	float	volume;			// volume times gain, 0 to 1
 	float	pitch;			// the rate it plays at, 1 as recorded, above 0
 	float	lowpass;		// a low-pass cut-off, hertz; 0: none
@@ -76,6 +75,10 @@ qboolean	CL_PresentEffect (const clpresent_t *p, int i, cleffect_t *out);
 
 // layer i of p's entry this frame into *out: false (out all 0) when it has no sound or a signal it reads cannot be read
 qboolean	CL_PresentLayer (const clpresent_t *p, int i, cllayer_t *out);
+
+// the entity whose loop sound p's layers play in its place, heard or not: the player's entity while it is in the frame
+// and a layer's sound is KPM_SOUND_ENTITY; 0: none
+int			CL_PresentLoopEntity (const clpresent_t *p);
 
 // the value of the count points (x never falling) at x: the first y below the first x, the last y above the last x,
 // on the straight line between two points in between, and at a shared x the later point's y; computed in double and

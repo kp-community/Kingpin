@@ -32,8 +32,7 @@ int S_HoldLoop (int loopstart, int length)
 	return loopstart > 0 && loopstart < length ? loopstart : 0;
 }
 
-// share is a 0.32 fraction (floor division), so the start lies less than one step of it before the exact position;
-// share * (to_length - to_loop) is below 2^63 for any sound below 2^31 samples
+// share is a 0.32 fraction rounded down, so the start lies less than half a sample before the exact position
 unsigned long long S_HoldPhase (unsigned long long fpos, int loop, int length, int to_loop, int to_length)
 {
 	unsigned long long	from = (unsigned long long)loop << 32;

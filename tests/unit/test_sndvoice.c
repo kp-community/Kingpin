@@ -34,8 +34,8 @@ See the GNU General Public License for more details.
 //                         loop's start inside the sound or from 0, and wraps at the top of the share      place_advance
 //                         a layer that is not held (quieter than eight others) moves on too and
 //                         starts there; no sound that loads, or a frame of no time, keeps the place       place_unheld
-//                         the entity whose loop sound a layer plays: named only when the layer
-//                         plays (the pool says so), its sound is the entity's own, and it was chosen      voice_entity
+//                         the entity whose loop sound the layers play is the presentation's, whether
+//                         its layer is held, left out, without a sound or without samples                 voice_entity
 //                         not presenting, paused, not prepped or not active, no layers: nothing held,
 //                         no entity, and the layers' state is dropped (places start again)                let_go
 //                         the state block is made again when the entry's layers table or its count
@@ -53,7 +53,6 @@ See the GNU General Public License for more details.
 
 client_state_t	cl;
 client_static_t	cls;
-centity_t		cl_entities[MAX_EDICTS];
 dma_t			dma;
 cvar_t			*cl_paused;
 
@@ -78,7 +77,7 @@ static sfx_t			fake_sfx[MAX_SOUNDS_FAKE];
 static sfxcache_t		fake_cache[MAX_SOUNDS_FAKE];
 static sfx_t			*fake_precache[MAX_SOUNDS_FAKE];
 static int				fake_table_size;
-static qboolean			fake_plays;					// what S_SetHoldVoice answers
+static int				fake_loop_entity;			// what CL_PresentLoopEntity gives while there are layers
 static int				z_blocks;					// zone blocks made and not freed
 
 typedef struct
@@ -129,12 +128,17 @@ qboolean CL_PresentLayer (const clpresent_t *p, int i, cllayer_t *out)
 	return out->sound > 0;
 }
 
+int CL_PresentLoopEntity (const clpresent_t *p)
+{
+	return p->num_layers ? fake_loop_entity : 0;
+}
+
 sfxcache_t *S_LoadSound (sfx_t *s)
 {
 	return s->cache;
 }
 
-qboolean S_SetHoldVoice (int slot, sfx_t *sfx, float pitch, float gain, unsigned place)
+void S_SetHoldVoice (int slot, sfx_t *sfx, float pitch, float gain, unsigned place)
 {
 	TEST_CHECK (slot >= 0 && slot < S_HELD_VOICES && num_holds < 32);
 	holds[num_holds].slot = slot;
@@ -143,7 +147,6 @@ qboolean S_SetHoldVoice (int slot, sfx_t *sfx, float pitch, float gain, unsigned
 	holds[num_holds].gain = gain;
 	holds[num_holds].place = place;
 	num_holds++;
-	return fake_plays;
 }
 
 // ---- the fake level ----
@@ -165,7 +168,6 @@ static void begin (void)
 	cls.state = ca_active;
 	frame ();										// not presenting: the state block is freed
 	memset (&cl, 0, sizeof(cl));
-	memset (cl_entities, 0, sizeof(cl_entities));
 	memset (fake_now, 0, sizeof(fake_now));
 	memset (fake_sfx, 0, sizeof(fake_sfx));
 	memset (fake_cache, 0, sizeof(fake_cache));
@@ -187,7 +189,7 @@ static void begin (void)
 	fake_table = 0;
 	fake_count = 0;
 	fake_presenting = true;
-	fake_plays = true;
+	fake_loop_entity = 0;
 	num_holds = 0;
 }
 
@@ -199,12 +201,11 @@ static void finish (void)
 	TEST_CHECK (z_blocks == 0 && num_holds == 0 && S_ModuleVoiceEntity () == 0);
 }
 
-// layer i has sound, volume and pitch 1, and plays entity
-static void layer_is (int i, int sound, float volume, int entity)
+// layer i has sound and volume, and pitch 1
+static void layer_is (int i, int sound, float volume)
 {
 	memset (&fake_now[i], 0, sizeof(fake_now[i]));
 	fake_now[i].sound = sound;
-	fake_now[i].entity = entity;
 	fake_now[i].volume = volume;
 	fake_now[i].pitch = 1;
 }
@@ -243,7 +244,7 @@ static void test_choose_loudest (void)
 	begin ();
 	fake_count = 10;
 	for (i = 0; i < 10; i++)
-		layer_is (i, i + 1, volumes[i], 0);
+		layer_is (i, i + 1, volumes[i]);
 	frame ();
 	TEST_ASSERT (num_holds == S_HELD_VOICES);
 	for (i = 0; i < S_HELD_VOICES; i++)
@@ -254,7 +255,7 @@ static void test_choose_loudest (void)
 	TEST_CHECK (slot_of (2) == -1 && slot_of (4) == -1);
 
 	// a layer with no sound is never held, even the loudest: the eight others are
-	layer_is (9, 0, 1.0f, 0);
+	layer_is (9, 0, 1.0f);
 	frame ();
 	TEST_CHECK (num_holds == S_HELD_VOICES && slot_of (10) == -1);
 	TEST_CHECK (slot_of (2) == -1 && slot_of (4) >= 0);			// layer 3 (0.2) is now among the loudest eight, layer 1 (0.1) not
@@ -266,7 +267,7 @@ static void test_choose_loudest (void)
 
 	// none of them has a sound: nothing is held
 	for (i = 0; i < 3; i++)
-		layer_is (i, 0, 1, 0);
+		layer_is (i, 0, 1);
 	frame ();
 	TEST_CHECK (num_holds == 0);
 	finish ();
@@ -280,7 +281,7 @@ static void test_choose_ties (void)
 	begin ();
 	fake_count = 9;
 	for (i = 0; i < 9; i++)
-		layer_is (i, i + 1, 0.5f, 0);
+		layer_is (i, i + 1, 0.5f);
 	frame ();
 	TEST_ASSERT (num_holds == S_HELD_VOICES);
 	for (i = 0; i < 8; i++)
@@ -288,11 +289,11 @@ static void test_choose_ties (void)
 	TEST_CHECK (slot_of (9) == -1);
 
 	for (i = 0; i < 9; i++)										// the same at volume 0
-		layer_is (i, i + 1, 0, 0);
+		layer_is (i, i + 1, 0);
 	frame ();
 	TEST_CHECK (num_holds == S_HELD_VOICES && slot_of (9) == -1 && hold_of (0)->gain == 0);
 
-	layer_is (8, 9, 0.001f, 0);									// the quietest that is not 0 beats the zeros
+	layer_is (8, 9, 0.001f);									// the quietest that is not 0 beats the zeros
 	frame ();
 	TEST_CHECK (num_holds == S_HELD_VOICES && slot_of (9) >= 0 && slot_of (8) == -1);
 	finish ();
@@ -307,8 +308,8 @@ static void test_slots_kept (void)
 	begin ();
 	fake_count = 9;
 	for (i = 0; i < 8; i++)
-		layer_is (i, i + 1, 0.9f - 0.01f * i, 0);
-	layer_is (8, 9, 0.1f, 0);
+		layer_is (i, i + 1, 0.9f - 0.01f * i);
+	layer_is (8, 9, 0.1f);
 	frame ();
 	for (i = 0; i < 8; i++)
 		TEST_CHECK (slot_of (i + 1) == i);
@@ -316,14 +317,14 @@ static void test_slots_kept (void)
 
 	// the held layers change their volumes, in another order: the slots stay
 	for (i = 0; i < 8; i++)
-		layer_is (i, i + 1, 0.2f + 0.01f * i, 0);
+		layer_is (i, i + 1, 0.2f + 0.01f * i);
 	frame ();
 	for (i = 0; i < 8; i++)
 		TEST_CHECK_ (slot_of (i + 1) == i, "layer %d on slot %d", i, slot_of (i + 1));
 
 	// layer 3 goes quiet (no sound): layer 8, now chosen, takes its slot and no other changes
-	layer_is (3, 0, 0, 0);
-	layer_is (8, 9, 0.1f, 0);
+	layer_is (3, 0, 0);
+	layer_is (8, 9, 0.1f);
 	frame ();
 	TEST_CHECK (num_holds == S_HELD_VOICES && slot_of (9) == 3 && slot_of (4) == -1);
 	for (i = 0; i < 8; i++)
@@ -332,8 +333,8 @@ static void test_slots_kept (void)
 
 	// layer 3 comes back the loudest: it is chosen, layer 8 (now the quietest) is not, and layer 3 takes the slot layer 8
 	// gives up
-	layer_is (3, 4, 1.0f, 0);
-	layer_is (8, 9, 0.05f, 0);
+	layer_is (3, 4, 1.0f);
+	layer_is (8, 9, 0.05f);
 	frame ();
 	TEST_CHECK (num_holds == S_HELD_VOICES && slot_of (9) == -1);
 	freed = slot_of (4);
@@ -344,13 +345,13 @@ static void test_slots_kept (void)
 
 	// every layer quiet but two: those two keep theirs, the rest give up theirs, and a later layer takes the lowest free
 	for (i = 0; i < 9; i++)
-		layer_is (i, 0, 0, 0);
-	layer_is (2, 3, 0.5f, 0);
-	layer_is (6, 7, 0.4f, 0);
+		layer_is (i, 0, 0);
+	layer_is (2, 3, 0.5f);
+	layer_is (6, 7, 0.4f);
 	frame ();
 	TEST_CHECK (num_holds == 2 && slot_of (3) == 2 && slot_of (7) == 6);
-	layer_is (0, 1, 0.3f, 0);
-	layer_is (8, 9, 0.2f, 0);
+	layer_is (0, 1, 0.3f);
+	layer_is (8, 9, 0.2f);
 	frame ();
 	TEST_CHECK (num_holds == 4 && slot_of (3) == 2 && slot_of (7) == 6 && slot_of (1) == 0 && slot_of (9) == 1);
 	finish ();
@@ -363,10 +364,10 @@ static void test_hold_arguments (void)
 {
 	begin ();
 	fake_count = 4;
-	layer_is (0, 5, 0.75f, 0);
-	layer_is (1, MAX_SOUNDS_FAKE - 1, 0.25f, 0);				// the table's last entry
-	layer_is (2, MAX_SOUNDS_FAKE, 0.5f, 0);						// one past the table: no sound, but still a layer
-	layer_is (3, 1000000, 0.125f, 0);
+	layer_is (0, 5, 0.75f);
+	layer_is (1, MAX_SOUNDS_FAKE - 1, 0.25f);				// the table's last entry
+	layer_is (2, MAX_SOUNDS_FAKE, 0.5f);						// one past the table: no sound, but still a layer
+	layer_is (3, 1000000, 0.125f);
 	frame ();
 	TEST_ASSERT (num_holds == 4);
 	TEST_CHECK (holds[0].slot == 0 && holds[0].sfx == fake_precache[5] && holds[0].gain == 0.75f && holds[0].pitch == 1);
@@ -409,7 +410,7 @@ static void test_pitch_held (void)
 	fake_count = 1;
 	for (i = 0; i < (int)(sizeof(cases) / sizeof(cases[0])); i++)
 	{
-		layer_is (0, 3, 1, 0);
+		layer_is (0, 3, 1);
 		fake_now[0].pitch = cases[i].pitch;
 		frame ();
 		TEST_CASE_ ("pitch %g", cases[i].pitch);
@@ -428,7 +429,7 @@ static void test_place_advance (void)
 
 	begin ();
 	fake_count = 1;
-	layer_is (0, 3, 1, 0);
+	layer_is (0, 3, 1);
 	for (i = 1; i <= 8; i++)
 	{
 		frame ();
@@ -439,7 +440,7 @@ static void test_place_advance (void)
 	// twice the pitch, half the frame time, and the frame that is a whole loop long
 	begin ();
 	fake_count = 1;
-	layer_is (0, 3, 1, 0);
+	layer_is (0, 3, 1);
 	fake_now[0].pitch = 2;
 	frame ();
 	TEST_CHECK (holds[0].place == 0x80000000u);
@@ -461,7 +462,7 @@ static void test_place_advance (void)
 	// a loop that starts at 200 of 1000 is 800 samples: a quarter second is 0.3125 of it
 	begin ();
 	fake_count = 1;
-	layer_is (0, 3, 1, 0);
+	layer_is (0, 3, 1);
 	fake_cache[3].loopstart = 200;
 	frame ();
 	TEST_CHECK (holds[0].place == 0x50000000u);
@@ -484,8 +485,8 @@ static void test_place_advance (void)
 	// each layer has its own place, by its own sound's loop and its own pitch
 	begin ();
 	fake_count = 2;
-	layer_is (0, 3, 1, 0);
-	layer_is (1, 4, 1, 0);
+	layer_is (0, 3, 1);
+	layer_is (1, 4, 1);
 	fake_now[1].pitch = 2;
 	fake_cache[4].length = 500;									// half the loop: twice as far
 	frame ();
@@ -507,13 +508,13 @@ static void test_place_unheld (void)
 	begin ();
 	fake_count = 9;
 	for (i = 0; i < 8; i++)
-		layer_is (i, i + 1, 0.9f, 0);
-	layer_is (8, 9, 0.1f, 0);
+		layer_is (i, i + 1, 0.9f);
+	layer_is (8, 9, 0.1f);
 	frame ();
 	frame ();
 	frame ();
 	TEST_CHECK (num_holds == 8 && slot_of (9) == -1);
-	layer_is (0, 1, 0.01f, 0);									// layer 8 is now louder than layer 0: chosen
+	layer_is (0, 1, 0.01f);									// layer 8 is now louder than layer 0: chosen
 	frame ();
 	TEST_CHECK (slot_of (9) == 0 && slot_of (1) == -1);
 	TEST_CHECK_ (hold_of (0)->place == quarters (4), "place %#x", hold_of (0)->place);
@@ -522,8 +523,8 @@ static void test_place_unheld (void)
 	// a layer with no sound moves nowhere; one whose sound has no samples keeps its place
 	begin ();
 	fake_count = 2;
-	layer_is (0, 3, 1, 0);
-	layer_is (1, 4, 0.5f, 0);
+	layer_is (0, 3, 1);
+	layer_is (1, 4, 0.5f);
 	frame ();
 	TEST_CHECK (holds[0].place == QUARTER && holds[1].place == QUARTER);
 	fake_sfx[3].cache = NULL;									// the sound does not load
@@ -534,10 +535,10 @@ static void test_place_unheld (void)
 	fake_cache[4].length = LENGTH;
 	frame ();
 	TEST_CHECK (holds[0].place == quarters (2) && holds[1].place == quarters (2));
-	layer_is (0, 0, 1, 0);										// no sound: no move, nothing held
+	layer_is (0, 0, 1);										// no sound: no move, nothing held
 	frame ();
 	TEST_CHECK (num_holds == 1);
-	layer_is (0, 3, 1, 0);										// layer 0 did not move while it had no sound
+	layer_is (0, 3, 1);										// layer 0 did not move while it had no sound
 	frame ();
 	TEST_CHECK (holds[0].place == quarters (3) && holds[1].place == quarters (4));
 	fake_cache[3].length = -5;									// a sound of no length keeps the place
@@ -568,68 +569,53 @@ static void test_place_unheld (void)
 
 // ---- the entity ----
 
-// the entity whose own loop sound a layer plays is named while that layer plays; S_AddLoopSounds leaves it out
+// the entity whose loop sound the layers play is the one the presentation names, each frame, whatever becomes of its
+// layer; S_AddLoopSounds leaves that loop out
 static void test_voice_entity (void)
 {
 	int		i;
 
 	begin ();
 	fake_count = 2;
-	cl_entities[5].current.sound = 12;
-	layer_is (0, 12, 0.5f, 5);									// the entity's own loop sound
-	layer_is (1, 7, 0.5f, 0);									// a movement value's
+	layer_is (0, 12, 0.5f);										// the entity's own loop sound
+	layer_is (1, 7, 0.5f);										// a movement value's
+	frame ();
+	TEST_CHECK (num_holds == 2 && S_ModuleVoiceEntity () == 0);	// the presentation names none
+
+	fake_loop_entity = 5;
 	frame ();
 	TEST_CHECK (num_holds == 2 && S_ModuleVoiceEntity () == 5);
-
 	frame ();													// each frame names it again
 	TEST_CHECK (S_ModuleVoiceEntity () == 5);
-	layer_is (0, 0, 1, 0);
+
+	layer_is (0, 0, 0);											// the layer is off or has no sound this frame
 	frame ();
-	TEST_CHECK (S_ModuleVoiceEntity () == 0);					// the layer is gone: nothing to leave out
-	layer_is (0, 12, 0.5f, 5);
+	TEST_CHECK (num_holds == 1 && S_ModuleVoiceEntity () == 5);
+	layer_is (0, 12, 0);											// silent
+	frame ();
+	TEST_CHECK (S_ModuleVoiceEntity () == 5);
+	fake_sfx[12].cache = NULL;									// its sound does not load
+	frame ();
+	TEST_CHECK (S_ModuleVoiceEntity () == 5);
+	fake_sfx[12].cache = &fake_cache[12];
+	layer_is (0, MAX_SOUNDS_FAKE, 0.5f);							// its sound is past the level's table
 	frame ();
 	TEST_CHECK (S_ModuleVoiceEntity () == 5);
 
-	cl_entities[5].current.sound = 13;							// the entity's sound changed under the layer's
-	frame ();
-	TEST_CHECK (S_ModuleVoiceEntity () == 0);
-	layer_is (0, 13, 0.5f, 5);
-	frame ();
-	TEST_CHECK (S_ModuleVoiceEntity () == 5);
-	cl_entities[5].current.sound = 0;							// the entity plays none
-	frame ();
-	TEST_CHECK (S_ModuleVoiceEntity () == 0);
-	cl_entities[5].current.sound = 12;
-	layer_is (0, 12, 0.5f, 5);
-
-	fake_plays = false;											// the pool does not play it (no samples): the loop plays
-	frame ();
-	TEST_CHECK (num_holds == 2 && S_ModuleVoiceEntity () == 0);
-	fake_plays = true;
-	frame ();
-	TEST_CHECK (S_ModuleVoiceEntity () == 5);
-
-	layer_is (0, 12, 0.5f, 0);									// a layer that names no entity
-	frame ();
-	TEST_CHECK (S_ModuleVoiceEntity () == 0);
-
-	// a layer that is not chosen (eight louder) names none
+	// the layer is left out (eight louder)
 	fake_count = 9;
 	for (i = 1; i < 9; i++)
-		layer_is (i, 7, 0.9f, 0);
-	layer_is (0, 12, 0.1f, 5);
+		layer_is (i, 7, 0.9f);
+	layer_is (0, 12, 0.1f);
 	frame ();
-	TEST_CHECK (num_holds == S_HELD_VOICES && slot_of (12) == -1 && S_ModuleVoiceEntity () == 0);
-	layer_is (0, 12, 0.95f, 5);
-	frame ();
-	TEST_CHECK (S_ModuleVoiceEntity () == 5);
+	TEST_CHECK (num_holds == S_HELD_VOICES && slot_of (12) == -1 && S_ModuleVoiceEntity () == 5);
 
-	// the entity's index past the entity table's lowest: the last player entity
-	fake_count = 1;
-	cl_entities[MAX_CLIENTS].current.sound = 15;
-	layer_is (0, 15, 1, MAX_CLIENTS);
+	fake_loop_entity = MAX_CLIENTS;								// the last player entity
 	frame ();
 	TEST_CHECK (S_ModuleVoiceEntity () == MAX_CLIENTS);
+	fake_loop_entity = 0;										// the entity left the frame: none
+	frame ();
+	TEST_CHECK (S_ModuleVoiceEntity () == 0);
 	finish ();
 }
 
@@ -645,9 +631,9 @@ static void test_let_go (void)
 	{
 		begin ();
 		fake_count = 2;
-		cl_entities[5].current.sound = 12;
-		layer_is (0, 12, 1, 5);
-		layer_is (1, 7, 0.5f, 0);
+		fake_loop_entity = 5;
+		layer_is (0, 12, 1);
+		layer_is (1, 7, 0.5f);
 		frame ();
 		frame ();
 		TEST_CASE_ ("guard %d", i);
@@ -692,8 +678,8 @@ static void test_state_resized (void)
 
 	begin ();
 	fake_count = 2;
-	layer_is (0, 3, 1, 0);
-	layer_is (1, 4, 0.5f, 0);
+	layer_is (0, 3, 1);
+	layer_is (1, 4, 0.5f);
 	frame ();
 	frame ();
 	TEST_CHECK (z_blocks == 1 && holds[0].place == quarters (2) && slot_of (3) == 0 && slot_of (4) == 1);
@@ -701,14 +687,14 @@ static void test_state_resized (void)
 	fake_table = 1;												// another table of the same count
 	frame ();
 	TEST_CHECK (z_blocks == 1 && holds[0].place == QUARTER && slot_of (3) == 0);
-	layer_is (0, 3, 0.1f, 0);									// slots are given again in order
-	layer_is (1, 4, 0.9f, 0);
+	layer_is (0, 3, 0.1f);									// slots are given again in order
+	layer_is (1, 4, 0.9f);
 	fake_table = 0;
 	frame ();
 	TEST_CHECK (z_blocks == 1 && holds[0].place == QUARTER && slot_of (3) == 0 && slot_of (4) == 1);
 
 	fake_count = 3;												// the same table with one layer more
-	layer_is (2, 5, 0.5f, 0);
+	layer_is (2, 5, 0.5f);
 	frame ();
 	TEST_CHECK (z_blocks == 1 && num_holds == 3 && holds[0].place == QUARTER && holds[2].place == QUARTER);
 	frame ();
@@ -723,7 +709,7 @@ static void test_state_resized (void)
 	TEST_CHECK (z_blocks == 0 && num_holds == 0);
 	fake_count = 12;											// the largest table the fake has
 	for (i = 0; i < 12; i++)
-		layer_is (i, 1 + i, 0.5f + 0.01f * i, 0);
+		layer_is (i, 1 + i, 0.5f + 0.01f * i);
 	frame ();
 	TEST_CHECK (z_blocks == 1 && num_holds == S_HELD_VOICES);
 	finish ();

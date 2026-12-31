@@ -5101,8 +5101,8 @@ def kpnp_vehicle_voice() -> Scene:
     (Scene.capture: s_capture, hashed into the hash file). The stub game gives the rider's entity a loop sound, a short
     looped sound whose loop starts past its first sample (the engine layer, on the entity's loop sound), and movement
     value 3 the skid's sound (the skid layer); the player drives as in kpnp_vehicle_bike, so the engine's pitch sweeps
-    with its speed and the skid's volume follows the slip. Then the entity's loop sound changes (the engine layer
-    starts again on the new sound while the old one fades), value 3 is cleared (the skid layer lets go), and the player
+    with its speed and the skid's volume follows the slip. Then the entity's loop sound changes (the new sound starts
+    at the same share of its loop while the old one fades), value 3 is cleared (the skid layer lets go), and the player
     leaves the module's movement type (the engine layer lets go and the entity's loop sound plays as any other). The
     prediction misses nothing. The twin is the local protocol 32 client (its play is not captured)."""
     s = vehicle_drive(kpnp_vehicle_voice, PM_BIKE)

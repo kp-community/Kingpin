@@ -19,13 +19,16 @@ See the GNU General Public License for more details.
  * Each frame, S_UpdateModuleVoices (from S_Update, before S_AddLoopSounds) asks CL_ModulePresent for the client's own
  * player's layers, evaluates each (CL_PresentLayer) and holds the loudest S_HELD_VOICES of them in the set pool
  * (S_SetHoldVoice, snd_setplay.c): looped, unspatialized, at the frame's pitch and volume. A layer keeps its slot while
- * it is held. Every layer's place in its loop moves on at its pitch, heard or not, and a layer that starts again
+ * it is held, and a slot that is not held lets go (the pool does it when a frame passes without the call).
+ *
+ * Every layer that has a sound moves its place in its loop on at its pitch, held or not, and a layer that starts again
  * starts there, so the layers stay in step. A layer's sound is an entry of the level's sound table; it is loaded on
- * demand as an entity's loop sound is, and one that is not in the table, does not load or has no samples is silent. A
- * slot that is not held lets go (the pool does it when a frame passes without the call). S_ModuleVoiceEntity names
- * the entity whose own loop sound is one of the layers, which S_AddLoopSounds then leaves out while that layer plays,
- * so the sound is not played twice. The cut-off (a layer's lowpass) is not played: this client has no filter for
- * each voice.
+ * demand as an entity's loop sound is, and one that is not in the table, does not load or has no samples is silent and
+ * keeps its place.
+ *
+ * S_ModuleVoiceEntity names the entity whose own loop sound the layers play in its place (CL_PresentLoopEntity).
+ * S_AddLoopSounds leaves that loop out whether the layer is heard or not, so the layer's volume alone says how loud
+ * the sound is. The cut-off (a layer's lowpass) is not played: this client has no filter for each voice.
  *
  * A layer's sound may change from one frame to the next (the entity's loop sound or the movement value changed). The
  * pool then starts the new sound at the same share of its loop as the old one had reached and cross-fades the two. The
@@ -48,13 +51,13 @@ typedef struct
 
 static struct
 {
-	const kpm_layer_t	*layers;	// the entry's layers table the block was sized for (NULL: none)
+	const kpm_layer_t	*layers;	// the entry's layers table that state was made for; NULL: none
 	int					count;
 	slayer_t			*state;		// count of them
-	int					voice_entity;	// this frame's entity whose loop sound a held layer plays; 0: none
+	int					voice_entity;	// this frame's entity whose loop sound the layers play in its place; 0: none
 } s_layers;
 
-// the sound table's entry of a layer (the pool loads it, and plays nothing of one with no samples); NULL: silent
+// the level's sound of that index, which the pool loads; NULL: the index is not in the sound table
 static sfx_t *S_VoiceSound (int index)
 {
 	if (index <= 0 || index >= CL_TableSize (RT_SOUNDS))
@@ -62,7 +65,8 @@ static sfx_t *S_VoiceSound (int index)
 	return cl.sound_precache[index];
 }
 
-// the layers' states for a table of count layers, fresh when the block was sized for another (none: NULL)
+// the states of the count layers of a table: last frame's while the table and count are the same, else new ones;
+// NULL: no layers
 static slayer_t *S_VoiceState (const kpm_layer_t *layers, int count)
 {
 	int		i;
@@ -79,7 +83,7 @@ static slayer_t *S_VoiceState (const kpm_layer_t *layers, int count)
 	return s_layers.state;
 }
 
-// a layer's place moves on by dt seconds at pitch through its sound's loop; a sound that does not load keeps it
+// moves s's place on by dt seconds at pitch through sfx's loop; it stays when sfx is NULL or has no samples
 static void S_VoiceAdvance (slayer_t *s, sfx_t *sfx, float pitch, float dt)
 {
 	sfxcache_t	*sc = sfx ? S_LoadSound (sfx) : NULL;
@@ -90,7 +94,7 @@ static void S_VoiceAdvance (slayer_t *s, sfx_t *sfx, float pitch, float dt)
 		return;
 	loop = S_HoldLoop (sc->loopstart, sc->length);
 	turns = fmod ((double)pitch * dt * dma.speed / (sc->length - loop), 1.0) * 4294967296.0;
-	s->place += turns < 4294967296.0 ? (unsigned)turns : 0;
+	s->place += turns < 4294967296.0 ? (unsigned)turns : 0;		// an infinite dt gives no number: no move
 }
 
 // marks the loudest S_HELD_VOICES of the count layers that have a sound, the earlier first among equals
@@ -112,7 +116,7 @@ static void S_VoiceChoose (slayer_t *state, int count)
 	}
 }
 
-// gives each chosen layer of the count that has no slot one that no chosen layer keeps; the others give theirs up
+// a chosen layer keeps its slot or takes a free one; a layer that is not chosen gives its slot up
 static void S_VoiceSlots (slayer_t *state, int count)
 {
 	qboolean	taken[S_HELD_VOICES] = { false };
@@ -136,37 +140,36 @@ static void S_VoiceSlots (slayer_t *state, int count)
 	}
 }
 
-// the layer s on its slot; whether it plays its entity's own loop sound
-static qboolean S_VoicePlay (const slayer_t *s)
-{
-	int		entity_sound = s->now.entity ? cl_entities[s->now.entity].current.sound : 0;
-
-	return S_SetHoldVoice (s->slot, S_VoiceSound (s->now.sound), s->now.pitch, s->now.volume, s->place)
-		&& entity_sound && s->now.sound == entity_sound;
-}
-
 // evaluates p's layers, each pitch held to the mixer's range, moves each one's place on by dt seconds at that pitch and
 // holds the loudest
 static void S_VoiceHold (const clpresent_t *p, slayer_t *state, float dt)
 {
-	float	*pitch;
-	int		i;
+	slayer_t	*s;
+	int			i;
 
 	for (i = 0; i < p->num_layers; i++)
 	{
-		CL_PresentLayer (p, i, &state[i].now);
-		pitch = &state[i].now.pitch;
-		*pitch = *pitch < S_HOLD_MIN_PITCH ? S_HOLD_MIN_PITCH : *pitch > S_HOLD_MAX_PITCH ? S_HOLD_MAX_PITCH : *pitch;
-		S_VoiceAdvance (&state[i], S_VoiceSound (state[i].now.sound), state[i].now.pitch, dt);
+		s = &state[i];
+		CL_PresentLayer (p, i, &s->now);
+		if (s->now.pitch < S_HOLD_MIN_PITCH)
+			s->now.pitch = S_HOLD_MIN_PITCH;
+		else if (s->now.pitch > S_HOLD_MAX_PITCH)
+			s->now.pitch = S_HOLD_MAX_PITCH;
+		S_VoiceAdvance (s, S_VoiceSound (s->now.sound), s->now.pitch, dt);
 	}
+
 	S_VoiceChoose (state, p->num_layers);
 	S_VoiceSlots (state, p->num_layers);
 	for (i = 0; i < p->num_layers; i++)
-		if (state[i].chosen && S_VoicePlay (&state[i]))
-			s_layers.voice_entity = state[i].now.entity;
+	{
+		s = &state[i];
+		if (s->chosen)
+			S_SetHoldVoice (s->slot, S_VoiceSound (s->now.sound), s->now.pitch, s->now.volume, s->place);
+	}
 }
 
-// the guards of S_AddLoopSounds apply; with any of them, or no module, every layer is let go
+// every layer is let go while S_AddLoopSounds plays nothing (not in the game, paused, the sounds not ready) and while
+// no module presents the player
 void S_UpdateModuleVoices (void)
 {
 	clpresent_t	p;
@@ -178,6 +181,7 @@ void S_UpdateModuleVoices (void)
 		S_VoiceState (NULL, 0);
 		return;
 	}
+	s_layers.voice_entity = CL_PresentLoopEntity (&p);
 	state = S_VoiceState (p.layers, p.num_layers);
 	if (state)
 		S_VoiceHold (&p, state, cls.frametime);

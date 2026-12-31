@@ -1036,8 +1036,8 @@ static int S_SetSampleAt (const sfxcache_t *sc, int stride, int c, long long i)
 	return ((const short *)sc->data)[i * stride + c];
 }
 
-// a sample for the interpolation: 0 outside the file; with loop >= 0 (a looping voice) positions past the end return to the loop start
-// and the one before the first is the last
+// a sample for the interpolation: 0 outside the file. With loop >= 0 (a looping voice) a position past the end returns to the loop
+// start, and in a loop of the whole sound the one before the first is the last
 static float S_SetTap (const sfxcache_t *sc, int stride, int c, long long i, int loop)
 {
 	int		len = sc->length;
@@ -1069,7 +1069,7 @@ static int S_SetRound (float f)
 	return (int)floor (f + 0.5f);
 }
 
-// a held voice's step moves in equal parts to its target over a block of count samples (no steps in pitch)
+// what a held voice's step changes by each sample to reach its target over a block of count samples; 0: not held
 static long long S_SetHoldRamp (const setvoice_t *v, int count)
 {
 	if (!v->hold || count <= 0)
@@ -1328,21 +1328,24 @@ static void S_SetHoldSweep (void)
 	}
 }
 
-// a new held voice of the rider's own at the 32.32 position fpos, its gain rising from 0 over ramp samples; NULL: no
-// sound samples, or no voice free in the held part (which cannot happen: a slot never has more than two)
-static setvoice_t *S_SetHoldStart (int slot, sfx_t *sfx, unsigned long long fpos, int ramp)
+// a new voice of the player's own holds the slot, its gain rising from 0 over ramp samples. It starts at place (a 0.32
+// share of its loop), or at the share of its loop that from, the slot's voice it takes over from, has reached. NULL: a
+// sound without samples (a voice is always free: a slot never has more than two)
+static setvoice_t *S_SetHoldStart (int slot, sfx_t *sfx, const setvoice_t *from, unsigned place, int ramp)
 {
 	setvoice_t	*v;
 	sfxcache_t	*sc = S_LoadSound (sfx);
-	int			i;
+	sfxcache_t	*fc = from ? S_LoadSound (from->ch.sfx) : NULL;
+	int			i, loop;
 
-	if (!sc || sc->length <= 0)
+	if (!sc || sc->length <= 0 || (from && !fc))
 		return NULL;
 	for (i = SET_POOL_SETS; i < MAX_SETVOICES; i++)
 		if (!s_setvoices[i].ch.sfx)
 			break;
 	if (i == MAX_SETVOICES)
 		return NULL;
+	loop = S_HoldLoop (sc->loopstart, sc->length);
 	v = &s_setvoices[i];
 	memset (v, 0, sizeof(*v));
 	v->ch.sfx = sfx;
@@ -1354,37 +1357,23 @@ static setvoice_t *S_SetHoldStart (int slot, sfx_t *sfx, unsigned long long fpos
 	v->serial = ++s_setserial;
 	v->cutfade = S_SetSamples (SET_HOLD_FADE_MS);
 	v->hold = slot + 1;
-	v->loop = S_HoldLoop (sc->loopstart, sc->length);
+	v->loop = loop;
 	v->pitched = 1;
-	v->fpos = fpos;
+	v->fpos = from ? S_HoldPhase (from->fpos, from->loop, fc->length, loop, sc->length)
+		: S_HoldPlace (place, loop, sc->length);
 	v->gramp = ramp;
 	S_Spatialize (&v->ch);
 	return v;
 }
 
-// the held voice from of a slot changes its sound: a new voice starts at the same share of its loop and rises over
-// SET_HOLD_FADE_MS while from fades out over the same time; NULL (from fades out all the same): the new sound has no samples
+// the slot's held voice from changes its sound: a new voice rises over SET_HOLD_FADE_MS at the same share of its loop
+// while from fades out over the same time. NULL (from fades out all the same): the new sound has no samples
 static setvoice_t *S_SetHoldSwap (int slot, setvoice_t *from, sfx_t *sfx)
 {
-	sfxcache_t	*fc = S_LoadSound (from->ch.sfx);
-	sfxcache_t	*sc = S_LoadSound (sfx);
-	setvoice_t	*v = NULL;
+	setvoice_t	*v = S_SetHoldStart (slot, sfx, from, 0, S_SetSamples (SET_HOLD_FADE_MS));
 
-	if (fc && sc && sc->length > 0)
-		v = S_SetHoldStart (slot, sfx, S_HoldPhase (from->fpos, from->loop, fc->length, S_HoldLoop (sc->loopstart, sc->length), sc->length),
-			S_SetSamples (SET_HOLD_FADE_MS));
 	S_SetReleaseVoice (from);
 	return v;
-}
-
-// the 32.32 position place (a 0.32 share of the loop) of sfx's loop; 0 for a sound that does not load
-static unsigned long long S_SetHoldPlace (sfx_t *sfx, unsigned place)
-{
-	sfxcache_t	*sc = S_LoadSound (sfx);
-
-	if (!sc || sc->length <= 0)
-		return 0;
-	return S_HoldPlace (place, S_HoldLoop (sc->loopstart, sc->length), sc->length);
 }
 
 // a held voice is asked to play: a sound, with a pitch and a gain in range
@@ -1393,31 +1382,31 @@ static qboolean S_SetHoldWanted (const sfx_t *sfx, float pitch, float gain)
 	return sfx && pitch >= S_HOLD_MIN_PITCH && pitch <= S_HOLD_MAX_PITCH && gain >= 0.0f && gain <= 1.0f;
 }
 
-qboolean S_SetHoldVoice (int slot, sfx_t *sfx, float pitch, float gain, unsigned place)
+void S_SetHoldVoice (int slot, sfx_t *sfx, float pitch, float gain, unsigned place)
 {
 	setvoice_t		*v;
 	holdaction_t	action;
 	int				q;
 
 	if ((unsigned)slot >= S_HELD_VOICES || !sound_started)
-		return false;
+		return;
 	v = S_SetHoldFind (slot);
 	action = S_HoldAction (v != NULL, v && v->ch.sfx == sfx, S_SetHoldFading (slot), S_SetHoldWanted (sfx, pitch, gain));
 	if (action == HOLD_NONE || action == HOLD_RELEASE)
 	{
 		if (v)
 			S_SetReleaseVoice (v);
-		return false;
+		return;
 	}
 	s_holdmark[slot] = 1;
 	if (action == HOLD_WAIT)
-		return true;
+		return;
 	if (!v)
-		v = S_SetHoldStart (slot, sfx, S_SetHoldPlace (sfx, place), SET_GAIN_RAMP);
+		v = S_SetHoldStart (slot, sfx, NULL, place, SET_GAIN_RAMP);
 	else if (action == HOLD_SWAP)
 		v = S_SetHoldSwap (slot, v, sfx);
 	if (!v)
-		return false;
+		return;
 	v->step_to = S_SetStep (pitch);
 	if (action != HOLD_KEEP)
 		v->step = v->step_to;
@@ -1428,7 +1417,6 @@ qboolean S_SetHoldVoice (int slot, sfx_t *sfx, float pitch, float gain, unsigned
 		if (v->gramp < SET_GAIN_RAMP)
 			v->gramp = SET_GAIN_RAMP;
 	}
-	return true;
 }
 
 // S_Update, after the stock channels: respatialize; a voice that went silent ends (as a stock channel does)
