@@ -1101,7 +1101,10 @@ void SV_KpnpShutdown (qboolean reconnect)
 	svk = NULL;
 	svk_level = false;
 	svk_remote = false;
+	svk_num_entries = 0;
+	svk_code_entry = -1;
 	num_closing = 0;
+	SV_FilesClear ();
 }
 
 // the level is sent to every client that has said hello, which enters it again with the library's ENTER; the line of a

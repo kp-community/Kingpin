@@ -56,6 +56,7 @@ char			fake_close_text[MAX_STRING_CHARS];
 kpnp_result		fake_begin_result = KPNP_E_STATE;
 int				fake_manifest_calls;
 int				fake_files_builds;
+int				fake_files_clears;
 
 static int		fake_event_next;	// the index in fake_events of the next event to hand out
 qboolean		fake_module;
@@ -642,6 +643,7 @@ const sv_file_t *SV_FileOf (unsigned entry)
 
 void SV_FilesClear (void)
 {
+	fake_files_clears++;
 }
 
 qboolean SV_FileSendable (const char *name)

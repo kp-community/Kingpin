@@ -62,6 +62,7 @@ static void setup (void)
 	fake_begin_result = KPNP_E_STATE;
 	fake_manifest_calls = 0;
 	fake_files_builds = 0;
+	fake_files_clears = 0;
 	memset (&fake_ack, 0, sizeof(fake_ack));
 	memset (&net_from, 0, sizeof(net_from));
 	net_from.type = NA_LOOPBACK;
@@ -549,22 +550,40 @@ static void declare_level (void)
 	SV_KpnpLevel ("", "q2dm1", "a title", 25);
 }
 
-// a server only its own player can join (sv_kpnp 0) makes no file list for a level and declares none: its player reads
-// the server's own files. One other machines may join (sv_kpnp 1, two slots) makes the list and declares it.
+// a server only its own player can join (sv_kpnp 0, or one slot even with sv_kpnp 1) makes no file list for a level,
+// declares none and clears any list kept before: its player reads the server's own files. One other machines may join
+// (sv_kpnp 1, two slots) makes the list and declares it; shutting down clears it.
 static void test_file_list (void)
 {
 	setup ();
+	fake_files_clears = 0;
 	declare_level ();
-	TEST_CHECK (fake_files_builds == 0 && fake_manifest_calls == 0);
-	TEST_MSG ("local only: %d builds, %d declarations", fake_files_builds, fake_manifest_calls);
+	TEST_CHECK (fake_files_builds == 0 && fake_manifest_calls == 0 && fake_files_clears == 1);
+	TEST_MSG ("sv_kpnp 0: %d builds, %d declarations, %d clears",
+		fake_files_builds, fake_manifest_calls, fake_files_clears);
+
+	setup ();
+	SV_KpnpShutdown (false);
+	Cvar_Get ("sv_kpnp", "0", 0)->value = 1;
+	maxclients->value = 1;
+	SV_KpnpStart (true);
+	fake_files_clears = 0;
+	declare_level ();
+	TEST_CHECK (fake_files_builds == 0 && fake_manifest_calls == 0 && fake_files_clears == 1);
+	TEST_MSG ("one slot: %d builds, %d declarations, %d clears",
+		fake_files_builds, fake_manifest_calls, fake_files_clears);
 
 	setup ();
 	SV_KpnpShutdown (false);
 	Cvar_Get ("sv_kpnp", "0", 0)->value = 1;
 	SV_KpnpStart (true);
+	fake_files_clears = 0;
 	declare_level ();
-	TEST_CHECK (fake_files_builds == 1 && fake_manifest_calls == 1);
-	TEST_MSG ("remote: %d builds, %d declarations", fake_files_builds, fake_manifest_calls);
+	TEST_CHECK (fake_files_builds == 1 && fake_manifest_calls == 1 && fake_files_clears == 0);
+	TEST_MSG ("remote: %d builds, %d declarations, %d clears",
+		fake_files_builds, fake_manifest_calls, fake_files_clears);
+	SV_KpnpShutdown (false);
+	TEST_CHECK (fake_files_clears == 1);
 	Cvar_Get ("sv_kpnp", "0", 0)->value = 0;
 }
 
