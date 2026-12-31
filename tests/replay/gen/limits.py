@@ -141,7 +141,8 @@ def inline_buckets() -> bytes:
 # index stream in, and the whole of that stream
 IBO_HALF = 4 * 1024 * 1024 // 12
 IBO_LIMIT = 8 * 1024 * 1024 // 12
-# the first large bucket of world_ibo_groups: with the backdrop's seven quads and A (16 triangles), IBO_HALF exactly
+# the first large bucket of world_ibo_groups: with the backdrop's seven quads and A (16 triangles) it makes IBO_HALF
+# triangles exactly
 IBO_GROUP = IBO_HALF - 16
 QUAD = 2  # the triangles of a quad
 IBO_TRIANGLES = 250  # a polygon of 252 corners

@@ -30,7 +30,8 @@ PLAIN = "left to right: A, a 349509-triangle block, a 349526-triangle block, C, 
     logs=["world vertex buffer: 2807 surfaces, 704667 vertices"],
 )
 def world_ibo_groups(s: Scene) -> None:
-    """two large buckets at the 4 MB groups (349,525 triangles) the renderer once wrote its index stream in: the
+    """two large buckets either side of 4 MB of indices (349,525 triangles), the size of the groups the renderer once
+    wrote its index stream in: the
     backdrop's seven buckets, A and a bucket of 349,509 triangles make 349,525 triangles (16 + 349,509), and the next
     bucket (349,526 triangles) is over 4 MB by itself; every bucket is one draw, eleven in all (C the last), on the page
     program (r_worldshader 0) and on the world shader"""

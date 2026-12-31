@@ -457,21 +457,23 @@ def _door(
     return d0, d1, first_node, len(b.faces) - first_face
 
 
-def box_tree(b: Bsp, d0: Vec, d1: Vec, faces: Sequence[int]) -> int:
-    """the tree of an inline model that is a box from d0 to d1: a solid leaf with the box's brush inside, an empty leaf
-    outside, and a node for each of its six faces (the caller's, in the order -x, +x, -y, +y, -z, +z), which is what a
-    dynamic light marks. Returns its first node"""
-    outside = b.leaf(0, -1, 0, d0, d1, faces=[])
-    solid = b.leaf(CONTENTS_SOLID, -1, 0, d0, d1, faces=[])
-    b.leaf_brushes[solid] = [b.brush(d0, d1)]
-    dn = [
-        b.node(axis, d, d0, d1, [faces[2 * axis + k]]) for axis in range(3) for k, d in enumerate((d0[axis], d1[axis]))
+def box_tree(b: Bsp, mins: Vec, maxs: Vec, faces: Sequence[int]) -> int:
+    """the tree of an inline model that is a box from mins to maxs: a solid leaf with the box's brush inside, an empty
+    leaf outside, and one node for each of the caller's six faces (in the order -x, +x, -y, +y, -z, +z). A dynamic
+    light marks the face its node holds. Returns the first node"""
+    outside = b.leaf(0, -1, 0, mins, maxs, faces=[])
+    solid = b.leaf(CONTENTS_SOLID, -1, 0, mins, maxs, faces=[])
+    b.leaf_brushes[solid] = [b.brush(mins, maxs)]
+    nodes = [
+        b.node(axis, d, mins, maxs, [faces[2 * axis + k]])
+        for axis in range(3)
+        for k, d in enumerate((mins[axis], maxs[axis]))
     ]
-    for k, n in enumerate(dn):
+    for k, n in enumerate(nodes):
         inner_front = k % 2 == 0
-        nxt = dn[k + 1] if k + 1 < len(dn) else -(solid + 1)
+        nxt = nodes[k + 1] if k + 1 < len(nodes) else -(solid + 1)
         b.nodes[n].children = [nxt, -(outside + 1)] if inner_front else [-(outside + 1), nxt]
-    return dn[0]
+    return nodes[0]
 
 
 DOOR_BOX: tuple[Vec, Vec] = ((248, 96, 0), (264, 160, 96))  # the door's bounds (_door)

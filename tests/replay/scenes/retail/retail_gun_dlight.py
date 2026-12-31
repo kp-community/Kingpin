@@ -19,15 +19,16 @@ VIEW: View = {"org": (-328, 1384, 302), "ang": (0, 0, 0)}  # kpdm1's player star
 # a warm light beside the eye and a little ahead of it, on its right (-y) or on its left (+y)
 RIGHT: Light = ((-280, 1288, 302), (1.0, 0.7, 0.3), 300.0)
 LEFT: Light = ((-280, 1480, 302), (1.0, 0.7, 0.3), 300.0)
-GUN_REGION = (320, 256, 640, 480)  # the bottom right quarter of the frame, where the gun is drawn
+GUN_REGION = (320, 256, 640, 480)  # the bottom right of the frame, where the gun is drawn
 
 
 @scene("picture", [1, 2, 3], game="retail", differ=[(1, 2, GUN_REGION), (2, 3, GUN_REGION)])
 def retail_gun_dlight(s: Scene) -> None:
     """the original game's tommy gun as the engine sends the player's gun, in kpdm1's street, lit by directional model
     lighting (RF2_DIR_LIGHTS, r_directional_lighting 1). Frame 1: no dynamic light. Frame 2: a warm light (radius 300)
-    on the eye's right, which lights the gun from that side and the street's faces near it, rebuilt into the dynamic
-    lightmap page. Frame 3: the same light on the left"""
+    on the eye's right lights the gun from that side, and the street's faces near it, whose lightmaps are rebuilt into
+    the dynamic page. Frame 3: the same light on the left. The gun's part of the frame must differ from frame 1 to 2 and
+    from 2 to 3"""
     s.begin("kpdm1")
     parts = [s.model(f"models/weapons/v_tomgun/{p}.mdx") for p in ("tomgun", "lhand", "rhand")]
     map_end(s, "st")

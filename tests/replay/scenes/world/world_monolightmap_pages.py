@@ -19,9 +19,10 @@ from scenes.common import BELOW_CAPTION, RF_TRANSLUCENT, caption, room, scene
 
 VIEW: View = {"org": glassroom.EYE, "ang": (0, 0, 0)}
 FORMATS = ("0", "L", "I", "A", "C")  # gl_monolightmap's values, in the order played
-# a cool light in front of the dynamic panel: blue is its brightest part, so a one-channel page reads it otherwise
+# a cool light in front of the dynamic panel: blue is its brightest part, so a one-channel page shows it differently
+# from a colour page
 LIGHT = glassroom.light_in_front("dynamic", (0.4, 0.6, 1.0), 100.0)
-# what each format's frames show, in order; the warm-up is not saved
+# each format's frames in order, with the end of each one's caption; the warm-up is not saved
 SHOTS = {
     "warm-up": "warm-up",
     "plain": "",
@@ -39,28 +40,28 @@ def number(fmt: str, shot: str) -> int:
 
 
 def assertions() -> list[DifferPair]:
-    """each format but A (its pages read black whatever the light) must change with the dynamic light, the style and
-    gl_lightmap 1, and L's pages must read the warm panels otherwise than format 0's"""
+    """every format but A (its pages are black whatever the light) must change with the dynamic light, with the style
+    and with gl_lightmap 1; the warm wall panel must look different on L's pages and on format 0's"""
     out: list[DifferPair] = []
     for fmt in FORMATS:
         if fmt != "A":
-            out.append((number(fmt, "plain"), number(fmt, "dlight"), glassroom.rect("dynamic")))
-            out.append((number(fmt, "plain"), number(fmt, "style"), glassroom.rect("switched")))
+            out.append((number(fmt, "plain"), number(fmt, "dlight"), glassroom.screen_rect("dynamic")))
+            out.append((number(fmt, "plain"), number(fmt, "style"), glassroom.screen_rect("switched")))
             out.append((number(fmt, "plain"), number(fmt, "lightmap"), BELOW_CAPTION))
-    out.append((number("0", "plain"), number("L", "plain"), glassroom.rect("wall")))
+    out.append((number("0", "plain"), number("L", "plain"), glassroom.screen_rect("wall")))
     return out
 
 
 @scene("picture", "marked", differ=assertions())
 def world_monolightmap_pages(s: Scene) -> None:
-    """gen_glass (gen/glassroom.py) with each gl_monolightmap format: 0 (three channels), L (one, read as luminance),
-    I (one, read as intensity), A and C (four), the renderer restarted after each change so that the map's pages are
-    made in it. The opaque panels are lit by a warm light: four of them each in a bucket of its own, one with a dynamic
-    light in front of it (the dynamic page) and one with light style 32 (its own page); above them the lit panes; and
-    the plain box *2 (RF_TRANSLUCENT) in front of the sky window. Each format: a warm-up, then as it is, the dynamic
-    light, light style 32 off and gl_lightmap 1 without the box; format A also gl_lightmap 1 with the box. Format A's
-    pages read black (A's texels are made for a blend pass this renderer does not have), so its frames are pinned by
-    their hashes alone"""
+    """gen_glass (gen/glassroom.py) with each gl_monolightmap format: 0 (three channels), L (one, read as luminance), I
+    (one, read as intensity), A and C (four), the renderer restarted after each change, because the pages take their
+    format when the map loads. The opaque panels are lit by a warm light: four of them each with a texture of its own,
+    one with a dynamic light in front of it (the dynamic page) and one with light style 32 (its own page); above them
+    the lit panes; and the plain box *2 (RF_TRANSLUCENT) in front of the sky window. Each format: a warm-up, then as it
+    is, the dynamic light, light style 32 off and gl_lightmap 1 without the box; format A also gl_lightmap 1 with the
+    box. Format A's pages are black (its texels hold the light in alpha only, for a blend this renderer does not do), so
+    no pair of its frames is compared: their hashes alone hold them"""
     ents: list[Entity] = []
     for fmt, shot in PLAN:
         lightmap = "1" if shot.startswith("lightmap") else "0"
@@ -71,7 +72,7 @@ def world_monolightmap_pages(s: Scene) -> None:
                 s.cvar("gl_monolightmap", fmt)
                 s.restart()
             (box,), _ = room(s, glassroom.MAP, models=["*2"], sky=REFLECTION_SKY)
-            ents = [{"model": box, "origin": glassroom.at(480, 336), "flags": RF_TRANSLUCENT}]
+            ents = [{"model": box, "origin": glassroom.point_at(480, 336), "flags": RF_TRANSLUCENT}]
         s.frame(
             VIEW,
             [] if shot == "lightmap" else ents,

@@ -423,11 +423,12 @@ SETTINGS: dict[str, Setting] = {
     ),
     "monolightmap": Setting(
         "drawpaths_monolightmap",
-        # L: lightmap pages of one channel, read as luminance; the pages are made when the map loads, hence the restart
+        # L: lightmap pages of one channel, read as luminance. The restart is needed because the pages are made when
+        # the map loads
         {"gl_monolightmap": "L"},
         restart=True,
-        # gl_monolightmap A without a restart: the faces the frame lights again take A's texels, whose one channel
-        # reads as black on the L pages
+        # then gl_monolightmap A with no restart: a face whose lightmap the frame builds again gets A's texels, which
+        # the L pages show as black
         toggles=(Toggle("world", "gl_monolightmap", "A"),),
         proof=SettingProof(toggle="gl_monolightmap"),
     ),
