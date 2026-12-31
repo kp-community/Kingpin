@@ -363,10 +363,11 @@ static void test_light_at_stride (void)
 static void test_light_at_short (void)
 {
 	rlight_t	source, got;
-	rlights_t	set = good_set (&source, 1, NULL, 0);
+	rlights_t	set;
 	int			end = (int)(offsetof (rlight_t, flare_origin) + sizeof (((rlight_t *)0)->flare_origin)), i;
 
 	numbered_light (3, &source);
+	set = good_set (&source, 1, NULL, 0);
 	set.light_size = end;
 	memset (&got, 0xFF, sizeof (got));
 	RL_LightAt (&set, 0, &got);
