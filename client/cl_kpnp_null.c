@@ -47,6 +47,11 @@ qboolean CL_KpnpActive (void)
 	return false;
 }
 
+int CL_KpnpJuniorsDeclared (void)
+{
+	return 0;
+}
+
 qboolean CL_KpnpEntered (void)
 {
 	return false;

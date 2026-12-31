@@ -441,15 +441,21 @@ static kpnp_result KS_ReadRows (const kpnp_client *client, const kpnp_client_eve
 	return r;
 }
 
-// the entries the level declared for kp.models; 0 when it declared none
-static int KS_ModelsDeclared (void)
+// the entries the level declared for the table whose entries carry configuration strings from first; 0 when it
+// declared none
+static int KS_DeclaredEntries (int first)
 {
 	int		i;
 
 	for (i = 0; i < ks_num_tables; i++)
-		if (ks_tables[i].table->rt == RT_MODELS)
+		if (ks_tables[i].table->first == first)
 			return ks_tables[i].entries;
 	return 0;
+}
+
+int CL_KpnpJuniorsDeclared (void)
+{
+	return KS_DeclaredEntries (CS_JUNIORS);
 }
 
 // true when the model (an entity's or the gun's) and the sound are inside the client's tables, and every part's model
@@ -458,7 +464,7 @@ static qboolean KS_IndexesHeld (int model, int sound, const model_part_t *parts)
 {
 	if ((unsigned)model >= (unsigned)cl.num_models || (unsigned)sound >= (unsigned)cl.num_sounds)
 		return false;
-	return MSG_KpnpPartsHeld (parts, KS_ModelsDeclared ());
+	return MSG_KpnpPartsHeld (parts, KS_DeclaredEntries (CS_MODELS));
 }
 
 // marks entity number as in this snapshot; true when it was in the last one too. An entity that is back after missing

@@ -342,7 +342,7 @@ original game does. A slot not set yet is cleared at each level
 void CL_SetModelLighting (entity_state_t *s, unsigned lightbits)
 {
 	CL_JuniorLighting (&s->model_lighting, lightbits, cl_junior_pool,
-		CL_KpnpActive () ? cl_num_juniors : MAX_JUNIOR_STRINGS);
+		CL_KpnpActive () ? CL_KpnpJuniorsDeclared () : MAX_JUNIOR_STRINGS);
 }
 
 /*

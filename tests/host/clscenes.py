@@ -4331,6 +4331,19 @@ def kpnp_kingpin() -> Scene:
 
 
 @scene
+def kpnp_junior_unset() -> Scene:
+    """An entity lit by two junior lights over KPNP, against the protocol 32 twin: the first it names (entry 1) is
+    never set, the second (entry 0) is. The KPNP client's list ends only past the entries the level declared for
+    kp.juniors, so the entity takes entry 0's light after the empty one, as the protocol 32 client does."""
+    k = KPNP_FIRST
+    s = new_kpnp(kpnp_junior_unset)
+    s.sv(0, "cs", "junior", 0, "160 96 48 1 0.5 0.25 200 0")
+    s.sv(0, "spawn", k, BALL, 180, 112, 0)
+    s.sv(0, "set", k, "lighting", 1, 0)
+    return s
+
+
+@scene
 def kpnp_old_origin() -> Scene:
     """An entity's old origin over KPNP, against the protocol 32 twin: a beam, whose old origin is its other end, moved
     each frame; an entity that teleports with its event, one moved more than 512 units without one, and one spawned

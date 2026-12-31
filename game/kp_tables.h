@@ -23,7 +23,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // gi.configstring, gi.modelindex, gi.soundindex and gi.imageindex: their sizes and their entries. It covers the level
 // tables whose values the engine passes on to clients as names or plain text, and the limit on a level's entries that
 // all of a level's tables share. A table whose values have a layout of their own (entity part layouts, lights, HUD
-// stat bindings) is set through the extension for its own area (entities, lights, the HUD).
+// stat bindings) is set through the extension for its own area (entities: part layouts and lights; the HUD).
 //
 // Wide tables. A Kingpin game library numbers its models, sounds and images in protocol 32's configuration strings
 // (game/q_shared.h): 256 model entries, the map and its brush models among them, 384 sound entries and 256 image
@@ -92,8 +92,8 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //                that, with the level's other tables, would hold more than KP_TABLES_MAX_ENTRIES entries in all,
 //                that is, when 2 * models + sounds + images is above KP_TABLES_MAX_ENTRIES - 1952 (the other
 //                tables take 1,952 entries, and the model skins as many as the models), less the entries of a table
-//                another extension added in the same SpawnEntities (kp_entity.h's part layouts); or, in a second
-//                call during the same SpawnEntities, a count below the one the first gave
+//                another extension added in the same SpawnEntities (kp_entity.h's part layouts and lights); or, in a
+//                second call during the same SpawnEntities, a count below the one the first gave
 //   UNAVAILABLE  the server cannot serve a level with wide tables now: a server built without KPNP, a dedicated server
 //                whose sv_kpnp is 0 (no one could join), any level that is not a game (a cinematic, a demo, a
 //                picture), or the server could not get the memory. A listen server or single player always can: the

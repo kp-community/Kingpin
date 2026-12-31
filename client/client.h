@@ -813,6 +813,7 @@ clk_answer_t CL_KpnpAnswer (const char *line, qboolean print);	// a client_conne
 qboolean CL_KpnpDatagram (void);			// net_message: true when it was KPNP's
 void CL_KpnpFrame (void);					// polls the connection and takes its events
 qboolean CL_KpnpActive (void);				// a KPNP connection is open or a KPNP demo plays
+int CL_KpnpJuniorsDeclared (void);			// the entries the level declared for kp.juniors; 0 for none
 qboolean CL_KpnpEntered (void);				// a live KPNP connection has sent ENTER for its current level
 qboolean CL_KpnpWakeDue (void);				// and the time the library asked to be polled at has come (kpnp_client_wake)
 uint32_t CL_KpnpConn (void);				// its identifier, the same on both sides (the log events' conn); 0: none

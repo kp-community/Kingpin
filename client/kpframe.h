@@ -96,11 +96,13 @@ See the GNU General Public License for more details.
  *     it is is the server's choice: the module checks it against its own tables before using it as an index; so with
  *     a light's light and index. An entity's origin, angles, frame, oldframe and skinnum, and every value of a light
  *     the client added, came from a server, a demo or the map.
- *   Errors, threads and absence: no call ends by Com_Error; all are for the main thread; KP_HAVE_FRAME_EVENTS covers
- *     them, with an entry in the change section of DOWNSTREAM.md when they are added.
+ *   Errors, threads and absence: no call ends by Com_Error, except KP_SceneAddLight when the computer is out of memory,
+ *     as any allocation of the engine does; all are for the main thread; KP_HAVE_FRAME_EVENTS covers them, with an
+ *     entry in the change section of DOWNSTREAM.md when they are added.
  *   Cost when unused: in a scene with no module's SceneAssembling or SceneAssembled call, one test of a flag for each
  *     entity added and one test of a count before the sort; a scene with one copies four ints for each entity added.
- *     A scene with no light costs one test.
+ *     A scene with no light costs one test; one with lights copies five ints for each light, with or without such a
+ *     call.
  * Drawing: HudDrawing's 2D drawing is laid out in the HUD's units, as the status display's is: the screen is
  * hud_width by hud_height of them, each hud_scale pixels. The view's rectangle is in pixels. A registrant may change
  * the renderer's 2D scale (re.Set2DScale); the client sets the HUD's scale again after each registrant's call, so the
