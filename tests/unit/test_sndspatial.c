@@ -13,8 +13,9 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 See the GNU General Public License for more details.
 */
 // unit tests of each voice's targets (client/snd_spatial.c, S_SpatialTargets): which voices the settings reach, the
-// velocities the Doppler shift is given, the occlusion rays' rules and the order the frame's ray budget is spent in. The
-// core (snd_dsp.c) and the world's traces are fakes that record what they are asked
+// velocities the Doppler shift is given, the occlusion rays' rules, water, and the order the frame's ray budget is spent
+// in. The core (snd_dsp.c) and the world's traces are fakes that record what they are asked
+#include <math.h>
 #include "acutest.h"
 #include "../../client/client.h"
 #include "../../client/snd_loc.h"
@@ -33,18 +34,21 @@ centity_t		cl_entities[MAX_EDICTS];
 entity_state_t	cl_parse_entities[MAX_PARSE_ENTITIES];
 dma_t			dma;
 
-// the fake world: every ray clear, every ray stopped half way, every ray stopped just short of its end, or every ray
-// starting in solid
-enum { RAY_CLEAR, RAY_BLOCKED, RAY_NEAR_END, RAY_IN_SOLID };
+// the fake world: every ray clear, every ray stopped half way, every ray stopped just short of its end, every ray
+// starting in solid, or every ray stopped half way but one that ends at a y above 0
+enum { RAY_CLEAR, RAY_BLOCKED, RAY_NEAR_END, RAY_IN_SOLID, RAY_LEFT_CLEAR };
 static int			ray_mode;
 static int			rays_cast;
 static int			ray_ignore;			// the entity the last ray left out
+static vec3_t		ray_ends[8];		// where the first rays since the reset end
+static int			point_contents;		// what every point of the fake world holds
 static cl_world_t	fake_world;
 static vec3_t		entity_origin[MAX_EDICTS];
 
 // what the fake core was last asked
 static int				doppler_calls;
 static vec3_t			doppler_source, doppler_listener;
+static float			doppler_factor;
 static snd_acoustics_t	acoustics_in;
 
 void CL_GetEntitySoundOrigin (int ent, vec3_t org)
@@ -58,11 +62,13 @@ trace_t CL_WorldTraceThroughAlpha (const cl_world_t *w, vec3_t start, vec3_t min
 	trace_t	tr;
 
 	memset (&tr, 0, sizeof(tr));
+	if (rays_cast < 8)
+		VectorCopy (end, ray_ends[rays_cast]);
 	rays_cast++;
 	ray_ignore = clip->ignore;
 	tr.fraction = 1;
 	VectorCopy (end, tr.endpos);
-	if (ray_mode == RAY_BLOCKED)
+	if (ray_mode == RAY_BLOCKED || (ray_mode == RAY_LEFT_CLEAR && end[1] <= 0))
 	{
 		tr.fraction = 0.5f;
 		VectorAdd (start, end, tr.endpos);
@@ -80,12 +86,13 @@ trace_t CL_WorldTraceThroughAlpha (const cl_world_t *w, vec3_t start, vec3_t min
 
 int CL_WorldPointContents (const cl_world_t *w, vec3_t point)
 {
-	return 0;
+	return point_contents;
 }
 
 float SndDsp_DopplerPitch (const float to_listener[3], const float v_listener[3], const float v_source[3], float factor)
 {
 	doppler_calls++;
+	doppler_factor = factor;
 	VectorCopy (v_source, doppler_source);
 	VectorCopy (v_listener, doppler_listener);
 	return 1.5f;
@@ -134,6 +141,7 @@ static void spatial_reset (float doppler, float eq)
 	sfx_loop.cache = &cache_loop;
 	ray_mode = RAY_CLEAR;
 	rays_cast = 0;
+	point_contents = 0;
 	doppler_calls = 0;
 	memset (voices, 0, sizeof(voices));
 	memset (entity_origin, 0, sizeof(entity_origin));
@@ -175,11 +183,10 @@ static void snapshot (int level, int gap, qboolean held_before, float step)
 	VectorSet (cl_entities[SOURCE].prev.origin, 1000, 0, 0);
 }
 
-// a voice's targets in the next frame, after snapshot (level, gap, held_before, step)
+// a voice's targets after snapshot (level, gap, held_before, step)
 static void velocity_after (channel_t *ch, int level, int gap, qboolean held_before, float step)
 {
 	snapshot (level, gap, held_before, step);
-	frame_next ();		// a new snapshot's facts are read at a frame's start
 	S_SpatialTargets (ch, &listener);
 }
 
@@ -255,8 +262,65 @@ static void test_source_velocity (void)
 	TEST_CHECK_ (doppler_source[0] == 0, "a sound at a fixed place: %g", doppler_source[0]);
 }
 
+// no velocity from a snapshot more than the ring's length behind, from one whose entities have left the ring, or for an
+// entity not in the newest snapshot; an entity number outside the entities in the snapshot before is passed over
+static void test_source_velocity_bounds (void)
+{
+	channel_t	*ch;
+
+	spatial_reset (1, 0);
+	ch = voice_at (0, SOURCE, &sfx_loop, 1000);
+	velocity_after (ch, 21, UPDATE_BACKUP, true, 10);
+	TEST_CHECK_ (doppler_source[0] > 0, "a gap of the ring's length: %g", doppler_source[0]);
+	velocity_after (ch, 22, UPDATE_BACKUP + 1, true, 10);
+	TEST_CHECK_ (doppler_source[0] == 0, "a gap past the ring's length: %g", doppler_source[0]);
+	snapshot (23, 1, true, 10);
+	cl.parse_entities = MAX_PARSE_ENTITIES + 1;
+	S_SpatialTargets (ch, &listener);
+	TEST_CHECK_ (doppler_source[0] == 0, "entities no longer in the ring: %g", doppler_source[0]);
+	snapshot (24, 1, true, 10);
+	cl_entities[SOURCE].serverframe = 9;
+	S_SpatialTargets (ch, &listener);
+	TEST_CHECK_ (doppler_source[0] == 0, "not in the newest snapshot: %g", doppler_source[0]);
+	snapshot (25, 1, true, 10);
+	cl_parse_entities[0].number = MAX_EDICTS;
+	S_SpatialTargets (ch, &listener);
+	TEST_CHECK_ (doppler_source[0] == 0, "a number past the entities: %g", doppler_source[0]);
+	snapshot (26, 1, true, 10);
+	cl_parse_entities[0].number = -1;
+	S_SpatialTargets (ch, &listener);
+	TEST_CHECK_ (doppler_source[0] == 0, "a number below 0: %g", doppler_source[0]);
+}
+
+// s_doppler is held within 0 to 4: not a number or below 0 shifts nothing, past 4 is 4
+static void test_doppler_factor (void)
+{
+	channel_t	*ch;
+
+	spatial_reset (NAN, 0);
+	ch = voice_at (0, SOURCE, &sfx_loop, 1000);
+	S_SpatialTargets (ch, &listener);
+	s_doppler->value = -1;
+	S_SpatialTargets (ch, &listener);
+	TEST_CHECK (doppler_calls == 0 && ch->voice.targets.pitch == 1);
+	s_doppler->value = 9;
+	S_SpatialTargets (ch, &listener);
+	TEST_CHECK (doppler_calls == 1 && doppler_factor == 4);
+}
+
+// a source whose place is not a finite number is neither shifted nor traced: no ray, no Doppler call, pitch 1
+static void test_origin_not_finite (void)
+{
+	channel_t	*ch;
+
+	spatial_reset (1, 1);
+	ch = voice_at (0, SOURCE, &sfx_loop, NAN);
+	S_SpatialTargets (ch, &listener);
+	TEST_CHECK (rays_cast == 0 && doppler_calls == 0 && ch->voice.targets.pitch == 1);
+}
+
 // the voices no ray is cast for: the listener's own, an unattenuated one, a quiet one, one whose start asked not to be
-// occluded, and any while the client is not in a level
+// occluded (it is still given its distance), and any while the client is not in a level
 static void test_untraced_voices (void)
 {
 	channel_t	*ch;
@@ -353,12 +417,111 @@ static void test_budget_order (void)
 		TEST_CHECK_ ((voices[i].voice.traced_ms == cls.realtime) == (i < 8), "voice %i", i);
 }
 
+// a queued voice is traced at the next frame's start only if it is still one the shell traces: not when its channel
+// has been freed, taken by the listener's own sound or fallen quiet
+static void test_queue_drops_untraced (void)
+{
+	channel_t	*ch;
+	int			k;
+
+	for (k = 0; k < 3; k++)
+	{
+		spatial_reset (0, 1);
+		ch = voice_at (0, SOURCE, &sfx_oneshot, 1000);
+		ch->voice.traced = 1;
+		ch->voice.traced_ms = NOW_MS - 100;		// due a trace: queued
+		S_SpatialTargets (ch, &listener);
+		TEST_CHECK (rays_cast == 0);
+		if (k == 0)
+			memset (ch, 0, sizeof(*ch));
+		else if (k == 1)
+			ch->entnum = LISTENER;
+		else
+			ch->leftvol = ch->rightvol = 15;
+		frame_next ();
+		S_SpatialTargets (voice_at (1, LISTENER, &sfx_oneshot, 0), &listener);
+		TEST_CHECK_ (rays_cast == 0, "case %d: %d rays", k, rays_cast);
+	}
+}
+
+// the side rays end SND_RAY_SPREAD (24) units to each side of the source, level and square to the line from the
+// listener; for a source straight above, along the listener's right
+static void test_side_rays (void)
+{
+	channel_t	*ch;
+
+	spatial_reset (0, 1);
+	ray_mode = RAY_BLOCKED;
+	ch = voice_at (0, SOURCE, &sfx_oneshot, 1000);
+	S_SpatialTargets (ch, &listener);
+	TEST_ASSERT (rays_cast == 3);
+	TEST_CHECK (VectorCompare (ray_ends[0], entity_origin[SOURCE]));
+	TEST_CHECK (ray_ends[1][0] == 1000 && fabs (fabs (ray_ends[1][1]) - 24) < 1e-3 && ray_ends[1][2] == 0);
+	TEST_CHECK (ray_ends[2][0] == 1000 && fabs (ray_ends[2][1] + ray_ends[1][1]) < 1e-3 && ray_ends[2][2] == 0);
+
+	spatial_reset (0, 1);
+	ray_mode = RAY_BLOCKED;
+	ch = voice_at (0, SOURCE, &sfx_oneshot, 0);
+	entity_origin[SOURCE][2] = 1000;
+	S_SpatialTargets (ch, &listener);
+	TEST_ASSERT (rays_cast == 3);
+	TEST_CHECK (ray_ends[1][0] == 0 && fabs (fabs (ray_ends[1][1]) - 24) < 1e-3 && ray_ends[1][2] == 1000);
+	TEST_CHECK (ray_ends[2][0] == 0 && fabs (ray_ends[2][1] + ray_ends[1][1]) < 1e-3 && ray_ends[2][2] == 1000);
+}
+
+// a voice's first trace gives its blocked share as found, not smoothed: all three rays blocked is 1, the centre and
+// one side ray 2/3
+static void test_first_share (void)
+{
+	channel_t	*ch;
+
+	spatial_reset (0, 1);
+	ray_mode = RAY_BLOCKED;
+	ch = voice_at (0, SOURCE, &sfx_oneshot, 1000);
+	S_SpatialTargets (ch, &listener);
+	TEST_CHECK_ (ch->voice.blocked == 1, "all blocked: %g", ch->voice.blocked);
+	spatial_reset (0, 1);
+	ray_mode = RAY_LEFT_CLEAR;
+	ch = voice_at (0, SOURCE, &sfx_oneshot, 1000);
+	S_SpatialTargets (ch, &listener);
+	TEST_CHECK_ (fabs (ch->voice.blocked - 2.0f / 3) < 1e-6, "one side clear: %g", ch->voice.blocked);
+}
+
+// water at either end reaches the core once the voice has been traced: the listener's from the listener record, the
+// source's from the trace; a voice not yet traced is given neither
+static void test_water (void)
+{
+	int		i;
+
+	spatial_reset (0, 1);
+	listener.underwater = true;
+	point_contents = CONTENTS_WATER;
+	S_SpatialTargets (voice_at (0, SOURCE, &sfx_oneshot, 1000), &listener);
+	TEST_CHECK (voices[0].voice.source_underwater && acoustics_in.source_underwater && acoustics_in.listener_underwater);
+
+	spatial_reset (0, 1);
+	listener.underwater = true;
+	point_contents = CONTENTS_WATER;
+	ray_mode = RAY_BLOCKED;
+	for (i = 0; i < RAY_BUDGET / 3; i++)		// three rays each: the frame's rays are spent
+		S_SpatialTargets (voice_at (i, SOURCE, &sfx_oneshot, 1000), &listener);
+	S_SpatialTargets (voice_at (i, SOURCE, &sfx_oneshot, 1000), &listener);
+	TEST_CHECK (!voices[i].voice.traced && !acoustics_in.source_underwater && !acoustics_in.listener_underwater);
+}
+
 TEST_LIST = {
 	{ "off_keeps_start", test_off_keeps_start },
 	{ "doppler_reach", test_doppler_reach },
 	{ "source_velocity", test_source_velocity },
+	{ "source_velocity_bounds", test_source_velocity_bounds },
+	{ "doppler_factor", test_doppler_factor },
+	{ "origin_not_finite", test_origin_not_finite },
 	{ "untraced_voices", test_untraced_voices },
 	{ "ray_rules", test_ray_rules },
 	{ "budget_order", test_budget_order },
+	{ "queue_drops_untraced", test_queue_drops_untraced },
+	{ "side_rays", test_side_rays },
+	{ "first_share", test_first_share },
+	{ "water", test_water },
 	{ NULL, NULL }
 };

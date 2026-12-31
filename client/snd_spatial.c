@@ -12,17 +12,19 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-// snd_spatial.c: sets each playing voice's targets once a frame (S_Update), from the listener and the world around it:
-// Doppler on looping sounds (s_doppler), and occlusion, air absorption and water (s_spatial_eq), through the world view
-// the listener record lends. Both settings are 0 by default, and then a voice keeps only what its start asked for.
+// snd_spatial.c: sets each playing voice's targets, once a frame (S_Update) and when the voice starts, from the
+// listener and the world around it: Doppler on looping sounds (s_doppler), and occlusion, air absorption and water
+// (s_spatial_eq), through the world view the listener record lends. Both settings are 0 by default, and then a voice
+// keeps only what its start asked for.
 #define KPLOG_AREA	LA_SOUND		// this file's prints are in this log area (qcommon.h, kplog.h)
+#include <float.h>
 #include "client.h"
 #include "snd_loc.h"
 
 #define SND_TRACE_MS			64		// a voice's occlusion is traced at most once in this much client time
 #define SND_RAY_SPREAD			24		// the side rays pass this many units to each side of the source
 #define SND_RAY_NEAR_SOURCE		4		// a ray stopped within this many units of the source is not blocked
-#define SND_TRACES_PER_FRAME	24		// the rays cast in a frame over all voices, at most
+#define SND_RAYS_PER_FRAME		24		// the rays cast in a frame over all voices, at most
 #define SND_QUIET_VOL			16		// a voice whose louder side is below this (of 255) is not traced or filtered
 #define SND_DOPPLER_NEAR		64		// a source nearer than this (units) is not shifted
 #define SND_DOPPLER_FACTOR_MAX	4		// the highest s_doppler factor
@@ -39,9 +41,9 @@ typedef struct
 	int			wait_ms;		// INT_MAX: it has never been traced
 } snd_traceneed_t;
 
-// the voices due a trace that the frame's rays did not reach, the longest waiting first; they are traced at the next
-// frame's start
-static snd_traceneed_t	s_traceq[SND_TRACES_PER_FRAME];
+// the voices due a trace, the longest waiting first. A frame queues them and the next frame's start traces as many
+// as its rays allow; a frame traces no more voices than it has rays, so that many entries are enough
+static snd_traceneed_t	s_traceq[SND_RAYS_PER_FRAME];
 static int				s_traceq_count;
 static int				s_spatial_frame = -1;	// cls.framecount of the frame the rays below belong to
 static int				s_rays_left;			// the rays this frame may still cast
@@ -81,13 +83,14 @@ static void S_LimitSpeed (vec3_t velocity)
 
 /*
 =================
-S_SnapshotFacts
+S_SnapshotBefore
 
-Once a snapshot arrives: the time since the snapshot before it and which entities that one held. With its entities no
-longer in the ring, the time is 0 and every entity counts as new
+For each new snapshot: the time since the snapshot before it and which entities that one held. When that snapshot's
+entities are no longer in the ring, or it lies more than the ring's length behind, the time is 0 and every entity
+counts as new
 =================
 */
-static void S_SnapshotFacts (void)
+static void S_SnapshotBefore (void)
 {
 	const frame_t	*before = NULL;
 	int				i, n;
@@ -102,7 +105,8 @@ static void S_SnapshotFacts (void)
 		if (cl.frames[i].valid && cl.frames[i].serverframe < s_snap_frame
 			&& (!before || cl.frames[i].serverframe > before->serverframe))
 			before = &cl.frames[i];
-	if (!before || cl.parse_entities - before->parse_entities > MAX_PARSE_ENTITIES)
+	if (!before || s_snap_frame - before->serverframe > UPDATE_BACKUP
+		|| cl.parse_entities - before->parse_entities > MAX_PARSE_ENTITIES)
 		return;
 	s_snap_msec = (s_snap_frame - before->serverframe) * cls.frame_msec;
 	for (i = 0; i < before->num_entities; i++)
@@ -128,6 +132,7 @@ static void S_SourceVelocity (const channel_t *ch, vec3_t velocity)
 	int				n = ch->entnum;
 
 	VectorClear (velocity);
+	S_SnapshotBefore ();
 	if (ch->fixed_origin || n <= 0 || n >= MAX_EDICTS || s_snap_msec <= 0 || !s_snap_before[n])
 		return;
 	ent = &cl_entities[n];
@@ -171,9 +176,9 @@ static void S_QueueTrace (channel_t *ch, int wait_ms)
 {
 	int		i;
 
-	if (s_traceq_count == SND_TRACES_PER_FRAME)
+	if (s_traceq_count == SND_RAYS_PER_FRAME)
 	{
-		if (s_traceq[SND_TRACES_PER_FRAME - 1].wait_ms >= wait_ms)
+		if (s_traceq[SND_RAYS_PER_FRAME - 1].wait_ms >= wait_ms)
 			return;
 		s_traceq_count--;
 	}
@@ -237,12 +242,25 @@ static int S_TraceVoice (channel_t *ch, const snd_listener_t *listener)
 	return rays;
 }
 
+// whether the world changes how a voice sounds: not the listener's own, positioned, and loud enough to matter
+static qboolean S_SpatialHeard (const channel_t *ch, const snd_listener_t *listener)
+{
+	return listener->world && ch->entnum != cl.playernum + 1 && (ch->dist_mult != 0 || ch->kept_loop)
+		&& (ch->leftvol >= SND_QUIET_VOL || ch->rightvol >= SND_QUIET_VOL);
+}
+
+// whether a voice's occlusion is traced: one the world changes, whose start did not ask to be left unoccluded
+static qboolean S_Traced (const channel_t *ch, const snd_listener_t *listener)
+{
+	return S_SpatialHeard (ch, listener) && !(ch->voice.start_flags & SND_START_UNOCCLUDED);
+}
+
 /*
 =================
 S_SpatialFrame
 
-At a frame's first voice: the frame's rays, the traces the last frame queued, in the queue's order while a whole
-voice's rays are left, then the newest snapshot's facts
+Starts a frame at its first voice: gives the frame its rays and runs the traces the last frame queued, in the queue's
+order, while a whole voice's rays are left
 =================
 */
 static void S_SpatialFrame (const snd_listener_t *listener)
@@ -253,7 +271,7 @@ static void S_SpatialFrame (const snd_listener_t *listener)
 	if (s_spatial_frame == cls.framecount)
 		return;
 	s_spatial_frame = cls.framecount;
-	s_rays_left = SND_TRACES_PER_FRAME;
+	s_rays_left = SND_RAYS_PER_FRAME;
 	if (!listener->world)
 	{
 		s_traceq_count = 0;
@@ -262,34 +280,27 @@ static void S_SpatialFrame (const snd_listener_t *listener)
 	for (i = 0; i < s_traceq_count && s_rays_left >= SND_RAYS_PER_VOICE && S_SpatialEq (); i++)
 	{
 		ch = s_traceq[i].ch;
-		if (ch->sfx && S_TraceWait (&ch->voice) >= SND_TRACE_MS)	// still playing, and not traced since
+		if (ch->sfx && S_Traced (ch, listener) && S_TraceWait (&ch->voice) >= SND_TRACE_MS)	// not traced since
 			s_rays_left -= S_TraceVoice (ch, listener);
 	}
 	s_traceq_count = 0;
-	S_SnapshotFacts ();
 }
 
-// whether the world changes how a voice sounds: not the listener's own, positioned, and loud enough to matter
-static qboolean S_SpatialHeard (const channel_t *ch, const snd_listener_t *listener)
-{
-	return listener->world && ch->entnum != cl.playernum + 1 && (ch->dist_mult != 0 || ch->kept_loop)
-		&& (ch->leftvol >= SND_QUIET_VOL || ch->rightvol >= SND_QUIET_VOL);
-}
-
-// what the world does to a voice: its distance, and, once it has been traced, its blocked share and the water at both
-// ends. A voice never traced is traced at once while the frame has the rays; one due a trace otherwise waits for the
-// next frame's start
+// what the world does to a voice: its distance, and, unless its start asked to be left unoccluded, what lies
+// between it and the listener: the blocked share and the water at both ends, from its last trace. A voice never
+// traced is traced at once while the frame has the rays; any other waits for the next frame's start
 static void S_AcousticsInput (channel_t *ch, const snd_listener_t *listener, float distance, snd_acoustics_t *in)
 {
 	snd_voice_t	*v = &ch->voice;
+	int			wait_ms = S_TraceWait (v);
 
 	in->distance = distance;
-	if (v->start_flags & SND_START_UNOCCLUDED)
+	if (!S_Traced (ch, listener))
 		return;
 	if (!v->traced && s_rays_left >= SND_RAYS_PER_VOICE)
 		s_rays_left -= S_TraceVoice (ch, listener);
-	else if (S_TraceWait (v) >= SND_TRACE_MS)
-		S_QueueTrace (ch, S_TraceWait (v));
+	else if (wait_ms >= SND_TRACE_MS)
+		S_QueueTrace (ch, wait_ms);
 	if (!v->traced)
 		return;
 	in->occlusion = v->blocked;
@@ -324,10 +335,13 @@ void S_SpatialTargets (channel_t *ch, const snd_listener_t *listener)
 		S_SourceOrigin (ch, origin);
 		VectorSubtract (listener->origin, origin, to_listener);
 		distance = VectorNormalize (to_listener);
-		if (factor > 0)
-			v->targets.pitch = S_DopplerTarget (ch, listener, to_listener, distance, factor);
-		if (eq)
-			S_AcousticsInput (ch, listener, distance, &in);
+		if (distance <= FLT_MAX)	// false for a place that is not a finite number: neither shifted nor traced
+		{
+			if (factor > 0)
+				v->targets.pitch = S_DopplerTarget (ch, listener, to_listener, distance, factor);
+			if (eq)
+				S_AcousticsInput (ch, listener, distance, &in);
+		}
 	}
 	SndDsp_Acoustics (&in, &v->targets.cutoff, &gain);
 	v->targets.loss = 1 - gain;
