@@ -36,6 +36,11 @@ typedef struct
 static ks_table_t	ks_tables[CLK_MAX_TABLES];
 static int			ks_num_tables;
 
+// the level's part layouts, by number, from KP_part_layouts' entries (count 0: none), and whether the level has
+// already declared a table of that name (only the first is considered)
+static partlayout_t	ks_layouts[PL_TABLE_ENTRIES];
+static qboolean		ks_layouts_seen;
+
 // a snapshot read whole: its entities and their rows (the library fills the rows it holds), and the player; the
 // classes are written by the read and not used (a class this engine has no binding for gives an empty row)
 static kpnp_entity		ks_entities[MAX_EDICTS];
@@ -131,6 +136,8 @@ qboolean CL_KpnpLevel (const kpnp_client_event *ev, clk_close_t *why)
 	char		title[KPNP_TITLE_MAX + 1];
 
 	ks_num_tables = 0;
+	memset (ks_layouts, 0, sizeof(ks_layouts));
+	ks_layouts_seen = false;
 	ks_snap_no = 1;
 	memset (ks_seen, 0, sizeof(ks_seen));
 	memset (ks_snap_ticks, 0, sizeof(ks_snap_ticks));
@@ -194,6 +201,22 @@ static qboolean KS_TableHeld (const msgk_table_t *t, uint64_t entries, clk_close
 	return true;
 }
 
+// true when t is KP_part_layouts and is not bound: any table after the first of that name in a level, or a first one
+// with more entries than this client holds layouts for (for which the client prints why; the connection stays)
+static qboolean KS_LayoutsUnbound (const msgk_table_t *t, uint64_t entries)
+{
+	if (t->table != MSGK_T_PART_LAYOUTS)
+		return false;
+	if (ks_layouts_seen)
+		return true;
+	ks_layouts_seen = true;
+	if (entries <= PL_TABLE_ENTRIES)
+		return false;
+	Com_Printf ("KPNP: %s of %llu entries is not used: the level has no part layouts here\n", t->name,
+		(unsigned long long)entries);
+	return true;
+}
+
 // TABLE: a table of the level; one this engine has no use for, or a second table of a name already bound, is left to
 // the library
 qboolean CL_KpnpTable (const kpnp_client_event *ev, clk_close_t *why)
@@ -202,7 +225,7 @@ qboolean CL_KpnpTable (const kpnp_client_event *ev, clk_close_t *why)
 	int					i;
 
 	t = MSG_KpnpTableNamed (ev->u.table.name.text);
-	if (!t)
+	if (!t || KS_LayoutsUnbound (t, ev->u.table.entries))
 		return true;
 	if (!KS_TableHeld (t, ev->u.table.entries, why))
 		return false;
@@ -258,7 +281,14 @@ static qboolean KS_SetEntry (const msgk_table_t *t, uint32_t index, const char *
 	return true;
 }
 
-// TABLE_SET: one entry of a table the level declared
+// parses entry index of KP_part_layouts into that layout's groups; a text PL_ParseLayout refuses leaves the layout
+// empty
+static void KS_SetLayout (uint32_t index, kpnp_span value)
+{
+	ks_layouts[index].count = PL_ParseLayout ((const char *)value.p, value.n, ks_layouts[index].groups);
+}
+
+// TABLE_SET: one entry of a table the level declared; an entry of KP_part_layouts is parsed as its groups
 qboolean CL_KpnpTableSet (const kpnp_client_event *ev, clk_close_t *why)
 {
 	const msgk_table_t	*t;
@@ -277,10 +307,26 @@ qboolean CL_KpnpTableSet (const kpnp_client_event *ev, clk_close_t *why)
 	if (index >= (uint32_t)KS_TableSize (t))
 		return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "entry %u of %s: the table has %i", (unsigned)index, t->name,
 			KS_TableSize (t));
+	if (t->table == MSGK_T_PART_LAYOUTS)
+	{
+		KS_SetLayout (index, ev->u.table_set.value);
+		return true;		// no entry of this table closes the connection
+	}
 	if (ev->u.table_set.value.n > (size_t)t->length || !KS_CopySpan (value, sizeof(value), ev->u.table_set.value))
 		return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "entry %u of %s: a value of %llu bytes, the most held is %i",
 			(unsigned)index, t->name, (unsigned long long)ev->u.table_set.value.n, t->length);
 	return KS_SetEntry (t, index, value, ev->u.table_set.value.n, why);
+}
+
+const partgroup_t *CL_PartLayout (int layout, int *count)
+{
+	if (layout < 1 || layout >= PL_TABLE_ENTRIES || !ks_layouts[layout].count)
+	{
+		*count = 0;
+		return NULL;
+	}
+	*count = ks_layouts[layout].count;
+	return ks_layouts[layout].groups;
 }
 
 /*
@@ -334,12 +380,32 @@ static qboolean KS_IndexesHeld (int model, int sound, const model_part_t *parts)
 	return true;
 }
 
-// entity i of the rows read, into the frame; counts takes a gap: the entity was in the snapshot before the last, not in
-// the last
+// marks entity number as in this snapshot; true when it was in the last one too. An entity that is back after missing
+// exactly one snapshot is counted in counts->gaps
+static qboolean KS_Continued (unsigned number, msgk_counts_t *counts)
+{
+	const qboolean	continued = ks_seen[number] == ks_snap_no - 1;
+
+	counts->gaps += ks_seen[number] && ks_seen[number] == ks_snap_no - 2;
+	ks_seen[number] = ks_snap_no;
+	return continued;
+}
+
+// a row's direction, shape and part layout number; one the row does not carry, or whose value its reader refuses, is
+// none
+static void KS_EntityExtras (const msgk_entity_t *row, entextras_t *extras)
+{
+	extras->dir.set = MSG_KpnpRowDirection (row, extras->dir.angles);
+	MSG_KpnpRowShape (row, &extras->shape.kind, extras->shape.mins, extras->shape.maxs);
+	extras->layout = row->part_layout;
+}
+
+// entity i of the rows read, into the frame, with its direction, its shape and its part layout number
 static qboolean KS_FrameEntity (size_t i, msgk_counts_t *counts, clk_close_t *why)
 {
 	const unsigned	number = ks_entities[i].v;
 	entity_state_t	s;
+	entextras_t		extras;
 	unsigned		lightbits;
 	qboolean		continued;
 
@@ -355,15 +421,14 @@ static qboolean KS_FrameEntity (size_t i, msgk_counts_t *counts, clk_close_t *wh
 	s.number = number;
 	CL_SetModelLighting (&s, lightbits);
 
-	continued = ks_seen[number] == ks_snap_no - 1;
-	counts->gaps += ks_seen[number] && ks_seen[number] == ks_snap_no - 2;
-	ks_seen[number] = ks_snap_no;
+	continued = KS_Continued (number, counts);
 	// as protocol 32's client: the old origin of an entity that stays is its origin in the frame before; a beam's is
 	// the server's
 	if (continued && !(s.renderfx & RF_BEAM))
 		VectorCopy (cl_entities[number].current.origin, s.old_origin);
 	CL_LiftGrenadeFromSolid (continued ? &cl_entities[number].current : &cl_entities[number].baseline, &s);
-	CL_FrameEntity (&cl.frame, &s, continued);
+	KS_EntityExtras (&ks_rows[i].entity, &extras);
+	CL_FrameEntity (&cl.frame, &s, &extras, continued);
 	return true;
 }
 

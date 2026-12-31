@@ -25,10 +25,37 @@ See the GNU General Public License for more details.
 //   msgk_row_t        holds the player's row and an entity's                                   row_stride
 //   libkpnp           main's classes and the bindings taken                                    library_takes
 //                     the classes with parts.wide and the tables at wide sizes taken           library_takes_wide
-//   MSG_KpnpClasses   a classic level's entity and player text; wideparts: parts.wide in the   entity_text, wide_classes
-//                     place of parts, the rest as on a classic level
+//   MSG_KpnpClasses   a classic level's entity and player text; MSGK_DECLARE_WIDEPARTS:        entity_text, wide_classes
+//                     parts.wide in the place of parts, the rest as on a classic level
+//                     MSGK_DECLARE_DIRECTION: the direction's three fields last, alone and     direction_classes
+//                     with parts.wide; without it the entity's fields as they were
+//                     MSGK_DECLARE_SHAPE: the shape's seven fields after the direction's, the  shape_classes
+//                     four declarations (none, direction, shape, both) in that order
+//   libkpnp           the classes with the direction taken; a row's direction over a           library_takes_wide,
+//                     connection; the bindings without the direction's and the shape's fields  direction_wire,
+//                     (1.23.0's) reading a level that declares either or both read the rows of  old_client_same_rows
+//                     a level that declares neither
+//                     a row's shape over a connection, with the shape alone and with both       shape_wire
+//                     the kind declared as a real: taken with its fraction dropped (2.0, 2.9   shape_kind_real
+//                     a ball, 1.5 a box), one past a byte not held (CANNOT_HOLD)
+//   MSG_KpnpEntityRow, MSG_KpnpShapeRow  none staged; the kind and lengths as given           shape_row
+//   MSG_KpnpRowShape  kind 0, 3, 255; a length NaN, an infinity, 1e30, 4096.125; a max at or    row_shape
+//                     below its min, above it by less than 1/8, by exactly 1/8; a ball's cube
+//                     with sides that differ; a box and a ball at the bound
+//   MSG_KpnpEntityRow, MSG_KpnpDirectionRow  none staged; the angles as given, bit 0 from set   direction_row
+//   MSG_KpnpRowDirection  bit 0 clear; other bits ignored (0xFF, 0x03, 0xFE); not finite (NaN,   row_direction
+//                     both infinities); 1e30, 360.5, -360.5; edges 0, 180, 359.9, -360, 360
 //   MSG_KpnpTableDescs  classic sizes, given or NULL; sizes past them; sizes below; at         table_descs
 //                     the bound; the entries' sum is RT_LevelEntries                            table_descs_sum
+//                     KP_part_layouts appended only for layouts above 0 (1, 256), at classic   layout_tables
+//                     and wide sizes: number 12, those entries, length PL_TEXT_MAX; found by
+//                     MSG_KpnpTableNamed with first -1, not one of MSG_KpnpTables
+//   MSG_KpnpClasses   MSGK_DECLARE_LAYOUT: KP_part_layout last, alone and after each of the    layout_classes
+//                     other groups and parts.wide; without it as before
+//   libkpnp           the tables with KP_part_layouts and the field taken; a row's layout      layout_wire
+//                     number over a connection (255, and 0 for none); 1.23.0's bindings        old_client_same_rows
+//                     reading a level that declares it read the same rows
+//   MSG_KpnpEntityRow  stages layout number 0                                                  layout_wire
 //   part runs         a wide run's bytes; an index of 0, 127, 128, 300, INT_MAX; the longest     wide_parts_bytes, wide_rows
 //                     run; refused: a sixth varint byte, a value above INT_MAX, one not in     wide_refusals
 //                     its fewest bytes, a cut run, both runs in a row, a run longer than its room
@@ -41,6 +68,7 @@ See the GNU General Public License for more details.
 #include "acutest.h"
 #include "fakes.h"
 #include "../../qcommon/msg_kpnp.h"
+#include "../../qcommon/partlayout.h"
 #include "kpnp/kpnp.h"
 #include "kpnp/registry.h"
 
@@ -112,16 +140,17 @@ static size_t wide_parts_bind (const kpnp_class_bind *bind)
 	return i;
 }
 
-// the server's description of each class is the client's binding of it: the same name, kind and row, and each field
-// description points at the binding of the same place, with no name twice. A client binds parts.wide beside parts and
-// a level declares one of them: a classic level's classes leave parts.wide out
+// the server's description of each class is the client's binding of it: the same name, kind and row, each field
+// pointing at the binding of the same place, no name twice. A level declares one of parts and parts.wide; the classes
+// here also declare the entity extension's fields, which a client binds always
 static void test_fields_match (void)
 {
 	const kpnp_class_desc	*desc;
 	const kpnp_class_bind	*bind;
 	size_t					num_desc, num_bind, c, i, j, wide;
 
-	desc = MSG_KpnpClasses (PM_NUM_VALUES, PM_STATE_WORDS, false, &num_desc);
+	desc = MSG_KpnpClasses (PM_NUM_VALUES, PM_STATE_WORDS, MSGK_DECLARE_DIRECTION | MSGK_DECLARE_SHAPE
+		| MSGK_DECLARE_LAYOUT, &num_desc);
 	bind = MSG_KpnpBinds (&num_bind);
 	TEST_CHECK (num_desc == 4 && num_bind == 4);
 	for (c = 0; c < num_desc && c < num_bind; c++)
@@ -161,7 +190,7 @@ static void test_registry (void)
 	bool					rest;
 	int						num_tables;
 
-	desc = MSG_KpnpClasses (0, 0, false, &num);
+	desc = MSG_KpnpClasses (0, 0, 0, &num);
 	tables = MSG_KpnpTables (&num_tables);
 	for (c = 0; c < num; c++)
 	{
@@ -236,7 +265,7 @@ static void test_classes_counts (void)
 	for (k = 0; k < sizeof(counts) / sizeof(counts[0]); k++)
 	{
 		TEST_CASE_ ("%d values, %d words", counts[k][0], counts[k][1]);
-		desc = MSG_KpnpClasses (counts[k][0], counts[k][1], false, &num);
+		desc = MSG_KpnpClasses (counts[k][0], counts[k][1], 0, &num);
 		TEST_ASSERT (num == 4);
 		check_player_class (&desc[1], counts[k][0], counts[k][1]);
 		if (!k)
@@ -267,7 +296,7 @@ static void test_classes_counts_held (void)
 	for (k = 0; k < sizeof(counts) / sizeof(counts[0]); k++)
 	{
 		TEST_CASE_ ("%d values, %d words", counts[k][0], counts[k][1]);
-		desc = MSG_KpnpClasses (counts[k][0], counts[k][1], false, &num);
+		desc = MSG_KpnpClasses (counts[k][0], counts[k][1], 0, &num);
 		TEST_ASSERT (num == 4);
 		check_player_class (&desc[1], counts[k][2], counts[k][3]);
 	}
@@ -350,7 +379,14 @@ static void lib_setup (void)
 // a server with a level begun and its tables and classes declared, numvalues movement values and numstate state
 // words in the player class; NULL when the library refuses one of them
 static const int	*lib_sizes;			// the table sizes a server declares (NULL: protocol 32's)
-static qboolean		lib_wideparts;		// the entity and player classes declare parts.wide
+static int			lib_layouts;		// the entries of KP_part_layouts it declares (0: none)
+static int			lib_declare;		// what the classes declare beyond protocol 32's fields (MSGK_DECLARE_*)
+// the bindings a client takes (NULL: the engine's, MSG_KpnpBinds)
+static const kpnp_class_bind	*lib_binds;
+static size_t					lib_num_binds;
+// the classes a server declares (NULL: the engine's, MSG_KpnpClasses)
+static const kpnp_class_desc	*lib_classes;
+static size_t					lib_num_classes;
 
 static kpnp_server *lib_server (int numvalues, int numstate)
 {
@@ -388,13 +424,18 @@ static kpnp_server *lib_server (int numvalues, int numstate)
 	if (r == KPNP_OK)
 	{
 		call = "kpnp_server_tables";
-		tables = MSG_KpnpTableDescs (lib_sizes, &n);
+		tables = MSG_KpnpTableDescs (lib_sizes, lib_layouts, &n);
 		r = kpnp_server_tables (server, tables, n);
 	}
 	if (r == KPNP_OK)
 	{
 		call = "kpnp_server_classes";
-		classes = MSG_KpnpClasses (numvalues, numstate, lib_wideparts, &n);
+		classes = MSG_KpnpClasses (numvalues, numstate, lib_declare, &n);
+		if (lib_classes)
+		{
+			classes = lib_classes;
+			n = lib_num_classes;
+		}
 		r = kpnp_server_classes (server, classes, n);
 	}
 	TEST_CHECK_ (r == KPNP_OK, "%s: %s", call, kpnp_result_name (r));
@@ -425,7 +466,10 @@ static kpnp_client *lib_client (void)
 	TEST_CHECK_ (r == KPNP_OK, "kpnp_client_create: %s", kpnp_result_name (r));
 	if (r != KPNP_OK)
 		return NULL;
-	binds = MSG_KpnpBinds (&n);
+	binds = lib_binds;
+	n = lib_num_binds;
+	if (!binds)
+		binds = MSG_KpnpBinds (&n);
 	r = kpnp_client_bind (client, binds, n);
 	TEST_CHECK_ (r == KPNP_OK, "kpnp_client_bind: %s", kpnp_result_name (r));
 	if (r == KPNP_OK)
@@ -449,19 +493,24 @@ static void test_library_takes (void)
 	kpnp_client_destroy (client);
 }
 
-// a server takes a level with wide tables: the tables at sizes past protocol 32's, and the classes with parts.wide
+// a server takes a level with wide tables: the tables at sizes past protocol 32's, and the classes with parts.wide,
+// with the entity's direction and without it
 static void test_library_takes_wide (void)
 {
 	static const int	sizes[RT_NUM] = {0, 1000, 600, 400, 1000};
 	kpnp_server			*server;
 
 	lib_sizes = sizes;
-	lib_wideparts = true;
+	lib_declare = MSGK_DECLARE_WIDEPARTS;
+	server = lib_server (PM_NUM_VALUES, PM_STATE_WORDS);
+	if (server)
+		kpnp_server_destroy (server);
+	lib_declare = MSGK_DECLARE_WIDEPARTS | MSGK_DECLARE_DIRECTION;
 	server = lib_server (PM_NUM_VALUES, PM_STATE_WORDS);
 	if (server)
 		kpnp_server_destroy (server);
 	lib_sizes = NULL;
-	lib_wideparts = false;
+	lib_declare = 0;
 }
 
 /*
@@ -476,11 +525,14 @@ Every datagram one side sends is given to the other at once; the time moves on b
 
 #define	WIRE_ROUNDS		2000
 #define	WIRE_PLAYER		1		// the player's entity
+#define	WIRE_ENTITY		2		// the entity of wire_entity
+
+static const msgk_entity_t	*wire_entity;	// the row the server sends of entity WIRE_ENTITY (NULL: the player alone)
 
 static const kpnp_addr	wire_addr = {sizeof(kpnp_addr), KPNP_AF_IPV4, 0, 27901, 0, {127, 0, 0, 1}};
 
-// what the client took of a level: whether its binding holds the player class, and the player's row as it read it
-// from the first snapshot
+// what the client took of a level: whether its binding holds the player class, and the player's row and entity
+// WIRE_ENTITY's as it read them from the first snapshot
 typedef struct
 {
 	kpnp_conn_id	conn;
@@ -488,9 +540,12 @@ typedef struct
 	qboolean		entered;		// the server has the client's ENTER
 	qboolean		sent;			// the server made the snapshot
 	qboolean		read;
+	kpnp_result		read_result;	// what the last snapshot's read gave
 	qboolean		closed;			// either side ended the connection
 	uint64_t		tick;
 	msgk_player_t	row;
+	qboolean		entity_read;	// the snapshot held entity WIRE_ENTITY
+	msgk_entity_t	entity;
 } wire_t;
 
 static kpnp_time_us wire_time (int round)
@@ -560,12 +615,13 @@ static void wire_carry (kpnp_server *server, kpnp_client *client, const wire_t *
 		kpnp_client_datagram (client, kpnp_span_of (buf, out.len), now);
 }
 
-// the server's events: once connected the client is sent the level; once it has entered, a snapshot of a tick with
-// no entity but the player, whose row is player, until one is made
+// the server's events: once connected the client is sent the level; once it has entered, the server makes snapshots
+// until one succeeds, each holding the player's row (player) and, when wire_entity is set, that entity's row
 static void wire_server (kpnp_server *server, wire_t *wire, const msgk_player_t *player)
 {
-	static msgk_entity_t	none[1];
-	static kpnp_class_id	class_of[1];
+	static msgk_entity_t	rows[WIRE_ENTITY + 1];
+	static kpnp_class_id	class_of[WIRE_ENTITY + 1];
+	const kpnp_entity		visible = kpnp_entity_of (WIRE_ENTITY);
 	kpnp_server_event		ev;
 	kpnp_rows				world;
 	kpnp_view				view;
@@ -584,21 +640,32 @@ static void wire_server (kpnp_server *server, wire_t *wire, const msgk_player_t 
 
 	memset (&world, 0, sizeof(world));
 	world.size = sizeof(world);
-	world.base = none;
-	world.stride = sizeof(none[0]);
+	world.base = rows;
+	world.stride = sizeof(rows[0]);
 	world.class_of = class_of;
 	world.count = 1;
+	if (wire_entity)
+	{
+		rows[WIRE_ENTITY] = *wire_entity;
+		class_of[WIRE_ENTITY] = kpnp_class_id_of (MSGK_ENTITY);
+		world.count = WIRE_ENTITY + 1;
+	}
 	if (kpnp_server_tick (server, kpnp_tick_of (++wire->tick), &world) != KPNP_OK)
 		return;
 	memset (&view, 0, sizeof(view));
 	view.size = sizeof(view);
 	view.player_class = kpnp_class_id_of (MSGK_PLAYER);
 	view.player_row = player;
+	if (wire_entity)
+	{
+		view.visible = &visible;
+		view.visible_count = 1;
+	}
 	wire->sent = kpnp_server_snapshot (server, wire->conn, &view) == KPNP_OK;
 }
 
 // the client's events: whether its binding holds the player class; it enters when the level is ready, and reads the
-// first snapshot's player row at the stride the client reads rows at
+// first snapshot's player row and entity WIRE_ENTITY's at the stride the client reads rows at, into rows of zeros
 static void wire_client (kpnp_client *client, wire_t *wire)
 {
 	static msgk_row_t		rows[4];
@@ -606,6 +673,7 @@ static void wire_client (kpnp_client *client, wire_t *wire)
 	static kpnp_class_id	class_of[4];
 	kpnp_client_event		ev;
 	kpnp_rows_out			out;
+	size_t					i;
 
 	memset (&ev, 0, sizeof(ev));
 	ev.size = sizeof(ev);
@@ -626,8 +694,16 @@ static void wire_client (kpnp_client *client, wire_t *wire)
 		out.rows = rows;
 		out.row_stride = sizeof(rows[0]);
 		out.capacity = sizeof(rows) / sizeof(rows[0]);
-		wire->read = kpnp_client_snapshot_read (client, ev.u.snapshot.number, &out) == KPNP_OK
-			&& out.player_class.v == MSGK_PLAYER;
+		memset (rows, 0, sizeof(rows));
+		wire->read_result = kpnp_client_snapshot_read (client, ev.u.snapshot.number, &out);
+		wire->read = wire->read_result == KPNP_OK && out.player_class.v == MSGK_PLAYER;
+		for (i = 0; wire->read && i < out.count; i++)
+		{
+			if (entities[i].v != WIRE_ENTITY || class_of[i].v != MSGK_ENTITY)
+				continue;
+			memcpy (&wire->entity, &rows[i].entity, sizeof(wire->entity));	// its padding too: zeros
+			wire->entity_read = true;
+		}
 	}
 }
 
@@ -694,6 +770,304 @@ static void test_library_takes_state (void)
 	}
 }
 
+// the step between two values of an angle of encoding 3, which is sent in 16 bits
+#define	ANGLE_STEP	(360.0f / 65536)
+
+#define	DIRECTION_FIELDS	3		// KP_direction.y, .x and .set
+#define	SHAPE_FIELDS		7		// KP_shape.kind, .mins.x to .z, .maxs.x to .z
+#define	LAYOUT_FIELDS		1		// KP_part_layout
+
+// the engine's bindings as 1.23.0's client binds them, without the direction's, the shape's and the layout's fields:
+// the entity class without its last eleven
+static const kpnp_class_bind *old_binds (size_t *count)
+{
+	static kpnp_class_bind	binds[4];
+	const kpnp_class_bind	*now = MSG_KpnpBinds (count);
+	size_t					i, n;
+
+	TEST_ASSERT (*count == 4);
+	memcpy (binds, now, sizeof(binds));
+	for (i = 0; i < *count; i++)
+	{
+		if (binds[i].kind != KPNP_KIND_ENTITY)
+			continue;
+		n = binds[i].field_count - LAYOUT_FIELDS - SHAPE_FIELDS;
+		TEST_ASSERT (n > 3 && !strcmp (binds[i].fields[n - 3].name, "KP_direction.y")
+			&& !strcmp (binds[i].fields[n - 2].name, "KP_direction.x")
+			&& !strcmp (binds[i].fields[n - 1].name, "KP_direction.set")
+			&& !strcmp (binds[i].fields[n].name, "KP_shape.kind")
+			&& !strcmp (binds[i].fields[n + SHAPE_FIELDS - 1].name, "KP_shape.maxs.z")
+			&& !strcmp (binds[i].fields[n + SHAPE_FIELDS].name, "KP_part_layout"));
+		binds[i].field_count = n - DIRECTION_FIELDS;
+	}
+	return binds;
+}
+
+// an entity row with a model, an origin, angles and the direction pitch, yaw (none when set is false)
+static void direction_entity (msgk_entity_t *row, qboolean set, float pitch, float yaw)
+{
+	static entity_state_t	s;
+	const float				angles[2] = {pitch, yaw};
+
+	memset (&s, 0, sizeof(s));
+	s.number = WIRE_ENTITY;
+	s.modelindex = 3;
+	s.frame = 5;
+	VectorSet (s.origin, 64, -32, 16);
+	VectorSet (s.angles, 0, 90, 0);
+	MSG_KpnpEntityRow (row, &s, false);
+	MSG_KpnpDirectionRow (row, set, angles);
+}
+
+// over a connection whose level declares the direction, the client reads a row's direction as the server staged it
+// (within an angle's step, from -180 to 180), and a row without one as none
+static void test_direction_wire (void)
+{
+	static msgk_player_t	player;
+	static msgk_entity_t	row;
+	static wire_t			wire;
+	static player_state_t	ps;
+	pmwide_t				pmw = {{0}};
+	float					angles[2];
+
+	memset (&ps, 0, sizeof(ps));
+	ps.fov = 90;
+	MSG_KpnpPlayerRow (&player, &ps, &pmw, false);
+	lib_declare = MSGK_DECLARE_DIRECTION;
+	wire_entity = &row;
+
+	TEST_CASE ("a direction");
+	direction_entity (&row, true, 30, -90);
+	wire_run (0, 0, &player, &wire);
+	TEST_CHECK (wire.read && wire.entity_read && !wire.closed);
+	TEST_CHECK (wire.entity.direction_set == 1);
+	TEST_CHECK (MSG_KpnpRowDirection (&wire.entity, angles));
+	TEST_CHECK_ (fabsf (angles[PITCH] - 30) <= ANGLE_STEP && fabsf (angles[YAW] + 90) <= ANGLE_STEP, "%g %g",
+		angles[PITCH], angles[YAW]);
+
+	TEST_CASE ("none");
+	direction_entity (&row, false, 0, 0);
+	wire_run (0, 0, &player, &wire);
+	TEST_CHECK (wire.read && wire.entity_read && !wire.closed);
+	TEST_CHECK (!MSG_KpnpRowDirection (&wire.entity, angles) && angles[0] == 0 && angles[1] == 0);
+
+	wire_entity = NULL;
+	lib_declare = 0;
+}
+
+// a client that binds no direction, shape or layout field (1.23.0's bindings) takes a level that declares the
+// direction, the shape, the layout number or all three (KP_part_layouts with it), and reads the same rows from it as
+// from a level that declares none
+static void test_old_client_same_rows (void)
+{
+	static const int		declare[] = {MSGK_DECLARE_DIRECTION, MSGK_DECLARE_SHAPE,
+		MSGK_DECLARE_DIRECTION | MSGK_DECLARE_SHAPE, MSGK_DECLARE_LAYOUT,
+		MSGK_DECLARE_DIRECTION | MSGK_DECLARE_SHAPE | MSGK_DECLARE_LAYOUT};
+	static const vec3_t		mins = {-32, -8, 0}, maxs = {32, 8, 24};
+	static msgk_player_t	player;
+	static msgk_entity_t	row;
+	static byte				with[sizeof(msgk_entity_t)], without[sizeof(msgk_entity_t)];	// the rows read, bytewise
+	static wire_t			wire;
+	static player_state_t	ps;
+	pmwide_t				pmw = {{0}};
+	size_t					k;
+
+	memset (&ps, 0, sizeof(ps));
+	ps.fov = 90;
+	ps.gunframe = 7;
+	MSG_KpnpPlayerRow (&player, &ps, &pmw, false);
+	direction_entity (&row, true, -45, 135);
+	MSG_KpnpShapeRow (&row, CM_ENTSHAPE_BOX, mins, maxs);
+	row.part_layout = 7;
+	lib_binds = old_binds (&lib_num_binds);
+	wire_entity = &row;
+
+	lib_declare = 0;
+	wire_run (0, 0, &player, &wire);
+	TEST_CHECK (wire.bound && wire.read && wire.entity_read && !wire.closed);
+	memcpy (without, &wire.entity, sizeof(without));
+	TEST_CHECK (wire.entity.direction_set == 0 && wire.entity.direction[0] == 0 && wire.entity.direction[1] == 0);
+	TEST_CHECK (wire.entity.shape_kind == 0 && wire.entity.shape_maxs[0] == 0 && wire.entity.part_layout == 0);
+	TEST_CHECK (wire.entity.s.modelindex == 3 && wire.entity.s.frame == 5 && wire.entity.s.angles[1] == 90);
+
+	for (k = 0; k < sizeof(declare) / sizeof(declare[0]); k++)
+	{
+		TEST_CASE_ ("declare %d", declare[k]);
+		lib_declare = declare[k];
+		lib_layouts = (declare[k] & MSGK_DECLARE_LAYOUT) ? PL_TABLE_ENTRIES : 0;
+		wire_run (0, 0, &player, &wire);
+		TEST_CHECK (wire.bound && wire.read && wire.entity_read && !wire.closed);
+		memcpy (with, &wire.entity, sizeof(with));
+		TEST_CHECK (!memcmp (with, without, sizeof(with)));
+	}
+
+	wire_entity = NULL;
+	lib_binds = NULL;
+	lib_num_binds = 0;
+	lib_declare = 0;
+	lib_layouts = 0;
+}
+
+static qboolean same_vector (const float *a, const float *b)
+{
+	return a[0] == b[0] && a[1] == b[1] && a[2] == b[2];
+}
+
+// the player row of the wire tests: a player at the origin with a field of view
+static void wire_player (msgk_player_t *player)
+{
+	static player_state_t	ps;
+	pmwide_t				pmw = {{0}};
+
+	memset (&ps, 0, sizeof(ps));
+	ps.fov = 90;
+	MSG_KpnpPlayerRow (player, &ps, &pmw, false);
+}
+
+// over a connection whose level declares the shape, alone or with the direction, the client reads a row's box and ball
+// as the server staged them, exact, and a row without one as none
+static void test_shape_wire (void)
+{
+	static const int		declare[] = {MSGK_DECLARE_SHAPE, MSGK_DECLARE_DIRECTION | MSGK_DECLARE_SHAPE};
+	static const vec3_t		box_mins = {-40.125f, -8, -0.5f}, box_maxs = {40, 32.875f, 24};
+	static const vec3_t		ball_mins = {-4, -16, 8}, ball_maxs = {28, 16, 40};
+	static msgk_player_t	player;
+	static msgk_entity_t	row;
+	static wire_t			wire;
+	vec3_t					mins, maxs;
+	size_t					k;
+	int						kind;
+
+	wire_player (&player);
+	wire_entity = &row;
+	for (k = 0; k < sizeof(declare) / sizeof(declare[0]); k++)
+	{
+		TEST_CASE_ ("declare %d: a box", declare[k]);
+		lib_declare = declare[k];
+		direction_entity (&row, true, 30, -90);
+		MSG_KpnpShapeRow (&row, CM_ENTSHAPE_BOX, box_mins, box_maxs);
+		wire_run (0, 0, &player, &wire);
+		TEST_CHECK (wire.read && wire.entity_read && !wire.closed);
+		TEST_CHECK (MSG_KpnpRowShape (&wire.entity, &kind, mins, maxs) && kind == CM_ENTSHAPE_BOX);
+		TEST_CHECK (same_vector (mins, box_mins) && same_vector (maxs, box_maxs));
+
+		TEST_CASE_ ("declare %d: a ball", declare[k]);
+		MSG_KpnpShapeRow (&row, CM_ENTSHAPE_BALL, ball_mins, ball_maxs);
+		wire_run (0, 0, &player, &wire);
+		TEST_CHECK (wire.read && wire.entity_read && !wire.closed);
+		TEST_CHECK (MSG_KpnpRowShape (&wire.entity, &kind, mins, maxs) && kind == CM_ENTSHAPE_BALL);
+		TEST_CHECK (same_vector (mins, ball_mins) && same_vector (maxs, ball_maxs));
+
+		TEST_CASE_ ("declare %d: none", declare[k]);
+		direction_entity (&row, false, 0, 0);
+		wire_run (0, 0, &player, &wire);
+		TEST_CHECK (wire.read && wire.entity_read && !wire.closed);
+		TEST_CHECK (!MSG_KpnpRowShape (&wire.entity, &kind, mins, maxs) && kind == 0);
+	}
+	wire_entity = NULL;
+	lib_declare = 0;
+}
+
+// a server that declares KP_shape.kind as a real (from a float of the row, here the unused direction's pitch): the
+// client's byte holds a whole value, and a value past a byte is one it cannot hold (KPNP_E_CANNOT_HOLD), never a
+// protocol error
+static void test_shape_kind_real (void)
+{
+	static const kpnp_field_bind	kind_real = {sizeof(kpnp_field_bind), KPNP_CT_F32, 0, "KP_shape.kind",
+		offsetof (msgk_entity_t, direction), 1, sizeof(float), 0, 0};
+	static const vec3_t		mins = {-8, -8, -8}, maxs = {8, 8, 8};
+	static kpnp_class_desc	classes[4];
+	static kpnp_field_desc	fields[KPNP_CLASS_MAX_FIELDS];
+	static msgk_player_t	player;
+	static msgk_entity_t	row;
+	static wire_t			wire;
+	const kpnp_class_desc	*desc;
+	size_t					num, i;
+	vec3_t					rmins, rmaxs;
+	int						kind;
+
+	desc = MSG_KpnpClasses (0, 0, MSGK_DECLARE_SHAPE, &num);
+	TEST_ASSERT (num == 4 && desc[2].field_count <= KPNP_CLASS_MAX_FIELDS);
+	memcpy (classes, desc, sizeof(classes));
+	memcpy (fields, desc[2].fields, desc[2].field_count * sizeof(fields[0]));
+	for (i = 0; i < desc[2].field_count; i++)
+	{
+		if (strcmp (fields[i].bind->name, "KP_shape.kind"))
+			continue;
+		fields[i].form = 1;
+		fields[i].enc = 0;
+		fields[i].param = 0;
+		fields[i].bind = &kind_real;
+	}
+	classes[2].fields = fields;
+	lib_classes = classes;
+	lib_num_classes = num;
+	wire_player (&player);
+	wire_entity = &row;
+
+	TEST_CASE ("2.0: a ball");
+	direction_entity (&row, false, 0, 0);
+	MSG_KpnpShapeRow (&row, CM_ENTSHAPE_NONE, mins, maxs);
+	row.direction[0] = 2;
+	wire_run (0, 0, &player, &wire);
+	TEST_CHECK (wire.read && wire.entity_read && !wire.closed);
+	TEST_CHECK (MSG_KpnpRowShape (&wire.entity, &kind, rmins, rmaxs) && kind == CM_ENTSHAPE_BALL);
+
+	TEST_CASE ("1.5 and 2.9: the fraction dropped, a box and a ball");
+	row.direction[0] = 1.5f;
+	wire_run (0, 0, &player, &wire);
+	TEST_CHECK (wire.read && wire.entity_read && !wire.closed);
+	TEST_CHECK (MSG_KpnpRowShape (&wire.entity, &kind, rmins, rmaxs) && kind == CM_ENTSHAPE_BOX);
+	row.direction[0] = 2.9f;
+	wire_run (0, 0, &player, &wire);
+	TEST_CHECK (wire.read && wire.entity_read && !wire.closed);
+	TEST_CHECK (MSG_KpnpRowShape (&wire.entity, &kind, rmins, rmaxs) && kind == CM_ENTSHAPE_BALL);
+
+	TEST_CASE ("300.0: not held");
+	row.direction[0] = 300;
+	wire_run (0, 0, &player, &wire);
+	TEST_CHECK_ (!wire.read && wire.read_result == KPNP_E_CANNOT_HOLD, "%s", kpnp_result_name (wire.read_result));
+
+	lib_classes = NULL;
+	lib_num_classes = 0;
+	wire_entity = NULL;
+}
+
+// MSG_KpnpEntityRow stages layout number 0; a server takes a level that declares KP_part_layouts of 256 entries and the
+// field after the other groups, and over a connection the client reads a row's layout number as the server staged it
+static void test_layout_wire (void)
+{
+	static entity_state_t	s;
+	static msgk_player_t	player;
+	static msgk_entity_t	row;
+	static wire_t			wire;
+
+	memset (&s, 0, sizeof(s));
+	memset (&row, 0xA5, sizeof(row));
+	MSG_KpnpEntityRow (&row, &s, false);
+	TEST_CHECK (row.part_layout == 0);
+
+	wire_player (&player);
+	lib_declare = MSGK_DECLARE_DIRECTION | MSGK_DECLARE_SHAPE | MSGK_DECLARE_LAYOUT;
+	lib_layouts = PL_TABLE_ENTRIES;
+	wire_entity = &row;
+	TEST_CASE ("layout 255");
+	direction_entity (&row, true, 30, -90);
+	row.part_layout = 255;
+	wire_run (0, 0, &player, &wire);
+	TEST_CHECK (wire.read && wire.entity_read && !wire.closed);
+	TEST_CHECK (wire.entity.part_layout == 255 && wire.entity.direction_set == 1);
+
+	TEST_CASE ("none");
+	direction_entity (&row, false, 0, 0);
+	wire_run (0, 0, &player, &wire);
+	TEST_CHECK (wire.read && wire.entity_read && !wire.closed);
+	TEST_CHECK (wire.entity.part_layout == 0);
+	wire_entity = NULL;
+	lib_declare = 0;
+	lib_layouts = 0;
+}
+
 /*
 ==============================================================================
 
@@ -712,7 +1086,7 @@ static void test_tables_named (void)
 	int						num, covered, i;
 
 	tables = MSG_KpnpTables (&num);
-	desc = MSG_KpnpTableDescs (NULL, &num_desc);
+	desc = MSG_KpnpTableDescs (NULL, 0, &num_desc);
 	TEST_CHECK (num == 11 && num_desc == 11);
 	covered = 0;
 	for (i = 0; i < num; i++)
@@ -785,18 +1159,18 @@ static void test_table_descs (void)
 	size_t					n;
 
 	tables = MSG_KpnpTables (&num);
-	desc = MSG_KpnpTableDescs (NULL, &n);
+	desc = MSG_KpnpTableDescs (NULL, 0, &n);
 	TEST_ASSERT (n == (size_t)num && n <= 16);
 	memcpy (classic, desc, n * sizeof(classic[0]));
 
 	TEST_CASE ("protocol 32's sizes");
 	table_sizes (sizes, MAX_MODELS, MAX_SOUNDS, MAX_IMAGES);
-	desc = MSG_KpnpTableDescs (sizes, &n);
+	desc = MSG_KpnpTableDescs (sizes, 0, &n);
 	TEST_CHECK (n == (size_t)num && !memcmp (desc, classic, n * sizeof(classic[0])));
 
 	TEST_CASE ("past them");
 	table_sizes (sizes, 1000, 600, 400);
-	desc = MSG_KpnpTableDescs (sizes, &n);
+	desc = MSG_KpnpTableDescs (sizes, 0, &n);
 	TEST_ASSERT (n == (size_t)num);
 	for (i = 0; i < num; i++)
 	{
@@ -808,12 +1182,12 @@ static void test_table_descs (void)
 
 	TEST_CASE ("some past them, some not");
 	table_sizes (sizes, MAX_MODELS, 1000, MAX_IMAGES);
-	desc = MSG_KpnpTableDescs (sizes, &n);
+	desc = MSG_KpnpTableDescs (sizes, 0, &n);
 	TEST_CHECK (desc_sum (desc, n) == MAX_CONFIGSTRINGS + 1000 - MAX_SOUNDS);
 
 	TEST_CASE ("below protocol 32's");
 	table_sizes (sizes, 10, 0, -5);
-	desc = MSG_KpnpTableDescs (sizes, &n);
+	desc = MSG_KpnpTableDescs (sizes, 0, &n);
 	TEST_CHECK (n == (size_t)num && !memcmp (desc, classic, n * sizeof(classic[0])));
 }
 
@@ -826,11 +1200,11 @@ static void test_table_descs_sum (void)
 	const kpnp_table_desc	*desc;
 
 	table_sizes (sizes, MAX_MODELS, MAX_SOUNDS, MAX_IMAGES);
-	desc = MSG_KpnpTableDescs (sizes, &n);
+	desc = MSG_KpnpTableDescs (sizes, 0, &n);
 	TEST_CHECK (desc_sum (desc, n) == MAX_CONFIGSTRINGS && RT_LevelEntries (sizes) == MAX_CONFIGSTRINGS);
 
 	table_sizes (sizes, 1000, 600, 400);
-	desc = MSG_KpnpTableDescs (sizes, &n);
+	desc = MSG_KpnpTableDescs (sizes, 0, &n);
 	TEST_CHECK (desc_sum (desc, n) == RT_LevelEntries (sizes));
 	TEST_CHECK (RT_LevelEntries (sizes) == MAX_CONFIGSTRINGS + 2 * (1000 - MAX_MODELS) + (600 - MAX_SOUNDS)
 		+ (400 - MAX_IMAGES));
@@ -839,10 +1213,59 @@ static void test_table_descs_sum (void)
 	models = MAX_MODELS + (KPNP_TABLE_ENTRIES - MAX_CONFIGSTRINGS) / 2;
 	images = MAX_IMAGES + (KPNP_TABLE_ENTRIES - MAX_CONFIGSTRINGS) % 2;
 	table_sizes (sizes, models, MAX_SOUNDS, images);
-	desc = MSG_KpnpTableDescs (sizes, &n);
+	desc = MSG_KpnpTableDescs (sizes, 0, &n);
 	TEST_CHECK (RT_LevelEntries (sizes) == KPNP_TABLE_ENTRIES && desc_sum (desc, n) == KPNP_TABLE_ENTRIES);
 	sizes[RT_IMAGES]++;
 	TEST_CHECK (RT_LevelEntries (sizes) == KPNP_TABLE_ENTRIES + 1);
+}
+
+// a description as the one of KP_part_layouts with entries entries
+static qboolean layout_desc (const kpnp_table_desc *d, uint64_t entries)
+{
+	return d->id.v == MSGK_T_PART_LAYOUTS && d->entries == entries && d->length == PL_TEXT_MAX
+		&& !strcmp (d->name, "KP_part_layouts");
+}
+
+// KP_part_layouts is declared only for layouts above 0: after the strings' tables, as they are without it (at protocol
+// 32's sizes and past them), with number 12, those entries and length PL_TEXT_MAX. It is found by its name as a table
+// that holds no configuration string (first -1), and is not one of the strings' tables
+static void test_layout_tables (void)
+{
+	static kpnp_table_desc	classic[16], wide[16];
+	static const int		layouts[] = {1, PL_TABLE_ENTRIES};
+	const kpnp_table_desc	*desc;
+	const msgk_table_t		*t, *tables;
+	int						sizes[RT_NUM], num, i;
+	size_t					n, k;
+
+	tables = MSG_KpnpTables (&num);
+	desc = MSG_KpnpTableDescs (NULL, 0, &n);
+	TEST_ASSERT (n == (size_t)num && n < 16);
+	memcpy (classic, desc, n * sizeof(classic[0]));
+	table_sizes (sizes, 1000, 600, 400);
+	desc = MSG_KpnpTableDescs (sizes, 0, &n);
+	TEST_ASSERT (n == (size_t)num);
+	memcpy (wide, desc, n * sizeof(wide[0]));
+	TEST_CHECK (MSG_KpnpTableDescs (NULL, -1, &n) && n == (size_t)num);
+
+	for (k = 0; k < sizeof(layouts) / sizeof(layouts[0]); k++)
+	{
+		TEST_CASE_ ("%d entries", layouts[k]);
+		desc = MSG_KpnpTableDescs (NULL, layouts[k], &n);
+		TEST_CHECK (n == (size_t)num + 1 && !memcmp (desc, classic, num * sizeof(classic[0])));
+		TEST_CHECK (layout_desc (&desc[num], (uint64_t)layouts[k]));
+		desc = MSG_KpnpTableDescs (sizes, layouts[k], &n);
+		TEST_CHECK (n == (size_t)num + 1 && !memcmp (desc, wide, num * sizeof(wide[0])));
+		TEST_CHECK (layout_desc (&desc[num], (uint64_t)layouts[k]));
+	}
+
+	t = MSG_KpnpTableNamed ("KP_part_layouts");
+	TEST_CHECK (t && t->table == MSGK_T_PART_LAYOUTS && t->first == -1 && t->count == PL_TABLE_ENTRIES
+		&& t->length == PL_TEXT_MAX && !t->rt);
+	for (i = 0; i < num; i++)
+		TEST_CHECK_ (tables[i].table != MSGK_T_PART_LAYOUTS && strcmp (tables[i].name, "KP_part_layouts"), "%s",
+			tables[i].name);
+	TEST_CHECK (MSG_KpnpTableNamed ("KP_part_layout") == NULL);
 }
 
 /*
@@ -975,7 +1398,7 @@ static void test_player_text (void)
 	size_t					num;
 	char					text[2048];
 
-	desc = MSG_KpnpClasses (0, 0, false, &num);
+	desc = MSG_KpnpClasses (0, 0, 0, &num);
 	MSG_KpnpClassText (&desc[1], text, sizeof(text));
 	TEST_CHECK_ (!strcmp (text, expect), "%s", text);
 }
@@ -992,7 +1415,7 @@ static void test_entity_text (void)
 	size_t					num;
 	char					text[2048];
 
-	desc = MSG_KpnpClasses (0, 0, false, &num);
+	desc = MSG_KpnpClasses (0, 0, 0, &num);
 	MSG_KpnpClassText (&desc[2], text, sizeof(text));
 	TEST_CHECK_ (!strcmp (text, expect), "%s", text);
 }
@@ -1010,10 +1433,10 @@ static void test_wide_classes (void)
 	char					*at;
 
 	TEST_CHECK (MSGK_PARTS_MAX == 98);
-	desc = MSG_KpnpClasses (PM_NUM_VALUES, PM_STATE_WORDS, false, &num);
+	desc = MSG_KpnpClasses (PM_NUM_VALUES, PM_STATE_WORDS, 0, &num);
 	for (i = 0; i < 2; i++)
 		MSG_KpnpClassText (&desc[which[i]], classic[i], sizeof(classic[i]));
-	desc = MSG_KpnpClasses (PM_NUM_VALUES, PM_STATE_WORDS, true, &num);
+	desc = MSG_KpnpClasses (PM_NUM_VALUES, PM_STATE_WORDS, MSGK_DECLARE_WIDEPARTS, &num);
 	TEST_ASSERT (num == 4);
 	for (i = 0; i < 2; i++)
 		MSG_KpnpClassText (&desc[which[i]], wide[i], sizeof(wide[i]));
@@ -1043,7 +1466,7 @@ static void test_player_values (void)
 	size_t					num_with, num_without, num_bind, i, first, counts[4];
 	char					name[32];
 
-	with = MSG_KpnpClasses (PM_NUM_VALUES, 0, false, &num_with);
+	with = MSG_KpnpClasses (PM_NUM_VALUES, 0, 0, &num_with);
 	bind = MSG_KpnpBinds (&num_bind);
 	TEST_ASSERT (num_with == 4 && num_bind == 4);
 	for (i = 0; i < 4; i++)
@@ -1060,7 +1483,7 @@ static void test_player_values (void)
 		TEST_CHECK (f->bind == &bind[1].fields[first + i + 1]);		// past the binding of parts.wide
 	}
 
-	without = MSG_KpnpClasses (0, 0, false, &num_without);
+	without = MSG_KpnpClasses (0, 0, 0, &num_without);
 	TEST_ASSERT (num_without == 4);
 	for (i = 0; i < 4; i++)
 	{
@@ -1127,6 +1550,315 @@ static void test_row_angles (void)
 	MSG_KpnpPlayerRow (&prow, &ps, &pmw, false);
 	TEST_CHECK (MSG_KpnpRowPlayer (&prow, &pback, &pmw));
 	TEST_CHECK (pback.viewangles[0] == -180 && pback.viewangles[1] == -0.5f && pback.viewangles[2] == 90);
+}
+
+// with MSGK_DECLARE_DIRECTION the entity class ends with KP_direction.y and .x (angles of encoding 3 at 16 bits) and
+// KP_direction.set (an unsigned integer), each bound to the client's field; the other fields and classes do not change.
+// Without it the entity's fields are the client's bindings in order, less parts or parts.wide and the three groups
+static void test_direction_classes (void)
+{
+	static const char		suffix[] = ",KP_direction.y:0.3.16,KP_direction.x:0.3.16,KP_direction.set:0.0.0";
+	static const int		declare[] = {0, MSGK_DECLARE_WIDEPARTS};
+	static char				without[4][2048], with[2048];
+	const kpnp_class_desc	*desc;
+	const kpnp_class_bind	*bind;
+	const kpnp_field_desc	*f;
+	size_t					num, num_bind, c, i, k, n, wide;
+
+	bind = MSG_KpnpBinds (&num_bind);
+	TEST_ASSERT (num_bind == 4);
+	wide = wide_parts_bind (&bind[2]);
+	for (k = 0; k < sizeof(declare) / sizeof(declare[0]); k++)
+	{
+		TEST_CASE_ ("declare %d", declare[k]);
+		desc = MSG_KpnpClasses (PM_NUM_VALUES, PM_STATE_WORDS, declare[k], &num);
+		TEST_ASSERT (num == 4);
+		// kept as text: the next MSG_KpnpClasses call rebuilds desc
+		for (c = 0; c < num; c++)
+			MSG_KpnpClassText (&desc[c], without[c], sizeof(without[c]));
+		n = desc[2].field_count;
+		TEST_CHECK (n == bind[2].field_count - 1 - DIRECTION_FIELDS - SHAPE_FIELDS - LAYOUT_FIELDS);
+		for (i = 0; i < n; i++)
+			TEST_CHECK_ (desc[2].fields[i].bind == &bind[2].fields[i + (declare[k] ? i >= wide - 1 : i >= wide)],
+				"field %d", (int)i);
+		TEST_CHECK (!strstr (without[2], "KP_direction"));
+
+		desc = MSG_KpnpClasses (PM_NUM_VALUES, PM_STATE_WORDS, declare[k] | MSGK_DECLARE_DIRECTION, &num);
+		TEST_ASSERT (num == 4 && desc[2].field_count == n + 3);
+		for (c = 0; c < num; c++)
+		{
+			if (c == 2)
+				continue;
+			MSG_KpnpClassText (&desc[c], with, sizeof(with));
+			TEST_CHECK_ (!strcmp (with, without[c]), "%s as without the direction", desc[c].name);
+		}
+		MSG_KpnpClassText (&desc[2], with, sizeof(with));
+		TEST_CHECK_ (strlen (with) == strlen (without[2]) + strlen (suffix) && !strncmp (with, without[2],
+			strlen (without[2])) && !strcmp (with + strlen (without[2]), suffix), "%s", with);
+		for (i = 0; i < 3; i++)
+		{
+			f = &desc[2].fields[n + i];
+			TEST_CHECK_ (f->bind == &bind[2].fields[bind[2].field_count - LAYOUT_FIELDS - SHAPE_FIELDS - 3 + i],
+				"%s bound", f->bind->name);
+		}
+		TEST_CHECK (desc[2].fields[n].bind->ctype == KPNP_CT_F32_DEG && desc[2].fields[n + 1].bind->ctype == KPNP_CT_F32_DEG);
+		TEST_CHECK (desc[2].fields[n + 2].bind->ctype == KPNP_CT_U8);
+		TEST_CHECK (desc[2].fields[n].bind->offset == offsetof (msgk_entity_t, direction) + sizeof(float));
+		TEST_CHECK (desc[2].fields[n + 1].bind->offset == offsetof (msgk_entity_t, direction));
+		TEST_CHECK (desc[2].fields[n + 2].bind->offset == offsetof (msgk_entity_t, direction_set));
+	}
+}
+
+// the entity row's direction: MSG_KpnpEntityRow stages none, MSG_KpnpDirectionRow the angles as given and bit 0 from
+// set
+static void test_direction_row (void)
+{
+	static entity_state_t	s;
+	static msgk_entity_t	row;
+	const float				given[2] = {-45, 400};
+
+	memset (&s, 0, sizeof(s));
+	memset (&row, 0xA5, sizeof(row));
+	MSG_KpnpEntityRow (&row, &s, false);
+	TEST_CHECK (row.direction[0] == 0 && row.direction[1] == 0 && row.direction_set == 0);
+	MSG_KpnpDirectionRow (&row, true, given);
+	TEST_CHECK (row.direction[0] == -45 && row.direction[1] == 400 && row.direction_set == 1);
+	MSG_KpnpDirectionRow (&row, false, given);
+	TEST_CHECK (row.direction[0] == -45 && row.direction[1] == 400 && row.direction_set == 0);
+}
+
+// the reader of a row's direction takes bit 0 alone, refuses an angle that is not finite or lies outside -360 to 360
+// (no direction, angles 0), and gives the others from -180 to 180
+static void test_row_direction (void)
+{
+	static const struct
+	{
+		byte	set;
+		float	pitch, yaw;
+		int		ok;
+		float	out_pitch, out_yaw;
+	} cases[] =
+	{
+		{0, 10, 20, 0, 0, 0},			// bit 0 clear
+		{0xFE, 10, 20, 0, 0, 0},
+		{1, 10, 20, 1, 10, 20},
+		{0xFF, 10, 20, 1, 10, 20},		// the other bits ignored
+		{0x03, 10, 20, 1, 10, 20},
+		{1, 0, 0, 1, 0, 0},				// the edges
+		{1, 180, -180, 1, -180, -180},
+		{1, 359.9f, 360, 1, 359.9f - 360, 0},
+		{1, -360, 179.9f, 1, 0, 179.9f},
+		{1, 1e30f, 0, 0, 0, 0},			// out of range
+		{1, 0, -1e30f, 0, 0, 0},
+		{1, 360.5f, 0, 0, 0, 0},
+		{1, 0, -360.5f, 0, 0, 0}
+	};
+	static msgk_entity_t	row;
+	const float				bad[] = {NAN, INFINITY, -INFINITY};
+	float					angles[2];
+	size_t					i, j;
+
+	memset (&row, 0, sizeof(row));
+	for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
+	{
+		TEST_CASE_ ("set %d, %g %g", cases[i].set, cases[i].pitch, cases[i].yaw);
+		row.direction_set = cases[i].set;
+		row.direction[PITCH] = cases[i].pitch;
+		row.direction[YAW] = cases[i].yaw;
+		angles[0] = angles[1] = 99;
+		TEST_CHECK (MSG_KpnpRowDirection (&row, angles) == cases[i].ok);
+		TEST_CHECK_ (angles[PITCH] == cases[i].out_pitch && angles[YAW] == cases[i].out_yaw, "%g %g", angles[PITCH],
+			angles[YAW]);
+	}
+	for (i = 0; i < sizeof(bad) / sizeof(bad[0]); i++)
+	{
+		for (j = 0; j < 2; j++)
+		{
+			TEST_CASE_ ("not finite %d on angle %d", (int)i, (int)j);
+			row.direction_set = 1;
+			row.direction[0] = row.direction[1] = 10;
+			row.direction[j] = bad[i];
+			angles[0] = angles[1] = 99;
+			TEST_CHECK (!MSG_KpnpRowDirection (&row, angles) && angles[0] == 0 && angles[1] == 0);
+		}
+	}
+}
+
+// the entity class under each mix of MSGK_DECLARE_DIRECTION and MSGK_DECLARE_SHAPE: the direction's three fields come
+// first, then the shape's seven (KP_shape.kind an unsigned integer bound to a byte, each length a signed integer at
+// divisor 8 bound to its float); the fields before them and the other classes do not change
+static void test_shape_classes (void)
+{
+	static const char		dir[] = ",KP_direction.y:0.3.16,KP_direction.x:0.3.16,KP_direction.set:0.0.0";
+	static const char		shape[] = ",KP_shape.kind:0.0.0,KP_shape.mins.x:0.1.8,KP_shape.mins.y:0.1.8,"
+		"KP_shape.mins.z:0.1.8,KP_shape.maxs.x:0.1.8,KP_shape.maxs.y:0.1.8,KP_shape.maxs.z:0.1.8";
+	static char				none[4][2048], text[2048], expect[sizeof(none[0]) + sizeof(dir) + sizeof(shape)];
+	const kpnp_class_desc	*desc;
+	const kpnp_class_bind	*bind;
+	const kpnp_field_desc	*f;
+	size_t					num, num_bind, c, i, n, end;
+	int						k;
+
+	bind = MSG_KpnpBinds (&num_bind);
+	desc = MSG_KpnpClasses (PM_NUM_VALUES, PM_STATE_WORDS, 0, &num);
+	TEST_ASSERT (num == 4 && num_bind == 4);
+	for (c = 0; c < num; c++)
+		MSG_KpnpClassText (&desc[c], none[c], sizeof(none[c]));
+	n = desc[2].field_count;
+	for (k = 1; k < 4; k++)
+	{
+		TEST_CASE_ ("declare %d", k * MSGK_DECLARE_DIRECTION);
+		desc = MSG_KpnpClasses (PM_NUM_VALUES, PM_STATE_WORDS, k * MSGK_DECLARE_DIRECTION, &num);
+		snprintf (expect, sizeof(expect), "%s%s%s", none[2], (k & 1) ? dir : "", (k & 2) ? shape : "");
+		MSG_KpnpClassText (&desc[2], text, sizeof(text));
+		TEST_CHECK_ (!strcmp (text, expect), "%s", text);
+		for (c = 0; c < num; c++)
+		{
+			if (c == 2)
+				continue;
+			MSG_KpnpClassText (&desc[c], text, sizeof(text));
+			TEST_CHECK_ (!strcmp (text, none[c]), "%s as without the groups", desc[c].name);
+		}
+		if (!(k & 2))
+			continue;
+		for (i = 0; i < SHAPE_FIELDS; i++)
+		{
+			f = &desc[2].fields[desc[2].field_count - SHAPE_FIELDS + i];
+			TEST_CHECK_ (f->bind == &bind[2].fields[bind[2].field_count - LAYOUT_FIELDS - SHAPE_FIELDS + i], "%s bound",
+				f->bind->name);
+			TEST_CHECK (f->bind->ctype == (i ? KPNP_CT_F32 : KPNP_CT_U8));
+		}
+		TEST_CHECK (desc[2].field_count == n + SHAPE_FIELDS + ((k & 1) ? DIRECTION_FIELDS : 0));
+	}
+	end = bind[2].field_count - LAYOUT_FIELDS;		// just past the shape's fields
+	TEST_CHECK (bind[2].fields[end - SHAPE_FIELDS].offset == offsetof (msgk_entity_t, shape_kind));
+	TEST_CHECK (bind[2].fields[end - 6].offset == offsetof (msgk_entity_t, shape_mins));
+	TEST_CHECK (bind[2].fields[end - 1].offset == offsetof (msgk_entity_t, shape_maxs) + 2 * sizeof(float));
+}
+
+// with MSGK_DECLARE_LAYOUT the entity class ends with KP_part_layout, an unsigned integer of encoding 0 bound to the
+// row's byte, after whatever else a level declares (nothing, the direction, the shape, both, and with parts.wide); the
+// rest of the class and the other classes as without it
+static void test_layout_classes (void)
+{
+	static const char		layout[] = ",KP_part_layout:0.0.0";
+	static const int		others[] = {0, MSGK_DECLARE_DIRECTION, MSGK_DECLARE_SHAPE,
+		MSGK_DECLARE_DIRECTION | MSGK_DECLARE_SHAPE,
+		MSGK_DECLARE_WIDEPARTS | MSGK_DECLARE_DIRECTION | MSGK_DECLARE_SHAPE};
+	static char				without[4][2048], text[2048], expect[sizeof(without[0]) + sizeof(layout)];
+	const kpnp_class_desc	*desc;
+	const kpnp_class_bind	*bind;
+	const kpnp_field_desc	*f;
+	size_t					num, num_bind, c, k, n;
+
+	bind = MSG_KpnpBinds (&num_bind);
+	TEST_ASSERT (num_bind == 4);
+	for (k = 0; k < sizeof(others) / sizeof(others[0]); k++)
+	{
+		TEST_CASE_ ("declare %d", others[k]);
+		desc = MSG_KpnpClasses (PM_NUM_VALUES, PM_STATE_WORDS, others[k], &num);
+		TEST_ASSERT (num == 4);
+		for (c = 0; c < num; c++)
+			MSG_KpnpClassText (&desc[c], without[c], sizeof(without[c]));
+		n = desc[2].field_count;
+		TEST_CHECK (!strstr (without[2], "KP_part_layout"));
+
+		desc = MSG_KpnpClasses (PM_NUM_VALUES, PM_STATE_WORDS, others[k] | MSGK_DECLARE_LAYOUT, &num);
+		TEST_ASSERT (num == 4 && desc[2].field_count == n + LAYOUT_FIELDS);
+		snprintf (expect, sizeof(expect), "%s%s", without[2], layout);
+		MSG_KpnpClassText (&desc[2], text, sizeof(text));
+		TEST_CHECK_ (!strcmp (text, expect), "%s", text);
+		for (c = 0; c < num; c++)
+		{
+			if (c == 2)
+				continue;
+			MSG_KpnpClassText (&desc[c], text, sizeof(text));
+			TEST_CHECK_ (!strcmp (text, without[c]), "%s as without the layout", desc[c].name);
+		}
+		f = &desc[2].fields[n];
+		TEST_CHECK (f->bind == &bind[2].fields[bind[2].field_count - 1]);
+		TEST_CHECK (f->bind->ctype == KPNP_CT_U8 && f->bind->offset == offsetof (msgk_entity_t, part_layout));
+	}
+}
+
+// the entity row's shape: MSG_KpnpEntityRow stages none, MSG_KpnpShapeRow the kind and the lengths as given
+static void test_shape_row (void)
+{
+	static const vec3_t		mins = {-1, -2, -3.5f}, maxs = {5000, 2, 3};
+	static entity_state_t	s;
+	static msgk_entity_t	row;
+
+	memset (&s, 0, sizeof(s));
+	memset (&row, 0xA5, sizeof(row));
+	MSG_KpnpEntityRow (&row, &s, false);
+	TEST_CHECK (row.shape_kind == 0 && same_vector (row.shape_mins, vec3_origin) && same_vector (row.shape_maxs, vec3_origin));
+	MSG_KpnpShapeRow (&row, CM_ENTSHAPE_BALL, mins, maxs);
+	TEST_CHECK (row.shape_kind == CM_ENTSHAPE_BALL && same_vector (row.shape_mins, mins) && same_vector (row.shape_maxs, maxs));
+}
+
+// the reader of a row's shape: a shape only for kind 1 or 2 with every length finite and within 4096, each max above
+// its min by 1/8 or more, a ball's three sides equal; else none (false, kind and lengths 0)
+static void test_row_shape (void)
+{
+	static const struct
+	{
+		byte	kind;
+		float	mins[3], maxs[3];
+		int		ok;
+	} cases[] =
+	{
+		{0, {-8, -8, -8}, {8, 8, 8}, 0},				// kinds
+		{1, {-8, -8, -8}, {8, 8, 8}, 1},
+		{2, {-8, -8, -8}, {8, 8, 8}, 1},
+		{3, {-8, -8, -8}, {8, 8, 8}, 0},
+		{255, {-8, -8, -8}, {8, 8, 8}, 0},
+		{1, {-4096, -4096, -4096}, {4096, 4096, 4096}, 1},	// the bound
+		{2, {-4096, -4096, -4096}, {4096, 4096, 4096}, 1},
+		{1, {-4096.125f, -8, -8}, {8, 8, 8}, 0},		// past it
+		{1, {-8, -8, -8}, {8, 8, 4096.125f}, 0},
+		{1, {-8, -8, -8}, {8, 1e30f, 8}, 0},
+		{1, {-8, -8, -8}, {-8, 8, 8}, 0},				// a max at its min
+		{1, {-8, -8, -8}, {8, -9, 8}, 0},				// below it
+		{1, {-8, -8, -8}, {8, 8, -7.9375f}, 0},			// above it by less than 1/8
+		{1, {-8, -8, -8}, {8, 8, -7.875f}, 1},			// by 1/8
+		{2, {-8, -8, -8}, {8, 8, 8.125f}, 0},			// a ball's sides differ
+		{2, {-8, -8, -8}, {8.125f, 8, 8}, 0},
+		{2, {0, 16, -32}, {0.125f, 16.125f, -31.875f}, 1}	// a ball of 1/16
+	};
+	static msgk_entity_t	row;
+	const float				bad[] = {NAN, INFINITY, -INFINITY};
+	vec3_t					mins, maxs;
+	size_t					i, j;
+	int						kind;
+
+	memset (&row, 0, sizeof(row));
+	for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
+	{
+		TEST_CASE_ ("case %d", (int)i);
+		row.shape_kind = cases[i].kind;
+		VectorCopy (cases[i].mins, row.shape_mins);
+		VectorCopy (cases[i].maxs, row.shape_maxs);
+		kind = 99;
+		VectorSet (mins, 99, 99, 99);
+		VectorSet (maxs, 99, 99, 99);
+		TEST_CHECK (MSG_KpnpRowShape (&row, &kind, mins, maxs) == cases[i].ok);
+		if (cases[i].ok)
+			TEST_CHECK (kind == cases[i].kind && same_vector (mins, cases[i].mins) && same_vector (maxs, cases[i].maxs));
+		else
+			TEST_CHECK (kind == 0 && same_vector (mins, vec3_origin) && same_vector (maxs, vec3_origin));
+	}
+	for (i = 0; i < sizeof(bad) / sizeof(bad[0]); i++)
+	{
+		for (j = 0; j < 6; j++)
+		{
+			TEST_CASE_ ("not finite %d in length %d", (int)i, (int)j);
+			row.shape_kind = CM_ENTSHAPE_BOX;
+			VectorSet (row.shape_mins, -8, -8, -8);
+			VectorSet (row.shape_maxs, 8, 8, 8);
+			(j < 3 ? row.shape_mins : row.shape_maxs)[j % 3] = bad[i];
+			TEST_CHECK (!MSG_KpnpRowShape (&row, &kind, mins, maxs) && kind == 0);
+		}
+	}
 }
 
 // runs a reader refuses: cut short, a byte after the end, more parts than an entity has, a light run of another length
@@ -1544,10 +2276,16 @@ TEST_LIST =
 	{ "state_fields_bound", test_state_fields_bound },
 	{ "row_stride", test_row_stride },
 	{ "library_takes_state", test_library_takes_state },
+	{ "direction_wire", test_direction_wire },
+	{ "old_client_same_rows", test_old_client_same_rows },
+	{ "shape_wire", test_shape_wire },
+	{ "shape_kind_real", test_shape_kind_real },
+	{ "layout_wire", test_layout_wire },
 	{ "tables_named", test_tables_named },
 	{ "tables_cover", test_tables_cover },
 	{ "table_descs", test_table_descs },
 	{ "table_descs_sum", test_table_descs_sum },
+	{ "layout_tables", test_layout_tables },
 	{ "entity_rows", test_entity_rows },
 	{ "player_rows", test_player_rows },
 	{ "player_text", test_player_text },
@@ -1556,6 +2294,13 @@ TEST_LIST =
 	{ "player_wide_row", test_player_wide_row },
 	{ "player_values", test_player_values },
 	{ "row_angles", test_row_angles },
+	{ "direction_classes", test_direction_classes },
+	{ "direction_row", test_direction_row },
+	{ "row_direction", test_row_direction },
+	{ "shape_classes", test_shape_classes },
+	{ "layout_classes", test_layout_classes },
+	{ "shape_row", test_shape_row },
+	{ "row_shape", test_row_shape },
 	{ "refusals", test_refusals },
 	{ "parts_bytes", test_parts_bytes },
 	{ "wide_parts_bytes", test_wide_parts_bytes },

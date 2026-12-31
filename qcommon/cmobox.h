@@ -38,6 +38,14 @@ typedef struct
 // body gets a copy of box and its bounds along the frame's axes, each from CMO_Low, so the bounds and the clip agree
 void	CMO_Body (const cmobox_t *box, cmobody_t *body);
 
+// box gets identity axes and mins..maxs: an upright box as a box with axes of its own
+void	CMO_Upright (cmobox_t *box, const vec3_t mins, const vec3_t maxs);
+
+// the entity frame for angles (pitch, yaw, roll in degrees), the frame a model is drawn in: axis[0] forward, axis[1]
+// left, axis[2] up. Positive pitch turns forward down and positive roll raises the right side; AngleVectors (angles),
+// by which brush models collide, rolls the other way
+void	CMO_EntityAxes (const vec3_t angles, vec3_t axis[3]);
+
 // the least normal . p over the box's corners p, from the box's origin. The corner is picked in the box's frame as the
 // box clip picks its own, so for a box along the frame's axes the two give the same bits (the sign of a zero aside)
 float	CMO_Low (const cmobody_t *body, const vec3_t normal);

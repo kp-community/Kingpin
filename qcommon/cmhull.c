@@ -225,6 +225,33 @@ int CMH_Side (cmhull_t *h, int side)
 
 /*
 ==================
+CMH_PlaneBits
+
+A plane's type and sign bits from its normal: type 0 to 2 for a normal of +1 along that axis, else 3 to 5 by its
+largest component; signbits has a bit for each negative component
+==================
+*/
+void CMH_PlaneBits (const float *normal, byte *type, byte *signbits)
+{
+	int		i;
+
+	*type = 5;
+	if (fabs (normal[0]) >= fabs (normal[1]) && fabs (normal[0]) >= fabs (normal[2]))
+		*type = 3;
+	else if (fabs (normal[1]) >= fabs (normal[2]))
+		*type = 4;
+	*signbits = 0;
+	for (i=0 ; i<3 ; i++)
+	{
+		if (normal[i] == 1)
+			*type = i;
+		if (normal[i] < 0)
+			*signbits |= 1<<i;
+	}
+}
+
+/*
+==================
 CMH_Plane
 
 The plane along n (rounded to float) at the brush's greatest extent along that float normal, rounded up
@@ -250,19 +277,5 @@ void CMH_Plane (const cmhull_t *h, const double *n, cmhplane_t *out)
 	if (dist < most)
 		dist = nextafterf (dist, INFINITY);
 	out->dist = dist;
-
-	// type and sign bits as a map plane's
-	out->type = 5;
-	if (fabs (p[0]) >= fabs (p[1]) && fabs (p[0]) >= fabs (p[2]))
-		out->type = 3;
-	else if (fabs (p[1]) >= fabs (p[2]))
-		out->type = 4;
-	out->signbits = 0;
-	for (i=0 ; i<3 ; i++)
-	{
-		if (p[i] == 1 || p[i] == -1)
-			out->type = i;
-		if (p[i] < 0)
-			out->signbits |= 1<<i;
-	}
+	CMH_PlaneBits (out->normal, &out->type, &out->signbits);
 }

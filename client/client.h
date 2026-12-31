@@ -121,6 +121,7 @@ extern char cl_weaponmodels[MAX_CLIENTWEAPONMODELS][MAX_QPATH];
 extern int num_cl_weaponmodels;
 
 #include "cl_predcore.h"
+#include "cl_dircore.h"
 
 // the movement a level names (KP-RFC 0003, Section 7.1): how wide the player's position is, and which move the client
 // predicts it with (movelevel.h chooses the step): CL_MOVE_CLASSIC, kp.pmove with no identity, kp.movecode and every
@@ -393,6 +394,24 @@ typedef struct
 
 extern	centity_t	cl_entities[MAX_EDICTS];
 
+typedef struct
+{
+	entdir_t	current, prev;	// the entity's direction in its last frame and the one before (prev: current again when
+								// the entity was not lerped, as centity_t's prev)
+} centdir_t;
+extern	centdir_t	cl_entdirs[MAX_EDICTS];	// kept by CL_EntityLink; protocol 32 frames carry none
+// each entity's part layout number (game/kp_entity.h) in its last frame, 0 none: kept by CL_EntityLink (a change
+// takes effect at once); protocol 32 frames carry none
+extern	byte		cl_entlayouts[MAX_EDICTS];
+
+// what a KPNP row gives an entity beside its state
+typedef struct
+{
+	entdir_t		dir;		// its direction (dir.set false: none)
+	cmentshape_t	shape;		// the shape it collides as (kind CM_ENTSHAPE_NONE: none)
+	int				layout;		// its part layout number, 0 none
+} entextras_t;
+
 // Kingpin client globals (CL_ClearState resets the first three)
 extern	int			cl_num_lightflares;	// lightflares[] fill count, from CS_LIGHTFLARES strings ("%i %i %f %f %f %f", in cl_lightflare_pool)
 extern	int			cl_num_juniors;		// entries parsed from CS_JUNIORS strings ("%f %f %f %f %f %f %i %i")
@@ -438,6 +457,7 @@ extern	cdlight_t	cl_dlights[MAX_DLIGHTS];
 #define	MAX_PARSE_ENTITIES	2048		// 1024 in the original game; 2048 as the community patch (v11): busy servers overran 1024 ("Delta parse_entities too old")
 extern	entity_state_t	cl_parse_entities[MAX_PARSE_ENTITIES];
 _Static_assert (MAX_PARSE_ENTITIES >= MAX_EDICTS, "a frame holding every entity fits the ring");
+extern	cmentshape_t	cl_parse_shapes[MAX_PARSE_ENTITIES];	// each parse entity's shape (kind NONE: its packed box)
 
 //=============================================================================
 
@@ -796,6 +816,10 @@ void CL_KpnpCommand (const usercmd_t *cmd);	// sends a command; outgoing_sequenc
 void CL_KpnpConsole (const char *text);		// a console command to the server
 void CL_KpnpUserinfo (const char *info);
 void CL_KpnpDisconnect (void);				// closes the connection and the attempt
+// the level's part layout number layout (game/kp_entity.h) and its group count; NULL, with count 0, for 0, a
+// number outside 0 to 255, or one whose entry is empty, refused or not yet arrived (cl_kpnpstate.c; none without
+// libkpnp)
+const partgroup_t *CL_PartLayout (int layout, int *count);
 
 // a KPNP demo's play, for cl_demoplay.c's queries
 typedef struct
@@ -867,9 +891,10 @@ void CL_RegisterModelSkins (int index);		// every skin in model index's list (cl
 void CL_RegisterModelEntry (int index, char *name);
 void CL_SetModelLighting (entity_state_t *s, unsigned lightbits);	// from the light bits (MSG_ModelLightingBits)
 void CL_FrameClock (void);					// cl.frame's server time, and the client's clock against it
-// continued: in the last frame read. The caller checks s->number is below MAX_EDICTS, and sets frame->parse_entities
-// to cl.parse_entities and frame->num_entities to 0 before the frame's first entity.
-void CL_FrameEntity (frame_t *frame, const entity_state_t *s, qboolean continued);
+// continued: in the last frame read; extras: the entity's direction, shape and part layout number in it, NULL for none
+// of them. The caller checks s->number is below MAX_EDICTS, and sets frame->parse_entities to cl.parse_entities and
+// frame->num_entities to 0 before the frame's first entity.
+void CL_FrameEntity (frame_t *frame, const entity_state_t *s, const entextras_t *extras, qboolean continued);
 void CL_FrameArrived (void);				// cl.frame is complete
 void CL_ServerCommand (const char *text);	// a console command to the server
 qboolean CL_LoadLevel (unsigned *checksum);	// loads the collision map: false when checksum is not the server's

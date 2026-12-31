@@ -16,6 +16,8 @@ which plays the scenario's sv lines; the scripted clients play their input files
 messages only, on the generated content."""
 
 import hashlib
+import math
+import struct
 import sys
 import textwrap
 from collections.abc import Callable
@@ -3778,10 +3780,10 @@ def tables(s: Scenario, sizes: tuple[int, int, int] = TABLES) -> None:
     s.sv(0, "tables", *sizes)
 
 
-def next_map(s: Scenario, *words: object) -> None:
-    """a frame-0 line of the map after the one the scenario's changemap line ends: the lines of a map go in the order
-    the game reads them, which the lines of a frame sort before"""
-    s.sv_lines.append((10**6 + len(s.sv_lines), " ".join(["sv", "0", *(str(w) for w in words)])))
+def next_map(s: Scenario, *words: object, frame: int = 0) -> None:
+    """a line for a map after the first, at its frame of that map (0: as the map spawns). These lines are written
+    after the first map's, in the order given: give them in the order the game reads them, map by map and by frame"""
+    s.sv_lines.append((10**6 + len(s.sv_lines), " ".join(["sv", str(frame), *(str(w) for w in words)])))
 
 
 def registered(s: Scenario) -> None:
@@ -4031,4 +4033,866 @@ def kpnp_tables_gamedata() -> Scenario:
     s.expect_clean(1)
     s.expect(1, "spawned", 4500)
     s.expect_gaps(1)
+    return s
+
+
+# ---- an entity's direction (game/kp_entity.h): KPNP clients are sent it on a level whose game asked ----
+
+# the stub game's dirprobe checklist: each check and the status it must answer (1 BAD_ENTITY, 2 BAD_VALUE, 0 OK)
+DIR_PROBE = (
+    "set_world 1",
+    "set_negative 1",
+    "set_past 1",
+    "set_unused 1",
+    "set_nan 2",
+    "set_inf 2",
+    "set_ok 0",
+    "set_big 0",
+    "clear_unused 1",
+    "clear_ok 0",
+)
+# the entity class's fields under the project's prefix on a level whose game looked the entity extension up, in the
+# server's order, each with its declaration
+ENTITY_FIELD_DECLARATIONS = (
+    ("KP_direction.y", "0.3.16"),
+    ("KP_direction.x", "0.3.16"),
+    ("KP_direction.set", "0.0.0"),
+    ("KP_shape.kind", "0.0.0"),
+    *((f"KP_shape.{name}", "0.1.8") for name in ("mins.x", "mins.y", "mins.z", "maxs.x", "maxs.y", "maxs.z")),
+    ("KP_part_layout", "0.0.0"),
+)
+ENTITY_FIELDS = " ".join(
+    f"end-{len(ENTITY_FIELD_DECLARATIONS) - i}={name}:{declaration}"
+    for i, (name, declaration) in enumerate(ENTITY_FIELD_DECLARATIONS)
+)
+DIR_STEP = 360 / 65536  # one step of a 16-bit angle, in degrees
+
+
+def wire_angle(degrees: float) -> float:
+    """an angle a library gives as KPNP sends it: kept by the server from -180 up to 180, sent in 16 bits (truncated
+    toward zero) and read back from 0 up to 360, as a 32-bit float"""
+    kept = math.fmod(degrees, 360)
+    if kept >= 180:  # noqa: PLR2004
+        kept -= 360
+    elif kept < -180:  # noqa: PLR2004
+        kept += 360
+    turn = int(kept * 65536 / 360) % 65536
+    return float(struct.unpack("<f", struct.pack("<f", turn * DIR_STEP))[0])
+
+
+def dir_line(entity: int, yaw: float | None = None, pitch: float = 0) -> str:
+    """the scripted KPNP client's line for an entity's direction (yaw None: none, all 0)"""
+    if yaw is None:
+        return f"dir e={entity} set=0 x=0 y=0"
+    return f"dir e={entity} set=1 x={wire_angle(pitch):.9g} y={wire_angle(yaw):.9g}"
+
+
+def entity_direction_play(s: Scenario, *, direction: bool) -> tuple[int, int, int]:
+    """kpnp_entity_direction's play: a KPNP client and a protocol 32 client on three levels of gen_rooms with the same
+    entities; with direction, the stub game's lines that look the extension up (on the second level), set and clear
+    directions and run the probe. The three entities the game gives directions"""
+    a, b, c = s.first, s.first + 1, s.first + 2
+    s.set("sv_kpnp", "1")
+    walk(s.client(500, 13000, options=("kpnp",)), [(1000, 0, 30, 0, 0), (1000, 180, 30, 0, 0)], 12400)
+    walk(s.client(600, 13000), [(1000, 90, 30, 0, 0), (1000, 270, 30, 0, 0)], 12400)
+    lines: list[tuple[int, list[object]]] = [
+        (0, ["spawn", a, BOX, 160, 64, 0]),
+        (0, ["spawn", b, BALL, 144, 132, 8]),
+        (0, ["spawn", c, CUBE, 128, 200, 8]),
+        (15, ["dir", b, 90, -45]),
+        (20, ["dirprobe", a, b]),
+        (30, ["dir", a, 45, -22.5]),
+        (40, ["dir", a, "clear"]),
+        (45, ["dir", c, 135, 0]),
+        (50, ["remove", c]),
+        (51, ["spawn", c, CUBE, 128, 200, 8]),
+        (55, ["dir", b, 180, 22.5]),
+        (60, ["changemap", MAP]),
+        (0, ["spawn", a, BOX, 160, 64, 0]),
+        (0, ["spawn", b, BALL, 144, 132, 8]),
+        (20, ["dir", b, 10, 10]),
+    ]
+    s.sv(0, "spawn", a, BOX, 160, 64, 0)
+    if direction:
+        s.sv(25, "dir", a, 30, 10)
+        s.sv(25, "dirprobe", a, b)
+    s.sv(30, "changemap", MAP)
+    if direction:
+        next_map(s, "enttable")
+    for frame, words in lines:
+        if direction or words[0] not in ("dir", "dirprobe"):
+            next_map(s, *words, frame=frame)
+    s.expect(1, "spawned", 2500)
+    s.expect(2, "spawned", 2500)
+    for t in (6000, 12000):
+        s.expect(1, "spawned", t)
+        s.expect(2, "spawned", t)
+    s.expect_left(1, levels=True)
+    s.expect_clean(1)
+    s.expect_gaps(1)
+    return a, b, c
+
+
+@scenario
+def kpnp_entity_direction() -> Scenario:
+    """A KPNP client and a protocol 32 client play three levels. On the first the stub game has not looked up the entity
+    extension: the entity class has no field under the project's prefix, and its dir and dirprobe lines print that there
+    is no table. The second level's game looks the table up as the map spawns: the entity class ends with the
+    direction's fields, KP_direction.y, .x and .set, then the shape's and the part layout's; every check of the probe
+    answers as the extension's rules say; the KPNP client is sent each direction the game sets (the probe's 725 reads 5
+    within one 16-bit step), its change and its clear, and an entity the game frees and spawns again in the next frame
+    has none. On the third level the fields are still declared and no entity keeps a direction. The protocol 32 client
+    is sent what kpnp_entity_direction_none sends it (the same wire hash)."""
+    s = new(kpnp_entity_direction, 14000)
+    a, b, c = entity_direction_play(s, direction=True)
+    s.expect_con("dir: no table")
+    s.expect_con("dirprobe: no table")
+    for check in DIR_PROBE:
+        s.expect_con(f"dirprobe {check} ok")
+    s.expect_no_con("dirprobe", "FAIL")
+    level = "level serial={} map=" + MAP + " open=1"
+    prefixed = f"class prefixed id=3 name=kp.entity {ENTITY_FIELDS}"
+    s.expect_kpnp_order(1, level.format(1), level.format(2), prefixed, level.format(3), prefixed)
+    s.expect_kpnp_count(1, "class prefixed ", 2)
+    s.expect_kpnp_order(
+        1,
+        level.format(2),
+        dir_line(b, 90, -45),
+        dir_line(a, 725, -370),  # the probe's set_big: y=4.9987793, within one step of 5
+        dir_line(b),
+        dir_line(a, 45, -22.5),
+        dir_line(a),
+        dir_line(c, 135),
+        f"gone e={c}",
+        f"seen e={c} ",
+        dir_line(c),
+        dir_line(b, 180, 22.5),
+        level.format(3),
+        dir_line(b),
+    )
+    s.expect_kpnp_count(1, "dir e=", 9)
+    return s
+
+
+@scenario
+def kpnp_entity_direction_none() -> Scenario:
+    """kpnp_entity_direction's play without the stub game's direction lines (it never looks the extension up): the KPNP
+    client is sent no field under the project's prefix and no direction, and the protocol 32 client is sent what it is
+    sent there: the wire line's per=2: value is the same in both hash files (compare the two at every bless)."""
+    s = new(kpnp_entity_direction_none, 14000)
+    entity_direction_play(s, direction=False)
+    s.expect_no_kpnp(1, "class prefixed ")
+    s.expect_no_kpnp(1, "dir e=")
+    return s
+
+
+# ---- an entity's own shape (game/kp_entity.h): collision as the shape, and KPNP clients sent it ----
+
+# the stub game's shapeprobe checklist: each check and the status it must answer (1 BAD_ENTITY, 2 BAD_VALUE,
+# 3 BAD_SOLID, 0 OK)
+SHAPE_PROBE = (
+    "setbox_entity 1",
+    "setbox_value 2",
+    "setbox_thin 2",
+    "setbox_ok 0",
+    "setball_entity 1",
+    "setball_value 2",
+    "setball_ok 0",
+    "clear_entity 1",
+    "clear_ok 0",
+    "touching_entity 1",
+    "touching_value 2",
+    "touching_solid 3",
+    "touching_ok 0",
+    "sweep_entity 1",
+    "sweep_value 2",
+    "sweep_solid 3",
+    "sweep_ok 0",
+)
+# the entities of the shaped levels (with MAXCLIENTS 4: the door is 5): E_BAR, a box turned by yaw 45 and roll 30;
+# E_BALL, a ball's entity; E_PLAIN, a box that never has a shape; E_NOTSOLID, a SOLID_NOT entity given a shape;
+# E_INLINE, a trigger of the door's model, with the small box E_PROBE inside it; and three shaped triggers: E_TRIG1 the
+# first level's, and on the second E_TRIG2, which a player touches, and E_TRIG3, whose turned bounds alone reach him
+E_BAR, E_BALL, E_PLAIN, E_NOTSOLID, E_INLINE, E_PROBE, E_TRIG1, E_TRIG2, E_TRIG3 = range(6, 15)
+BAR_BOX = (-48, -8, -8, 48, 8, 8)
+TRIG_BOX = (-48, -4, -32, 48, 4, 32)  # a thin wall, turned by yaw 45 to run diagonally
+# where the game puts the player: in E_TRIG2's turned bounds but clear of its shape, inside E_TRIG2 (and in E_TRIG3's
+# turned bounds, clear of its shape), inside E_INLINE's model, and back where players start
+SHAPE_SPOTS = ((112, 140, 40), (64, 192, 40), (320, 64, 40), (128, 128, 32))
+# where a client stands to see the shaped entities in the second room (the first room does not see into it)
+SHAPE_VIEW, SHAPE_VIEW2 = (470, 180, 32), (470, 230, 32)
+# vertical shots through E_BAR: A crosses its upright box (mins..maxs) and misses the turned one; B the reverse
+SHOT_A, SHOT_B = ("440 122 112", "440 122 20"), ("430 158 112", "430 158 20")
+SHOT_BALL = ("300 58 64", "450 58 64")  # past E_BALL's upright box (y up to 56), through the ball about 400 48 64
+
+
+def shape_world(add: Callable[..., None], frame: int, *, inline: bool) -> None:
+    """the shaped levels' entities at frame: E_BAR at 400 128 64 (mins..maxs its box) turned by pitch 0, yaw 45, roll
+    30; E_BALL at 400 40 64 turned by yaw 90 (mins..maxs 16 each way); E_PLAIN, E_NOTSOLID and, with inline, E_INLINE
+    (the door's model 64 -64 0 away: x 312 to 328, y 32 to 96) and E_PROBE (inside it)"""
+    add(frame, "shape", E_BAR, "bbox", 400, 128, 64, 45, *BAR_BOX)
+    add(frame, "set", E_BAR, "angles", 0, 45, 30)
+    add(frame, "set", E_BAR, "model", BOX)
+    add(frame, "shape", E_BALL, "bbox", 400, 40, 64, 90, -16, -16, -16, 16, 16, 16)
+    add(frame, "set", E_BALL, "model", BALL)
+    add(frame, "shape", E_PLAIN, "bbox", 300, 200, 64, 0, -16, -16, -16, 16, 16, 16)
+    add(frame, "set", E_PLAIN, "model", CUBE)
+    add(frame, "spawn", E_NOTSOLID, BOX, 200, 40, 32)
+    if inline:
+        add(frame, "shape", E_INLINE, "trigger", 64, -64, 0, 0, "*1")
+        add(frame, "shape", E_PROBE, "bbox", 320, 80, 48, 0, -4, -4, -4, 4, 4, 4)
+
+
+def shape_queries(add: Callable[..., None], frame: int) -> None:
+    """the shots through E_BAR and E_BALL with gi.trace and TraceEntity, Touching and Sweep, at frame"""
+    for start, end in (SHOT_A, SHOT_B, SHOT_BALL):
+        add(frame, "trace", MASK_ALL, start, end)
+    for e, (start, end) in ((E_BAR, SHOT_A), (E_BAR, SHOT_B), (E_BALL, SHOT_BALL)):
+        add(frame, "traceent", e, MASK_ALL, start, end)
+    add(frame, "touching", E_PROBE, E_INLINE)
+    add(frame, "touching", E_PLAIN, E_BAR)
+    add(frame, "sweepent", E_BAR, 400, 128, -60, MASK_ALL)  # down onto the floor
+    add(frame, "sweepent", E_PLAIN, 300, 200, -64, MASK_ALL)
+
+
+def shape_trigger(add: Callable[..., None], frame: int, trigger: int, x: float, y: float) -> None:
+    """a trigger at x y 40 turned by yaw 45 (its own box 8 each way), watched from frame on"""
+    add(frame, "shape", trigger, "trigger", x, y, 40, 45, -8, -8, -8, 8, 8, 8)
+    add(frame, "trigger", trigger)
+
+
+def shape_spots(add: Callable[..., None], frame: int, spots: tuple[tuple[int, int, int], ...]) -> None:
+    """the game puts player 1 at each spot in turn, 5 frames apart, from frame on"""
+    add(frame, "player", 1)
+    for k, spot in enumerate(spots):
+        add(frame + 5 * k, "ps", "origin", *spot)
+
+
+def entity_shape_play(s: Scenario) -> None:
+    """entity_shape's three levels (its docstring)"""
+    s.set("sv_kpnp", "1")
+    s.client(500, 15500, options=("kpnp",)).move(15000)
+    shape_world(s.sv, 3, inline=False)
+    s.sv(5, "eshape", E_BAR, "box", *BAR_BOX)
+    shape_trigger(s.sv, 5, E_TRIG1, 64, 192)
+    s.sv(10, "shapeprobe", E_PLAIN, E_BAR, s.door)
+    shape_queries(s.sv, 12)
+    shape_spots(s.sv, 30, SHAPE_SPOTS[:2] + SHAPE_SPOTS[3:])
+    s.sv(50, "changemap", MAP)
+
+    def next_line(frame: int, *words: object) -> None:
+        next_map(s, *words, frame=frame)
+
+    next_line(0, "enttable")
+    shape_world(next_line, 0, inline=True)
+    next_line(5, "eshape", E_BAR, "box", *BAR_BOX)
+    next_line(5, "eshape", E_BALL, "ball", 8, 0, 0, 16)  # the centre 8 forward of the origin: 400 48 64
+    next_line(5, "eshape", E_NOTSOLID, "box", -8, -8, -8, 8, 8, 8)
+    for trigger, x, y in ((E_TRIG2, 64, 192), (E_TRIG3, 16, 244)):
+        shape_trigger(next_line, 5, trigger, x, y)
+        next_line(5, "eshape", trigger, "box", *TRIG_BOX)
+    next_line(5, "trigger", E_INLINE)
+    next_line(10, "shapeprobe", E_PLAIN, E_PROBE, s.door)
+    shape_queries(next_line, 12)
+    shape_spots(next_line, 30, SHAPE_SPOTS)
+    next_line(48, "ps", "origin", *SHAPE_VIEW)  # in sight of the shapes the game changes next
+    next_line(50, "eshape", E_BAR, "box", -40, -8, -8, 40, 8, 8)
+    next_line(55, "eshape", E_BAR, "clear")
+    next_line(60, "remove", E_BALL)
+    next_line(61, "shape", E_BALL, "bbox", 400, 40, 64, 90, -16, -16, -16, 16, 16, 16)
+    next_line(61, "set", E_BALL, "model", BALL)
+    next_line(65, "eshape", E_BALL, "ball", 0, 0, 0, 8)
+    next_line(70, "changemap", MAP)
+    next_line(0, "shape", E_BALL, "bbox", 400, 40, 64, 90, -16, -16, -16, 16, 16, 16)
+    next_line(0, "set", E_BALL, "model", BALL)
+    next_line(5, "eshape", E_BALL, "ball", 0, 0, 0, 8)
+    next_line(10, "player", 1)
+    next_line(10, "ps", "origin", *SHAPE_VIEW)
+    for t in (4000, 10000, 15000):
+        s.expect(1, "spawned", t)
+    s.expect_left(1, levels=True)
+    s.expect_clean(1)
+    s.expect_gaps(1)
+
+
+def shape_line(entity: int, kind: int = 0, box: tuple[float, ...] = (0, 0, 0, 0, 0, 0)) -> str:
+    """the scripted KPNP client's line for an entity's shape members (kind 0: none, all 0)"""
+    v = [f"{b:g}" for b in box]
+    return f"shape e={entity} kind={kind} mins={','.join(v[:3])} maxs={','.join(v[3:])}"
+
+
+def trace_line(end: str, said: str) -> str:
+    """a trace line of the shaped levels (gi.trace of a point with MASK_ALL to end): what it says after its mask"""
+    return f"trace mask={MASK_ALL} {said} end={_point(end)}"
+
+
+@scenario
+def entity_shape() -> Scenario:
+    """A KPNP client plays three levels. On the first the stub game has not looked up the entity extension: the entity
+    class has no field under the project's prefix, its eshape, shapeprobe, touching and sweepent lines print that there
+    is no table, and the game's shots and its trigger test meet the entities' upright boxes. The second level's game
+    looks the table up as the map spawns: the entity class ends with the direction's fields, then the shape's,
+    KP_shape.kind, .mins and .maxs, then the part layout's; every check of the probe answers as the extension's rules
+    say; a box turned by yaw 45 and roll 30 is hit by a shot that misses its upright box and missed by one that crosses
+    it, through gi.trace and TraceEntity alike; a ball is hit off its upright box; ShapeTouching and ShapeSweep answer
+    for shapes, boxes and a trigger of the map's model; gi.BoxEdicts finds a turned trigger by its turned bounds, and
+    ShapeTouching decides whether the player is in it. The KPNP client is sent each shape the game sets on a solid box,
+    its change and its clear, none for a SOLID_NOT entity or a trigger, and none for an entity the game frees and spawns
+    again. On the third level the fields are still declared and no entity keeps a shape."""
+    s = new(entity_shape, 16500)
+    entity_shape_play(s)
+    # the first level: no table, upright boxes
+    for verb in ("eshape", "shapeprobe", "touching", "sweepent"):
+        s.expect_con(f"{verb}: no table")
+    s.expect_con(trace_line(SHOT_A[1], f"fraction=0.434 entity={E_BAR}"))
+    s.expect_con(trace_line(SHOT_B[1], "fraction=1.000 entity=0"))
+    s.expect_con(trace_line(SHOT_BALL[1], "fraction=1.000 entity=0"))
+    s.expect_con(f"traceent {E_BAR} mask={MASK_ALL} " + _missed(0, 0, SHOT_B[1], -1))
+    s.expect_con(f"touchbox {E_TRIG1} 1")  # its own box, at the second spot only
+    s.expect_con(f"untouchbox {E_TRIG1} 1")
+    s.expect_no_con(f"touch {E_TRIG1} 1")
+    # the second level: shapes
+    for check in SHAPE_PROBE:
+        s.expect_con(f"shapeprobe {check} ok")
+    s.expect_no_con("shapeprobe", "FAIL")
+    for e in (E_BAR, E_BALL, E_NOTSOLID, E_TRIG2, E_TRIG3):
+        s.expect_con(f"eshape {e} 0")
+    s.expect_con(trace_line(SHOT_A[1], "fraction=1.000 entity=0"))
+    s.expect_con(trace_line(SHOT_B[1], f"fraction=0.421 entity={E_BAR}"))
+    s.expect_con(trace_line(SHOT_BALL[1], f"fraction=0.583 entity={E_BALL}"))
+    s.expect_con(f"traceent {E_BAR} mask={MASK_ALL} " + _missed(0, 0, SHOT_A[1], -1))
+    s.expect_con(
+        f"traceent {E_BAR} mask={MASK_ALL} status=0 allsolid=0 startsolid=0 fraction=0.421 endpos=430.00,158.00,",
+        f"normal=-0.35,0.35,0.87 contents={CONTENTS_MONSTER} entity={E_BAR} surface=-/0/0",  # the turned up axis
+    )
+    s.expect_con(f"traceent {E_BALL} mask={MASK_ALL} status=0 allsolid=0 startsolid=0 fraction=0.583 ")
+    s.expect_con(f"touching {E_PROBE} {E_INLINE} 0 1")
+    s.expect_con(f"touching {E_PLAIN} {E_BAR} 0 0")
+    s.expect_con(f"sweepent {E_BAR} mask={MASK_ALL} status=0 allsolid=0 startsolid=0 fraction=0.428 ", "entity=0 ")
+    s.expect_con(f"sweepent {E_BAR} mask={MASK_ALL}", "normal=0.00,0.00,1.00")
+    s.expect_con(
+        f"sweepent {E_PLAIN} mask={MASK_ALL} status=0 allsolid=0 startsolid=0 fraction=0.375 "
+        "endpos=300.00,200.00,16.03 normal=0.00,0.00,1.00 ",
+        "entity=0 ",
+    )
+    for verb in ("touchbox", "untouchbox", "touch", "untouch"):
+        s.expect_con(f"{verb} {E_TRIG2} 1")
+    s.expect_con(f"touchbox {E_TRIG3} 1")  # its turned bounds reach the second spot; the shape does not
+    s.expect_no_con(f"touch {E_TRIG3} 1")
+    s.expect_con(f"touch {E_INLINE} 1")
+    s.expect_con(f"untouch {E_INLINE} 1")
+    # what the KPNP client is sent
+    level = "level serial={} map=" + MAP + " open=1"
+    prefixed = f"class prefixed id=3 name=kp.entity {ENTITY_FIELDS}"
+    s.expect_kpnp_order(1, level.format(1), level.format(2), prefixed, level.format(3), prefixed)
+    s.expect_kpnp_count(1, "class prefixed ", 2)
+    s.expect_kpnp_order(
+        1,
+        level.format(2),
+        shape_line(E_BAR, 1, BAR_BOX),
+        shape_line(E_BALL, 2, (-8, -16, -16, 24, 16, 16)),  # the cube about the ball, in the entity's frame
+        shape_line(E_BAR, 1, (-40, -8, -8, 40, 8, 8)),
+        shape_line(E_BAR),
+        f"gone e={E_BALL}",
+        f"seen e={E_BALL} ",
+        shape_line(E_BALL),
+        shape_line(E_BALL, 2, (-8, -8, -8, 8, 8, 8)),
+        level.format(3),
+        shape_line(E_BALL),
+    )
+    s.expect_kpnp_count(1, "shape e=", 7)
+    for e in (E_NOTSOLID, E_TRIG2, E_TRIG3, E_INLINE):
+        s.expect_no_kpnp(1, f"shape e={e} ")
+    return s
+
+
+def shape_p32_play(s: Scenario, *, kpnp: bool) -> None:
+    """entity_shape_p32's play: client 1 (a KPNP client with kpnp, else a protocol 32 one) joins at half a second and
+    the protocol 32 client 2 at three seconds, when client 1 is in the game; the game puts each in the second room, in
+    sight of the shaped entities, where it stands; the stub game sets, changes and clears shapes as entity_shape's
+    second level does"""
+    s.set("sv_kpnp", "1" if kpnp else "0")
+    s.client(500, options=("kpnp",) if kpnp else ()).move(MOVE_MSEC)
+    s.client(3000).move(MOVE_MSEC)
+    s.sv(0, "enttable")
+    shape_world(s.sv, 0, inline=True)
+    s.sv(20, "player", 1)
+    s.sv(20, "ps", "origin", *SHAPE_VIEW)
+    s.sv(40, "player", 2)
+    s.sv(40, "ps", "origin", *SHAPE_VIEW2)
+    s.sv(45, "eshape", E_BAR, "box", *BAR_BOX)
+    s.sv(45, "eshape", E_BALL, "ball", 8, 0, 0, 16)
+    s.sv(45, "eshape", E_NOTSOLID, "box", -8, -8, -8, 8, 8, 8)
+    s.sv(50, "eshape", E_BAR, "box", -40, -8, -8, 40, 8, 8)
+    s.sv(55, "eshape", E_BAR, "clear")
+    s.sv(60, "remove", E_BALL)
+    s.sv(61, "shape", E_BALL, "bbox", 400, 40, 64, 90, -16, -16, -16, 16, 16, 16)
+    s.sv(61, "set", E_BALL, "model", BALL)
+    s.sv(65, "eshape", E_BALL, "ball", 0, 0, 0, 8)
+    s.expect(1, "spawned", 7500)
+    s.expect(2, "spawned", 7500)
+    for e in (E_BAR, E_BALL, E_NOTSOLID):
+        s.expect_con(f"eshape {e} 0")
+
+
+@scenario
+def entity_shape_p32() -> Scenario:
+    """A protocol 32 client on a level whose game gives entities shapes, set, changed and cleared while it plays, with
+    a KPNP client in the game too (sv_kpnp 1): it is sent what entity_shape_p32_off sends it, where the server has KPNP
+    off. Compare the two plays' svrec.txt at every bless: client 2's datagrams out (the "out 2" lines) and its entity
+    lines are the same in both. Their wire lines' per=2: values are not: the challenge client 2 is sent comes from the
+    server's random sequence, which the KPNP client's connection advances otherwise than a protocol 32 client's, and
+    the client's move checksums follow it. A shape moves an entity's bounds, and so what a client is sent, so this
+    comparison is made with KPNP off, not with a level without shapes."""
+    s = new(entity_shape_p32, 8000)
+    shape_p32_play(s, kpnp=True)
+    s.expect_kpnp_count(1, "shape e=", 6)
+    s.expect_gaps(1)
+    return s
+
+
+@scenario
+def entity_shape_p32_off() -> Scenario:
+    """entity_shape_p32's play with KPNP off (sv_kpnp 0), client 1 a protocol 32 client standing where the KPNP client
+    stood: client 2 is sent what it is sent there."""
+    s = new(entity_shape_p32_off, 8000)
+    shape_p32_play(s, kpnp=False)
+    return s
+
+
+SHAPE_ROLLED = (0, 90, 90)  # the target's angles: facing +y, rolled onto its right side (its up axis along -x)
+
+
+def shape_lag_shot(
+    f: Callable[[], Scenario],
+    *,
+    seen: tuple[int, int, int] = LAG_SEEN,
+    now: tuple[int, int, int] = LAG_NOW,
+    shooter: tuple[int, int, int] = LAG_SHOOTER,
+    yaw: float = 90,
+    shape: bool = True,
+) -> Scenario:
+    """kpnp_antilag_hit's shot on a level whose game looked the entity extension up; with shape, the target is turned by
+    SHAPE_ROLLED and given its own box (-16 -16 -24 to 16 16 48, its mins..maxs) as a shape from the frame the game
+    freezes it: lying on its side, it covers x from 48 behind its origin to 24 ahead, z 16 each way"""
+    s = lag_shot(f, 200, seen=seen, now=now, shooter=shooter, yaw=yaw, options=("kpnp",))
+    s.set("sv_kpnp", "1")
+    s.sv(0, "enttable")
+    if shape:
+        s.sv(20, "player", 2)
+        s.sv(20, "pangles", *SHAPE_ROLLED)
+        s.sv(20, "eshape", 2, "box", -16, -16, -24, 16, 16, 48)
+        s.expect_con("eshape 2 0")
+    s.expect_gaps(1)
+    return s
+
+
+@scenario
+def entity_shape_antilag() -> Scenario:
+    """Lag compensation with a shape: the shooter fires where he sees a target lying on its side, whose turned shape
+    crosses the line of fire there and whose upright box would not; the server puts the target back with its angles
+    and its shape, the shot hits the shape's face, and the hit is carried onto the body where it is now."""
+    s = shape_lag_shot(entity_shape_antilag, seen=(104, 160, 32))
+    s.expect_con("shot 1 2 152 144 32")  # the face at y 144, moved by the 88 units the target went
+    return s
+
+
+@scenario
+def entity_shape_antilag_upright() -> Scenario:
+    """Lag compensation with a shape: the shooter fires where he sees the target lying on its side, at a height where
+    its upright box would cross the line of fire and its turned shape passes above it; the server puts the target back
+    with its shape, and the shot misses."""
+    s = shape_lag_shot(entity_shape_antilag_upright, seen=(64, 160, 52), now=(192, 160, 52))
+    s.expect_con("shot 1 0 ")
+    return s
+
+
+@scenario
+def entity_shape_antilag_inside() -> Scenario:
+    """Lag compensation with a shape: the shooter stands inside the turned shape of the target as he sees it, but not
+    inside its upright box there, and fires away from it: the server finds the shot's start inside the shape it would
+    put back, leaves the target where it is now, and the shot misses."""
+    s = shape_lag_shot(
+        entity_shape_antilag_inside, seen=(100, 64, 32), now=(192, 192, 32), shooter=(64, 64, 32), yaw=180
+    )
+    s.expect_con("shot 1 0 ")
+    return s
+
+
+@scenario
+def entity_shape_antilag_none() -> Scenario:
+    """kpnp_antilag_hit's shot on a level whose game looked the entity extension up and gave the target no shape: the
+    server puts the target back as it does without the table, and the shot hits as it does there."""
+    s = shape_lag_shot(entity_shape_antilag_none, shape=False)
+    s.expect_con("shot 1 2 ")
+    return s
+
+
+# ---- an entity's part layout (game/kp_entity.h): KPNP clients are sent the level's layouts and each number ----
+
+# the stub game's layoutprobe checklist in the header's order, each check and the status it must answer on a level with
+# room for layouts (1 BAD_ENTITY, 6 BAD_LAYOUT, 2 BAD_VALUE, 7 BAD_TIME, 0 OK); on a level whose tables are at the
+# bound the room checks answer NO_ROOM (5) instead (LAYOUT_PROBE_FULL)
+LAYOUT_PROBE = (
+    *(f"{check} 6" for check in ("layout_zero", "layout_past", "layout_negative", "layout_first")),
+    *(
+        f"{check} 2"
+        for check in (
+            "count_past",
+            "count_negative",
+            "groups_null",
+            "parts_shared",
+            "parts_zero",
+            "parts_past",
+            "turn_past",
+            "frame_rule_past",
+            "frame_past",
+            "factor_nan",
+            "factor_past",
+            "clamp_inf",
+            "yaw_past",
+            "pitch_past",
+            "min_above_max",
+            "pivot_past",
+            "offset_nan",
+        )
+    ),
+    "room 0",
+    "empty 0",
+    "set_ok 0",
+    "clear_ok 0",
+    *(f"{check} 1" for check in ("entity_world", "entity_negative", "entity_past", "entity_unused", "entity_first")),
+    "entity_layout_past 6",
+    "entity_layout_negative 6",
+    "entity_not_set 0",
+    "entity_none 0",
+)
+LAYOUT_PROBE_FULL = ("room 5", "set_ok 5")
+LAYOUT_PROBE_LATE = ("late 7", "late_first 7", "entity_late 0")
+LAYOUT_TABLE = "table id=12 name=KP_part_layouts entries="  # the scripted KPNP client's line of the table's declaration
+TABLES_BOUND = (20000, 12000, 11584)  # wide table sizes that take the level's entries in all to the bound, 65,536
+LA, LB, LC = range(MAXCLIENTS + 2, MAXCLIENTS + 5)  # the entities the part layout scenarios give numbers
+
+
+@dataclass(frozen=True)
+class PartGroup:
+    """a group of a part layout (game/kp_entity.h), as a partlayout line gives it"""
+
+    parts: int
+    turn: int = 0
+    factors: tuple[float, float] = (1, 1)
+    yaw: tuple[float, float] = (-180, 180)
+    pitch: tuple[float, float] = (-90, 90)
+    pivot: tuple[float, float, float] = (0, 0, 0)
+    offset: tuple[float, float, float] = (0, 0, 0)
+    frame_rule: int = 0
+    frame: int = 0
+
+    def reals(self) -> tuple[float, ...]:
+        """the factors, the clamps, the pivot and the offset, in the record's order"""
+        return (*self.factors, *self.yaw, *self.pitch, *self.pivot, *self.offset)
+
+    def words(self) -> list[object]:
+        """the partlayout line's words after the layout number"""
+        return [hex(self.parts), self.turn, *(f"{v:g}" for v in self.reals()), self.frame_rule, self.frame]
+
+    def text(self) -> str:
+        """the group's part of its layout's table entry: sixteen words of eight lowercase hexadecimal digits, most
+        significant first, a real as its IEEE 754 binary32 bits"""
+        bits = [struct.unpack("<I", struct.pack("<f", v))[0] for v in self.reals()]
+        return "".join(f"{w:08x}" for w in (self.parts, self.turn, *bits, self.frame_rule, self.frame))
+
+
+# layout 1: parts 2 and 7 at the entity's pose; parts 0, 1 and 3, the model and the attached models turned by the
+# direction (the pitch by half) within clamps about a pivot, moved by an offset, at fixed frame 3. Layout 2: part 3
+# lifted. Layout 3: the model with a negative factor, a pivot, an offset of -0 and the last fixed frame there is
+LAYOUT_1 = (
+    PartGroup(0x84),
+    PartGroup(
+        0x30B,
+        turn=1,
+        factors=(1, 0.5),
+        yaw=(-60, 60),
+        pitch=(-45, 45),
+        pivot=(0, 0, 24),
+        offset=(8, 0, 4),
+        frame_rule=1,
+        frame=3,
+    ),
+)
+LAYOUT_2 = (PartGroup(0x8, offset=(0, 0, 12)),)
+LAYOUT_3 = (
+    PartGroup(
+        0x100,
+        turn=1,
+        factors=(-1.5, 2),
+        yaw=(-90, 90),
+        pitch=(-30, 30),
+        pivot=(4, -2, 0),
+        offset=(-0.0, 0, 0),
+        frame_rule=1,
+        frame=65535,
+    ),
+)
+
+
+def define_layout(add: Callable[..., None], frame: int, layout: int, groups: tuple[PartGroup, ...]) -> None:
+    """the stub game's partlayout lines that give layout its groups, one a line, at frame"""
+    for g in groups:
+        add(frame, "partlayout", layout, *g.words())
+
+
+def layouts_line(layout: int, groups: tuple[PartGroup, ...]) -> str:
+    """the scripted KPNP client's line for layout's table entry"""
+    return f"layouts {layout} " + "".join(g.text() for g in groups)
+
+
+def layout_line(entity: int, layout: int) -> str:
+    """the scripted KPNP client's line for an entity's layout number"""
+    return f"layout e={entity} layout={layout}"
+
+
+def layout_world(add: Callable[..., None], frame: int) -> None:
+    """the part layout levels' entities at frame, near where players start: LA a box, LB a ball, LC a cube"""
+    add(frame, "spawn", LA, BOX, 160, 64, 0)
+    add(frame, "spawn", LB, BALL, 144, 132, 8)
+    add(frame, "spawn", LC, CUBE, 128, 200, 8)
+
+
+def part_layout_play(s: Scenario) -> None:
+    """part_layout's five levels (its docstring)"""
+    s.set("sv_kpnp", "1")
+    s.client(500, 16000, options=("kpnp",)).move(15500)
+    layout_world(s.sv, 0)
+    s.sv(0, "layoutprobe", LA)
+    define_layout(s.sv, 0, 1, LAYOUT_1[:1])
+    s.sv(10, "elayout", LA, 1)
+    s.sv(30, "changemap", MAP)
+
+    def next_line(frame: int, *words: object) -> None:
+        next_map(s, *words, frame=frame)
+
+    next_line(0, "enttable")
+    layout_world(next_line, 0)
+    next_line(0, "layoutprobe", LA)
+    next_line(15, "layoutprobe", LA, "late")
+    next_line(20, "elayout", LB, 4)
+    next_line(30, "changemap", MAP)
+    next_line(0, "enttable")
+    layout_world(next_line, 0)
+    define_layout(next_line, 0, 1, LAYOUT_1)
+    define_layout(next_line, 0, 3, LAYOUT_3)
+    next_line(0, "elayout", LA, 1)
+    next_line(0, "elayout", LB, 3)
+    next_line(10, "elayout", LA, 3)
+    next_line(15, "elayout", LB, 0)
+    next_line(20, "elayout", LC, 2)  # within the table, an empty entry
+    next_line(25, "remove", LA)
+    next_line(26, "spawn", LA, BOX, 160, 64, 0)
+    next_line(40, "changemap", MAP)
+    next_line(0, "enttable")
+    layout_world(next_line, 0)
+    next_line(10, "elayout", LB, 1)
+    next_line(20, "changemap", MAP)
+    next_line(0, "tables", *TABLES_BOUND)
+    next_line(0, "enttable")
+    layout_world(next_line, 0)
+    next_line(0, "layoutprobe", LA)
+    define_layout(next_line, 0, 1, LAYOUT_1[:1])
+    next_line(10, "elayout", LB, 1)
+    for t in (2500, 8500, 15000):
+        s.expect(1, "spawned", t)
+    s.expect_left(1, levels=True)
+    s.expect_clean(1)
+    s.expect_gaps(1)
+
+
+@scenario
+def part_layout() -> Scenario:
+    """A KPNP client plays five levels. On the first the stub game has not looked up the entity extension: the entity
+    class has no field under the project's prefix, and its partlayout, elayout and layoutprobe lines print that there is
+    no table. The second level's game looks the table up as the map spawns and defines no layout: the entity class ends
+    with the extension's fields, KP_part_layout last, no KP_part_layouts table is declared, every check of the probe
+    answers as the extension's rules say (BAD_TIME from a later frame), and the client is sent a number the game gives
+    an entity though no layout is defined. On the third the game defines layouts 1 (two groups) and 3 as the map spawns:
+    the client is sent the table with 4 entries and the two layouts' entries, bit for bit, and each number the game
+    gives, changes and takes away, the number of a layout the table leaves empty, and none for an entity the game frees
+    and spawns again. The fourth level defines no layout: no table, no entity keeps its number, and a number the game
+    gives is sent. On the fifth the game declares wide tables at the bound: LayoutDefine answers NO_ROOM (the probe's
+    room checks too), and no table is declared."""
+    s = new(part_layout, 17000)
+    part_layout_play(s)
+    for verb in ("partlayout", "elayout", "layoutprobe"):
+        s.expect_con(f"{verb}: no table")
+    for check in (*LAYOUT_PROBE, *LAYOUT_PROBE_LATE, *LAYOUT_PROBE_FULL):
+        s.expect_con(f"layoutprobe {check} ok")
+    s.expect_no_con("layoutprobe", "FAIL")
+    s.expect_con(f"elayout {LB} 0")
+    s.expect_con("partlayout 1 0")
+    s.expect_con("partlayout 3 0")
+    s.expect_con("tables declare 0 " + " ".join(str(n) for n in TABLES_BOUND))
+    s.expect_con("partlayout 1 5")  # NO_ROOM
+    level = "level serial={} map=" + MAP + " open={}"
+    prefixed = f"class prefixed id=3 name=kp.entity {ENTITY_FIELDS}"
+    s.expect_kpnp_order(
+        1,
+        level.format(1, 1),
+        level.format(2, 1),
+        prefixed,
+        level.format(3, 1),
+        prefixed,
+        level.format(4, 1),
+        prefixed,
+        level.format(5, 0),
+        prefixed,
+    )
+    s.expect_kpnp_count(1, "class prefixed ", 4)
+    s.expect_kpnp_order(
+        1,
+        level.format(2, 1),
+        layout_line(LB, 4),
+        level.format(3, 1),
+        LAYOUT_TABLE + "4",
+        layouts_line(1, LAYOUT_1),
+        layouts_line(3, LAYOUT_3),
+        layout_line(LA, 1),
+        layout_line(LB, 3),
+        layout_line(LA, 3),
+        layout_line(LB, 0),
+        layout_line(LC, 2),
+        f"gone e={LA}",
+        f"seen e={LA} ",
+        layout_line(LA, 0),
+        level.format(4, 1),
+        layout_line(LC, 0),
+        layout_line(LB, 1),
+        level.format(5, 0),
+        layout_line(LB, 0),
+        layout_line(LB, 1),
+    )
+    s.expect_kpnp_count(1, LAYOUT_TABLE, 1)
+    s.expect_kpnp_count(1, "layouts ", 2)
+    s.expect_kpnp_count(1, "layout e=", 11)
+    return s
+
+
+@scenario
+def part_layout_tables() -> Scenario:
+    """The stub game defines layout 1 as the map spawns and then declares wide tables (declaretables) whose entries in
+    all are the bound, 65,536: with the layouts' table's 2 entries counted the declaration is refused (BAD_VALUE), and
+    one of a model fewer, which takes the level to the bound with them, is accepted. A KPNP client that states the
+    default limits is sent the level, the table of 2 entries and layout 1's entry, and enters it."""
+    s = new(part_layout_tables, 6000)
+    s.set("sv_kpnp", "1")
+    s.client(500, 5000, options=("kpnp",)).move(MOVE_MSEC)
+    s.sv(0, "enttable")
+    define_layout(s.sv, 0, 1, LAYOUT_1)
+    s.sv(0, "declaretables", *TABLES_BOUND)
+    s.sv(0, "declaretables", TABLES_BOUND[0] - 1, *TABLES_BOUND[1:])
+    layout_world(s.sv, 0)
+    s.sv(0, "elayout", LA, 1)
+    s.expect_con("declaretables 1 " + " ".join(str(n) for n in TABLES_BOUND))
+    s.expect_con(f"declaretables 0 {TABLES_BOUND[0] - 1} {TABLES_BOUND[1]} {TABLES_BOUND[2]}")
+    s.expect_kpnp_order(1, "accepted", f"level serial=1 map={MAP} open=0", LAYOUT_TABLE + "2", "entered serial=1")
+    s.expect_kpnp_holds(1, f"name=kp.models entries={TABLES_BOUND[0] - 1}")
+    s.expect_kpnp(1, layouts_line(1, LAYOUT_1))
+    s.expect_kpnp(1, layout_line(LA, 1))
+    s.expect_no_kpnp(1, "closed reason=2")
+    s.expect(1, "spawned", 4500)
+    s.expect_gaps(1)
+    return s
+
+
+@scenario
+def part_layout_load() -> Scenario:
+    """A coop game (a dedicated server saves only one) on a level whose game defines layouts 1 and 3 and gives two
+    entities numbers: KPNP client 1 is sent them and leaves; the operator saves, and the game loads the save (load). The
+    loaded level starts with no layout and no number: its SpawnEntities defines layout 2 alone, and the game gives an
+    entity layout 2 after it has read the level. KPNP client 2, which joins the loaded level, is sent the field, the
+    table of 3 entries with layout 2's entry alone, and the number."""
+    s = new(part_layout_load, 9000)
+    s.set("sv_kpnp", "1")
+    s.set("coop", "1")
+    s.client(500, 2800, options=("kpnp",)).move(MOVE_MSEC)
+    s.client(6000, 8500, options=("kpnp",)).move(MOVE_MSEC)
+    s.sv(0, "enttable")
+    layout_world(s.sv, 0)
+    define_layout(s.sv, 0, 1, LAYOUT_1)
+    define_layout(s.sv, 0, 3, LAYOUT_3)
+    s.sv(0, "elayout", LA, 1)
+    s.sv(0, "elayout", LB, 3)
+    s.op(3000, "save pl1")
+    s.sv(45, "load", "pl1")
+
+    def next_line(frame: int, *words: object) -> None:
+        next_map(s, *words, frame=frame)
+
+    next_line(0, "enttable")
+    layout_world(next_line, 0)
+    define_layout(next_line, 0, 2, LAYOUT_2)
+    next_line(5, "elayout", LA, 2)
+    s.expect_con("Saving game...")
+    s.expect_con("Loading game...")
+    s.expect_kpnp_order(1, LAYOUT_TABLE + "4", layouts_line(1, LAYOUT_1), layouts_line(3, LAYOUT_3))
+    s.expect_kpnp_order(1, layout_line(LA, 1), layout_line(LB, 3))
+    s.expect_kpnp(2, f"class prefixed id=3 name=kp.entity {ENTITY_FIELDS}")
+    s.expect_kpnp_order(2, LAYOUT_TABLE + "3", layouts_line(2, LAYOUT_2))
+    s.expect_kpnp_count(2, "layouts ", 1)
+    s.expect_kpnp_count(2, "layout e=", 1)
+    s.expect_kpnp(2, layout_line(LA, 2))
+    s.expect_left(1)
+    s.expect_left(2)
+    s.expect(1, "spawned", 2500)
+    s.expect(2, "spawned", 8000)
+    s.expect_gaps(1)
+    s.expect_gaps(2)
+    return s
+
+
+def part_layout_p32_play(s: Scenario, *, kpnp: bool) -> None:
+    """part_layout_p32's play: client 1 (a KPNP client with kpnp, else a protocol 32 one) joins at half a second and the
+    protocol 32 client 2 at three seconds, when client 1 is in the game; the stub game defines layouts 1 and 3 as the
+    map spawns, and gives, changes and takes away numbers while both play"""
+    s.set("sv_kpnp", "1" if kpnp else "0")
+    s.client(500, options=("kpnp",) if kpnp else ()).move(MOVE_MSEC)
+    s.client(3000).move(MOVE_MSEC)
+    s.sv(0, "enttable")
+    layout_world(s.sv, 0)
+    define_layout(s.sv, 0, 1, LAYOUT_1)
+    define_layout(s.sv, 0, 3, LAYOUT_3)
+    s.sv(45, "elayout", LA, 1)
+    s.sv(45, "elayout", LB, 3)
+    s.sv(50, "elayout", LA, 3)
+    s.sv(55, "elayout", LB, 0)
+    s.sv(60, "remove", LA)
+    s.sv(61, "spawn", LA, BOX, 160, 64, 0)
+    s.sv(65, "elayout", LA, 1)
+    s.expect(1, "spawned", 7500)
+    s.expect(2, "spawned", 7500)
+    s.expect_con(f"elayout {LA} 0")
+
+
+@scenario
+def part_layout_p32() -> Scenario:
+    """A protocol 32 client on a level whose game sets part layouts and gives entities numbers, changed and taken away
+    while it plays, with a KPNP client in the game too (sv_kpnp 1): the level stays open, and the protocol 32 client is
+    sent what part_layout_p32_off sends it, where the server has KPNP off. Compare the two plays' svrec.txt at every
+    bless: client 2's datagrams out (the "out 2" lines) and its entity lines are the same in both. Their wire lines'
+    per=2: values are not: the challenge client 2 is sent comes from the server's random sequence, which the KPNP
+    client's connection advances otherwise than a protocol 32 client's, and the client's move checksums follow it."""
+    s = new(part_layout_p32, 8000)
+    part_layout_p32_play(s, kpnp=True)
+    s.expect_kpnp_order(1, f"level serial=1 map={MAP} open=1", LAYOUT_TABLE + "4")
+    s.expect_kpnp_count(1, "layouts ", 2)
+    s.expect_kpnp_count(1, "layout e=", 6)
+    s.expect_gaps(1)
+    return s
+
+
+@scenario
+def part_layout_p32_off() -> Scenario:
+    """part_layout_p32's play with KPNP off (sv_kpnp 0), client 1 a protocol 32 client: client 2 is sent what it is
+    sent there."""
+    s = new(part_layout_p32_off, 8000)
+    part_layout_p32_play(s, kpnp=False)
     return s

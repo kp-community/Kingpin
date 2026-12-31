@@ -307,7 +307,7 @@ static void check_type (const cmhplane_t *p)
 	type = ax >= ay && ax >= az ? 3 : ay >= az ? 4 : 5;
 	for (i=0 ; i<3 ; i++)
 	{
-		if (p->normal[i] == 1 || p->normal[i] == -1)
+		if (p->normal[i] == 1)
 			type = i;
 		if (p->normal[i] < 0)
 			bits |= 1 << i;

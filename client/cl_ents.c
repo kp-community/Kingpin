@@ -38,6 +38,8 @@ vec3_t	flame_junc_maxs = {16, 16, 16};
 // (CL_AddEntities); otherwise it is cl.lerpfrac
 #define CL_CLOCK_EXTRAP	20.0f
 float	cl_lerp_move;
+centdir_t	cl_entdirs[MAX_EDICTS];
+byte		cl_entlayouts[MAX_EDICTS];
 static int	cl_parsed_msec = 100;	// cls.frame_msec at the last frame parsed (CL_ParseFrame)
 
 int		wobble_kick_time = -999;
@@ -541,57 +543,66 @@ static int CL_FrameBlend (const frameblend_t *b, int last, float *frac)
 ==================
 CL_FrameState
 
-The next entity state of a frame, in the ring of parsed entities. A frame
+The next entity state of a frame, in the ring of parsed entities, with shape (NULL: none) beside it. A frame
 with more states than the ring holds is refused
 ==================
 */
-static entity_state_t *CL_FrameState (frame_t *frame)
+static entity_state_t *CL_FrameState (frame_t *frame, const cmentshape_t *shape)
 {
+	static const cmentshape_t	none;
 	entity_state_t	*state;
 
 	if (frame->num_entities >= MAX_PARSE_ENTITIES)
 		Com_Error (ERR_DROP, "CL_FrameState: more than %i entity states in a frame", MAX_PARSE_ENTITIES);
 	state = &cl_parse_entities[cl.parse_entities & (MAX_PARSE_ENTITIES-1)];
+	cl_parse_shapes[cl.parse_entities & (MAX_PARSE_ENTITIES-1)] = shape ? *shape : none;
 	cl.parse_entities++;
 	frame->num_entities++;
 	return state;
+}
+
+// whether the entity's new state cannot be lerped to from the one it has: another model, a jump, a teleport
+static qboolean CL_LerpBroken (const centity_t *ent, const entity_state_t *state)
+{
+	return state->modelindex != ent->current.modelindex
+		|| (state->num_parts > 0 && CL_ModelPartsDiffer (state->model_parts, ent->current.model_parts))
+		|| abs((int)(state->origin[0] - ent->current.origin[0])) > 512
+		|| abs((int)(state->origin[1] - ent->current.origin[1])) > 512
+		|| abs((int)(state->origin[2] - ent->current.origin[2])) > 512
+		|| state->event == EV_PLAYER_TELEPORT
+		|| state->event == EV_OTHER_TELEPORT;
 }
 
 /*
 ==================
 CL_EntityLink
 
-Makes an entity's state of the current frame its current state. continued:
-lerp from the state it had, even across dropped frames
+Makes an entity's state of the current frame its current state, and the direction and the
+part layout number of extras (NULL: none) its current ones. continued: lerp from the state it
+had, even across dropped frames
 ==================
 */
-static void CL_EntityLink (int number, const entity_state_t *state, qboolean continued)
+static void CL_EntityLink (int number, const entity_state_t *state, const entextras_t *extras, qboolean continued)
 {
+	static const entextras_t	none;
 	centity_t	*ent;
+	centdir_t	*dirs = &cl_entdirs[number];
 
 	ent = &cl_entities[number];
+	if (!extras)
+		extras = &none;
 
 	if (continued)
 		ent->serverframe = cl.frame.serverframe - 1;
-
-	// some data changes will force no lerping
-	if (state->modelindex != ent->current.modelindex
-		|| (state->num_parts > 0 && CL_ModelPartsDiffer (state->model_parts, ent->current.model_parts))
-		|| abs((int)(state->origin[0] - ent->current.origin[0])) > 512
-		|| abs((int)(state->origin[1] - ent->current.origin[1])) > 512
-		|| abs((int)(state->origin[2] - ent->current.origin[2])) > 512
-		|| state->event == EV_PLAYER_TELEPORT
-		|| state->event == EV_OTHER_TELEPORT
-		)
-	{
+	if (CL_LerpBroken (ent, state))
 		ent->serverframe = -99;
-	}
 
 	if (ent->serverframe != cl.frame.serverframe - 1)
 	{	// wasn't in last update, so initialize some things
 		ent->trailcount = 1024;		// for diminishing rocket / grenade trails
 		// duplicate the current state so lerping doesn't hurt anything
 		ent->prev = *state;
+		dirs->prev = extras->dir;
 		CL_FrameReset (&ent->blend);
 		if (state->event == EV_OTHER_TELEPORT)
 		{
@@ -607,12 +618,15 @@ static void CL_EntityLink (int number, const entity_state_t *state, qboolean con
 	else
 	{	// shuffle the last state to previous
 		ent->prev = ent->current;
+		dirs->prev = dirs->current;
 		if (state->frame != ent->current.frame)
 			CL_FrameChange (&ent->blend, ent->current.frame);
 	}
 
 	ent->serverframe = cl.frame.serverframe;
 	ent->current = *state;
+	dirs->current = extras->dir;
+	cl_entlayouts[number] = (byte)extras->layout;
 }
 
 /*
@@ -627,12 +641,12 @@ void CL_DeltaEntity (frame_t *frame, int newnum, entity_state_t *old, int bits)
 {
 	entity_state_t	*state;
 
-	state = CL_FrameState (frame);
+	state = CL_FrameState (frame, NULL);
 	CL_ParseDelta (old, state, newnum, bits);
 	CL_LiftGrenadeFromSolid (old, state);
 
 	// not delta'd from the baseline: lerp from the current state
-	CL_EntityLink (newnum, state, old != &cl_entities[newnum].baseline);
+	CL_EntityLink (newnum, state, NULL, old != &cl_entities[newnum].baseline);
 }
 
 /*
@@ -642,13 +656,13 @@ CL_FrameEntity
 Adds an entity's whole state to a frame
 ==================
 */
-void CL_FrameEntity (frame_t *frame, const entity_state_t *s, qboolean continued)
+void CL_FrameEntity (frame_t *frame, const entity_state_t *s, const entextras_t *extras, qboolean continued)
 {
 	entity_state_t	*state;
 
-	state = CL_FrameState (frame);
+	state = CL_FrameState (frame, extras ? &extras->shape : NULL);
 	*state = *s;
-	CL_EntityLink (s->number, state, continued);
+	CL_EntityLink (s->number, state, extras, continued);
 }
 
 /*
@@ -1697,8 +1711,6 @@ void CL_FlameThrowerEffects (entity_t *ent, entity_state_t *s1, vec3_t origin)
 
 	head = &flame_heads[s1->number];
 	CL_FlameStampCall (s1);
-	if ((s1->renderfx2 & RF2_FLAMESHOOTER) && !(s1->renderfx2 & RF2_PASSLIGHT))
-		ent->angles[0] += 10;
 	AngleVectors (ent->angles, forward, right, vup);
 
 	VectorCopy (origin, start2);
@@ -1967,8 +1979,347 @@ static void CL_PlacePredictedModel (entity_t *ent)
 
 #define WOBBLE_TURN_RATE	35.0	/* degrees a second: a slower turn does not tilt a vehicle */
 
-/* a model of an animated entity: the entity's request, if the model's own table agrees (CL_AnimPartHandle), else the plain frames */
-#define CL_ADD_ANIM_ENT(part)	do { ent.anim = anim_handle ? (unsigned short)CL_AnimPartHandle (anim_handle, ent.model) : 0; V_AddEntity (&ent, KP_SCENE_SERVER, s1->number, part); } while (0)
+#define PART_SITE_OWN		0	// a model the client draws for the entity: its model, its parts, a player's own models
+#define PART_SITE_SERVER	1	// a server model in a part of a custom player (model index 255)
+
+// how the models of the entity being drawn are laid out (CL_PartDrawBegin)
+static struct
+{
+	const partgroup_t	*groups;				// the entity's part layout: count groups, 0 none
+	int					count;
+	grouppose_t			poses[PL_MAX_GROUPS];	// each group's pose
+	qboolean			custom;					// a custom player: its own models that no group holds are drawn at own
+	grouppose_t			own;					// the client's own turn of a custom player's own models
+	int					shell_part;				// the scene part of the last model CL_AddLaidOut submitted
+	qboolean			empty;					// nothing is laid out: every model at the entity's pose
+} cl_partdraw;
+
+// the client's own turn of a custom player's own models: to its direction, by CL_DIR_PITCH_SHARE of its pitch
+static const partgroup_t	cl_ownturn = {PL_PART_ALL, PL_TURN_DIRECTION, 1, CL_DIR_PITCH_SHARE, -180, 180, -90, 90,
+	{0, 0, 0}, {0, 0, 0}, PL_FRAME_ENTITY, 0};
+
+// the group of the entity's part layout that holds scene part part, -1 for none. A custom player's weapon is model
+// part 3
+static int CL_PartGroup (int part)
+{
+	unsigned	bit;
+	int			i;
+
+	if (part >= 0 && part < MAX_MODEL_PARTS)
+		bit = 1u << part;
+	else if (part == KP_SCENE_PART_WEAPON)
+		bit = 1u << 3;
+	else if (part == KP_SCENE_PART_WHOLE)
+		bit = PL_PART_MODEL;
+	else if (part == KP_SCENE_PART_ATTACHED)
+		bit = PL_PART_ATTACHED;
+	else
+		return -1;
+	for (i=0 ; i<cl_partdraw.count ; i++)
+		if (cl_partdraw.groups[i].parts & bit)
+			return i;
+	return -1;
+}
+
+/*
+===============
+CL_PartPose
+
+out is ent laid out as scene part part (CL_PartDrawBegin): moved and turned to its group's pose, with the group's frame
+rule unless it is an attached model. A part no group holds keeps the entity's pose, or takes the client's own turn on a
+custom player; a server model in a custom player's part (site PART_SITE_SERVER) is drawn at its first frame.
+===============
+*/
+static void CL_PartPose (const entity_t *ent, int part, int site, entity_t *out)
+{
+	const grouppose_t	*pose = NULL;
+	int					g;
+
+	*out = *ent;
+	if (part == KP_SCENE_PART_SHELL)
+		part = cl_partdraw.shell_part;	// the shell is laid out as the model it covers
+	g = CL_PartGroup (part);
+	if (g >= 0)
+	{
+		pose = &cl_partdraw.poses[g];
+		if (part != KP_SCENE_PART_ATTACHED && cl_partdraw.groups[g].frame_rule == PL_FRAME_FIXED)
+		{
+			out->frame = out->oldframe = (int)cl_partdraw.groups[g].frame;
+			out->backlerp = 0;
+			out->anim = 0;
+		}
+	}
+	else if (site == PART_SITE_SERVER)
+	{	// the entity's frame numbers are its player model's, which a server model need not have
+		out->frame = out->oldframe = 0;
+		out->backlerp = 0;
+	}
+	else if (cl_partdraw.custom)
+		pose = &cl_partdraw.own;
+	if (!pose)
+		return;
+	if (pose->shift[0] != 0 || pose->shift[1] != 0 || pose->shift[2] != 0)
+	{
+		VectorAdd (out->origin, pose->shift, out->origin);
+		VectorAdd (out->oldorigin, pose->shift, out->oldorigin);
+	}
+	VectorCopy (pose->angles, out->angles);
+}
+
+// submits model ent of entity number as scene part part, laid out (CL_PartPose); the shell covers the last model so
+// submitted
+static void CL_AddLaidOut (entity_t *ent, int number, int part)
+{
+	entity_t	posed;
+
+	if (part != KP_SCENE_PART_SHELL && part != KP_SCENE_PART_ATTACHED)
+		cl_partdraw.shell_part = part;
+	if (!cl_partdraw.empty)
+	{
+		CL_PartPose (ent, part, PART_SITE_OWN, &posed);
+		ent = &posed;
+	}
+	V_AddEntity (ent, KP_SCENE_SERVER, number, part);
+}
+
+// a model of an animated entity: the entity's request (anim_handle), if the model's own table agrees
+// (CL_AnimPartHandle), else the plain frames
+static void CL_AddAnimEntity (entity_t *ent, int anim_handle, int number, int part)
+{
+	ent->anim = anim_handle ? (unsigned short)CL_AnimPartHandle (anim_handle, ent->model) : 0;
+	CL_AddLaidOut (ent, number, part);
+}
+
+/*
+===============
+CL_AddPlayerModel
+
+A custom player's own models (modelindex 255): the models and skins of its client's player model, with the hidden
+objects of its model parts (none under cl_parental_lock), then its weapon when model part 3 holds 255. Returns the
+parts drawn, a bit each; ent is left as the last of them left it.
+===============
+*/
+static unsigned CL_AddPlayerModel (entity_t *ent, const entity_state_t *s1, int anim_handle)
+{
+	clientinfo_t	*ci = &cl.clientinfo[s1->skinnum & 0xff];
+	unsigned		drawn = 0;
+	int				i, j;
+
+	j = 0;
+	while (ci->model[j])
+	{
+		ent->skinnum = 0;
+		ent->skin = ci->skin[j];
+		ent->model = ci->model[j];
+		if (((j <= 2) && !ent->skin) || !ent->model)
+		{
+			if (j >= 3)
+				continue;
+			ent->skin = cl.baseclientinfo.skin[j];
+			ent->model = cl.baseclientinfo.model[j];
+		}
+		if (!cl_parental_lock->value)
+			ent->invisible_objects = s1->model_parts[j].invisible_objects;
+		else
+			ent->invisible_objects = 0;
+		CL_AddAnimEntity (ent, anim_handle, s1->number, j);
+		drawn |= 1u << j;
+		j++;
+		if (j >= 3 && s1->model_parts[3].modelindex != 255 && s1->model_parts[0].invisible_objects)
+			break;
+	}
+	ent->skin = NULL;
+	ent->invisible_objects = 0;
+
+	// the weapon is model part 3
+	if (s1->model_parts[3].modelindex == 255)
+	{
+		i = s1->skinnum >> 8;
+		if (!cl_vwep->value)
+			i = 0;
+		else if (i > 15) i = 0;
+		ent->model = ci->weaponmodel[i];
+		if (!ent->model)
+		{
+			if (i)
+				ent->model = ci->weaponmodel[0];
+			if (!ent->model)
+				ent->model = cl.baseclientinfo.weaponmodel[0];
+		}
+		CL_AddAnimEntity (ent, anim_handle, s1->number, KP_SCENE_PART_WEAPON);
+	}
+	return drawn;
+}
+
+/*
+===============
+CL_AddMoneyBag
+
+RAFAEL: the money bag some players carry on their back (RF2_MONEYBAG): ent laid out as an attached model (CL_PartPose),
+at its first frame, pitched 30 degrees more and set back by an offset. The offset turns with the pose's angles when the
+direction turned them, else with the entity's. ent is left with the entity's frame and skin number.
+===============
+*/
+static void CL_AddMoneyBag (entity_t *ent, const entity_state_t *s1)
+{
+	entity_t	bag;
+	const float	*offset_angles = s1->angles;
+	vec3_t		turn, f, rt, u, v;
+	int			g = CL_PartGroup (KP_SCENE_PART_ATTACHED);
+
+	CL_PartPose (ent, KP_SCENE_PART_ATTACHED, PART_SITE_OWN, &bag);
+	if (g >= 0 ? cl_partdraw.poses[g].turned : cl_partdraw.custom && cl_partdraw.own.turned)
+		offset_angles = bag.angles;
+	VectorCopy (offset_angles, turn);
+	bag.model = cl_mod_money;
+	bag.skinnum = 0;
+	bag.frame = 0;
+	bag.oldframe = 0;
+	bag.anim = 0;
+	AngleVectors (turn, f, rt, u);
+	VectorScale (f, -18, v);
+	VectorMA (v, 14, u, v);
+	VectorMA (v, -4, rt, v);
+	VectorAdd (bag.origin, v, bag.origin);
+	VectorAdd (bag.oldorigin, v, bag.oldorigin);
+	bag.angles[0] += 30;
+	V_AddEntity (&bag, KP_SCENE_SERVER, s1->number, KP_SCENE_PART_ATTACHED);
+	ent->frame = s1->frame;
+	ent->skinnum = s1->skinnum;
+	if (cl_partdraw.empty)
+	{	// nothing is laid out: ent's origin and pitch take the bag's offset and its 30 degrees added and subtracted
+		// again, as the original game draws the bag, so the models drawn after it are placed with the same rounding
+		VectorSubtract (bag.origin, v, ent->origin);
+		VectorSubtract (bag.oldorigin, v, ent->oldorigin);
+		ent->angles[0] = bag.angles[0] - 30;
+	}
+}
+
+/*
+===============
+CL_AddPlayerServerParts
+
+On a KPNP connection, draws the parts of a custom player (modelindex 255) that hold a server model and that its own
+models and weapon did not draw (drawn has a bit for each part they drew). Each is player laid out as that part
+(CL_PartPose), with the part's skins and hidden objects and no animation request.
+===============
+*/
+static void CL_AddPlayerServerParts (const entity_t *player, const entity_state_t *s1, unsigned drawn)
+{
+	entity_t	ent = *player, posed;
+	int			j;
+
+	if (!CL_KpnpActive ())
+		return;		// over protocol 32 a custom player is drawn by its own models alone
+	ent.skin = NULL;
+	ent.skinnum = 0;
+	ent.anim = 0;
+	for (j=0 ; j<s1->num_parts && j<MAX_MODEL_PARTS ; j++)
+	{
+		const model_part_t	*part = &s1->model_parts[j];
+
+		if ((drawn & (1u << j)) || part->modelindex <= 0 || part->modelindex == 255 || part->modelindex >= cl.num_models)
+			continue;
+		CL_SetEntityModel (&ent, part->modelindex);
+		memcpy (ent.skinnum_parts, part->skinnum, sizeof(ent.skinnum_parts));
+		ent.has_parts = 1;
+		ent.invisible_objects = cl_parental_lock->value ? 0 : part->invisible_objects;
+		CL_PartPose (&ent, j, PART_SITE_SERVER, &posed);
+		V_AddEntity (&posed, KP_SCENE_SERVER, s1->number, j);
+	}
+}
+
+// the view takes the predicted angles (CL_CalcViewValues): the player is alive or in a movement module's mode, and no
+// demo plays
+static qboolean CL_ViewAnglesPredicted (const player_state_t *ps)
+{
+	return (ps->pmove.pm_type < PM_DEAD || ps->pmove.pm_type >= PM_MODE_FIRST) && !cl.attractloop;
+}
+
+// the direction entity number is drawn with this frame, false for none: cl_entdirs lerped by cl_lerp_move. The client's
+// own entity, while the view takes the predicted angles, follows the view instead (cl.pred.angles)
+static qboolean CL_DrawnDirection (int number, float angles[2])
+{
+	const centdir_t	*d = &cl_entdirs[number];
+
+	if (!d->current.set)
+		return false;
+	if (number == cl.playernum + 1 && CL_ViewAnglesPredicted (&cl.frame.playerstate))
+	{
+		angles[PITCH] = DirAngleReduced (cl.pred.angles[PITCH]);
+		angles[YAW] = cl.pred.angles[YAW];
+		return true;
+	}
+	return CL_DirLerp (&d->prev, &d->current, cl_lerp_move, angles);
+}
+
+/*
+===============
+CL_PartDrawBegin
+
+Lays out the models of entity s1, drawn as ent (its final angles and scale), before any of them is submitted: the
+pose of each group of its part layout (cl_entlayouts) and, for a custom player, the client's own turn of its own
+models, both by the direction CL_DrawnDirection gives. Nothing for a beam.
+===============
+*/
+static void CL_PartDrawBegin (const entity_state_t *s1, const entity_t *ent)
+{
+	float		dir[2];
+	const float	*drawn;
+	int			i;
+
+	cl_partdraw.count = 0;
+	cl_partdraw.custom = false;
+	cl_partdraw.empty = true;
+	cl_partdraw.shell_part = KP_SCENE_PART_WHOLE;
+	if (s1->renderfx & RF_BEAM)
+		return;
+	cl_partdraw.groups = CL_PartLayout (cl_entlayouts[s1->number], &cl_partdraw.count);
+	cl_partdraw.custom = s1->modelindex == 255;
+	if (!cl_partdraw.count && !cl_partdraw.custom)
+		return;
+	drawn = CL_DrawnDirection (s1->number, dir) ? dir : NULL;
+	for (i=0 ; i<cl_partdraw.count ; i++)
+		CL_DirGroupPose (ent->angles, ent->scale, drawn, &cl_partdraw.groups[i], &cl_partdraw.poses[i]);
+	if (cl_partdraw.custom)
+		CL_DirGroupPose (ent->angles, 0, drawn, &cl_ownturn, &cl_partdraw.own);
+	cl_partdraw.empty = !cl_partdraw.count && !(cl_partdraw.custom && cl_partdraw.own.turned);
+}
+
+// the flames of an entity other than the client's own (RF2_FLAMETHROWER, RF2_FLAMESHOOTER), from ent laid out as model
+// part 3 (CL_PartPose). A flame shooter is then drawn, and shoots, pitched 10 degrees down: ent is pitched and laid out
+// again after the thrower's flame, which is aimed without that pitch
+static void CL_AddEntityFlames (entity_t *ent, entity_state_t *s1)
+{
+	entity_t	posed;
+	vec3_t		start;
+	qboolean	pitched = (s1->renderfx2 & RF2_FLAMESHOOTER) && !(s1->renderfx2 & RF2_PASSLIGHT);
+	qboolean	thrower = (s1->renderfx2 & RF2_FLAMETHROWER) || flame_juncs2[s1->number];
+	qboolean	shooter = pitched || flame_heads[s1->number];
+
+	if (thrower)
+	{
+		CL_PartPose (ent, 3, PART_SITE_OWN, &posed);
+		CL_FlameThrowerEffects2 (&posed, s1, 0);
+	}
+	if (pitched)
+	{
+		ent->angles[0] += 10;
+		CL_PartDrawBegin (s1, ent);
+	}
+	if (shooter)
+	{
+		CL_PartPose (ent, 3, PART_SITE_OWN, &posed);
+		if (!(s1->renderfx2 & RF2_FLAMESHOOTER_MOD))
+		{
+			VectorCopy (posed.origin, start);
+			start[2] += 20;
+			CL_FlameThrowerEffects (&posed, s1, start);
+		}
+		else
+			CL_FlameThrowerEffects (&posed, s1, posed.origin);
+	}
+}
 
 /*
 ===============
@@ -1988,11 +2339,10 @@ void CL_AddPacketEntities (frame_t *frame)
 	int					pnum;
 	centity_t			*cent;
 	int					autoanim;
-	clientinfo_t		*ci;
 	unsigned int		effects, renderfx, renderfx2;
 	int					j, pm_type, ramp;
 	float				amp, sp, lim, acc, diff, nv, r, frac;
-	vec3_t				vel, tmp, f, u, rt, v;
+	vec3_t				vel;
 	int pt1;
 	int					anim_handle;
 
@@ -2357,22 +2707,10 @@ void CL_AddPacketEntities (frame_t *frame)
 				continue;
 			}
 		}
-		else
-		{
-			if ((s1->renderfx2 & RF2_FLAMETHROWER) || flame_juncs2[s1->number])
-				CL_FlameThrowerEffects2 (&ent, s1, 0);
-			if (((s1->renderfx2 & RF2_FLAMESHOOTER) && !(s1->renderfx2 & RF2_PASSLIGHT)) || flame_heads[s1->number])
-			{
-				if (!(s1->renderfx2 & RF2_FLAMESHOOTER_MOD))
-				{
-					VectorCopy (ent.origin, tmp);
-					tmp[2] += 20;
-					CL_FlameThrowerEffects (&ent, s1, tmp);
-				}
-				else
-					CL_FlameThrowerEffects (&ent, s1, ent.origin);
-			}
-		}
+
+		CL_PartDrawBegin (s1, &ent);
+		if (s1->number != cl.playernum+1)
+			CL_AddEntityFlames (&ent, s1);
 
 		// the animation layer: this entity's request, if its first model declares a table; every model it submits below shares it
 		ent.anim = 0;
@@ -2392,82 +2730,11 @@ void CL_AddPacketEntities (frame_t *frame)
 			// set skin
 			if (s1->modelindex == 255)
 			{	// use custom player skin
-				ci = &cl.clientinfo[s1->skinnum & 0xff];
-				j = 0;
-				while (ci->model[j])
-				{
-					ent.skinnum = 0;
-					ent.skin = ci->skin[j];
-					ent.model = ci->model[j];
-					if (((j <= 2) && !ent.skin) || !ent.model)
-					{
-						if (j >= 3)
-							continue;
-						ent.skin = cl.baseclientinfo.skin[j];
-						ent.model = cl.baseclientinfo.model[j];
-					}
-					if (!cl_parental_lock->value)
-						ent.invisible_objects = s1->model_parts[j].invisible_objects;
-					else
-						ent.invisible_objects = 0;
-					CL_ADD_ANIM_ENT (j);
-					j++;
-					if (j >= 3 && s1->model_parts[3].modelindex != 255 && s1->model_parts[0].invisible_objects)
-						break;
-				}
-				ent.skin = NULL;
-				ent.invisible_objects = 0;
+				unsigned	drawn = CL_AddPlayerModel (&ent, s1, anim_handle);
 
-				// the weapon is model part 3
-				if (s1->model_parts[3].modelindex == 255)
-				{
-					ci = &cl.clientinfo[s1->skinnum & 0xff];
-					i = s1->skinnum >> 8;
-					if (!cl_vwep->value)
-						i = 0;
-					else if (i > 15) i = 0;
-					ent.model = ci->weaponmodel[i];
-					if (!ent.model)
-					{
-						if (i)
-							ent.model = ci->weaponmodel[0];
-						if (!ent.model)
-							ent.model = cl.baseclientinfo.weaponmodel[0];
-					}
-					CL_ADD_ANIM_ENT (KP_SCENE_PART_WEAPON);
-				}
-
-				// RAFAEL: the money bag some players carry on their back
 				if (s1->renderfx2 & RF2_MONEYBAG)
-				{
-					// the colour shell below is drawn from ent as the player's parts left it
-					struct model_s	*keep_model = ent.model;
-					int				keep_anim = ent.anim;
-					int				keep_oldframe = ent.oldframe;
-
-					ent.model = cl_mod_money;
-					ent.skinnum = 0;
-					ent.frame = 0;
-					ent.oldframe = 0;
-					AngleVectors (s1->angles, f, rt, u);
-					VectorScale (f, -18, v);
-					VectorMA (v, 14, u, v);
-					VectorMA (v, -4, rt, v);
-					VectorAdd (ent.origin, v, ent.origin);
-					VectorAdd (ent.oldorigin, v, ent.oldorigin);
-					ent.angles[0] += 30;
-					ent.anim = 0;
-					V_AddEntity (&ent, KP_SCENE_SERVER, s1->number, KP_SCENE_PART_ATTACHED);
-					ent.angles[0] -= 30;
-					VectorSubtract (ent.origin, v, ent.origin);
-					VectorSubtract (ent.oldorigin, v, ent.oldorigin);
-					ent.frame = s1->frame;
-					ent.skinnum = s1->skinnum;
-					ent.skin = NULL;
-					ent.model = keep_model;
-					ent.anim = keep_anim;
-					ent.oldframe = keep_oldframe;
-				}
+					CL_AddMoneyBag (&ent, s1);
+				CL_AddPlayerServerParts (&ent, s1, drawn);
 			}
 			else
 			{
@@ -2498,7 +2765,7 @@ void CL_AddPacketEntities (frame_t *frame)
 //pmm
 
 		// add to refresh list
-		CL_ADD_ANIM_ENT (KP_SCENE_PART_WHOLE);
+		CL_AddAnimEntity (&ent, anim_handle, s1->number, KP_SCENE_PART_WHOLE);
 			if (s1->num_parts && s1->modelindex != 255)
 			{
 				for (j=0 ; j<MAX_MODEL_PARTS ; j++)
@@ -2509,7 +2776,7 @@ void CL_AddPacketEntities (frame_t *frame)
 						CL_SetEntityModel (&ent, s1->model_parts[j].modelindex);
 						memcpy (ent.skinnum_parts, s1->model_parts[j].skinnum, 8);
 						ent.has_parts = 1;
-						CL_ADD_ANIM_ENT (j);
+						CL_AddAnimEntity (&ent, anim_handle, s1->number, j);
 					}
 				}
 			}
@@ -2519,7 +2786,7 @@ void CL_AddPacketEntities (frame_t *frame)
 		{
 			ent.flags = renderfx | RF_TRANSLUCENT;
 			ent.alpha = 0.30;
-			V_AddEntity (&ent, KP_SCENE_SERVER, s1->number, KP_SCENE_PART_SHELL);
+			CL_AddLaidOut (&ent, s1->number, KP_SCENE_PART_SHELL);
 		}
 
 		ent.skin = NULL;		// never use a custom skin on others
@@ -2536,7 +2803,7 @@ void CL_AddPacketEntities (frame_t *frame)
 			ent.flags |= (RF_TRANSLUCENT | RF_SHELL_GREEN);
 			ent.alpha = 0.30;
 			ent.anim = 0;
-			V_AddEntity (&ent, KP_SCENE_SERVER, s1->number, KP_SCENE_PART_ATTACHED);
+			CL_AddLaidOut (&ent, s1->number, KP_SCENE_PART_ATTACHED);
 		}
 
 		// add automatic particle trails
@@ -2869,7 +3136,7 @@ void CL_CalcViewValues (void)
 	}
 
 	// if not running a demo or on a locked frame, add the local angle movement
-	if ((ps->pmove.pm_type < PM_DEAD || ps->pmove.pm_type >= PM_MODE_FIRST) && !cl.attractloop)
+	if (CL_ViewAnglesPredicted (ps))
 	{	// use predicted values
 		for (i=0 ; i<3 ; i++)
 			cl.refdef.viewangles[i] = cl.pred.angles[i];

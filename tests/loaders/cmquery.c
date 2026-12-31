@@ -27,6 +27,10 @@ See the GNU General Public License for more details.
 //                                          (CM_TransformedShapeTrace)
 //   strace S E R head=H mask=M             CM_ShapeTrace, the sphere of radius R, answered as a trace is; tstrace: the
 //                                          same with org=O ang=A (CM_TransformedShapeTrace)
+//   etrace S E MOVER kind=box|ball MINS MAXS org=O ang=A mask=M    CM_EntityShapeTrace: MOVER (point, box MINS MAXS,
+//                                          obox MINS MAXS A0 A1 A2 or sphere R) swept against an entity's own shape
+//                                          (a box, or a ball as its cube MINS..MAXS, in the frame of the entity at O
+//                                          turned by A), answered as a trace is
 //   point P head=H                         CM_PointContents    tpoint: with org=O ang=A (CM_TransformedPointContents)
 //   leaf P                                 CM_PointLeafnum
 //   leafs MINS MAXS n=N top=1|0            CM_BoxLeafnums with room for N leaves, the world's head node or NULL as topnode
@@ -335,6 +339,77 @@ static void SphereTrace (qboolean transformed)
 	else
 		tr = CM_ShapeTrace (start, end, &shape, head, mask);
 	TraceAnswer (transformed ? "tstrace" : "strace", &tr);
+}
+
+// reads an entity trace's mover (point, box MINS MAXS, obox MINS MAXS A0 A1 A2 or sphere R) from w into shape, a box's
+// geometry into box; returns the number of words read
+static int Mover (char **w, int n, cmshape_t *shape, cmobox_t *box)
+{
+	vec3_t	mins, maxs;
+	int		i;
+
+	shape->box = NULL;
+	shape->radius = 0;
+	if (n >= 1 && !strcmp (w[0], "point"))
+		return 1;
+	if (n >= 2 && !strcmp (w[0], "sphere"))
+	{
+		shape->radius = ParseFloat (w[1]);
+		return 2;
+	}
+	if (n >= 3 && !strcmp (w[0], "box"))
+	{
+		ParseVec (w[1], mins);
+		ParseVec (w[2], maxs);
+		CMO_Upright (box, mins, maxs);
+		shape->box = box;
+		return 3;
+	}
+	if (n < 6 || strcmp (w[0], "obox"))
+		Fail ("a mover is point, box MINS MAXS, obox MINS MAXS A0 A1 A2 or sphere R");
+	ParseVec (w[1], box->mins);
+	ParseVec (w[2], box->maxs);
+	for (i = 0; i < 3; i++)
+		ParseVec (w[3 + i], box->axis[i]);
+	shape->box = box;
+	return 6;
+}
+
+// the mover (Mover's words) swept against an entity's shape: kind=box|ball, the shape's MINS MAXS in the entity's
+// frame, the entity at org=O turned by ang=A
+static void EntityTrace (void)
+{
+	char			*args[MAX_WORDS];
+	const char		*kind = Key ("kind");
+	vec3_t			start, end, origin, angles;
+	cmobox_t		box;
+	cmshape_t		shape;
+	cmentshape_t	entity;
+	trace_t			tr;
+	int				n = 0, i, used;
+
+	for (i = 1; i < nwords; i++)
+		if (!strchr (words[i], '='))
+			args[n++] = words[i];
+	if (n < 3)
+		Fail ("an entity trace needs S E MOVER MINS MAXS");
+	ParseVec (args[0], start);
+	ParseVec (args[1], end);
+	used = Mover (args + 2, n - 2, &shape, &box);
+	if (n != 2 + used + 2)
+		Fail ("an entity trace needs the shape's MINS MAXS after the mover");
+	memset (&entity, 0, sizeof (entity));
+	if (kind && !strcmp (kind, "box"))
+		entity.kind = CM_ENTSHAPE_BOX;
+	else if (kind && !strcmp (kind, "ball"))
+		entity.kind = CM_ENTSHAPE_BALL;
+	else
+		Fail ("kind= is box or ball");
+	ParseVec (args[2 + used], entity.mins);
+	ParseVec (args[3 + used], entity.maxs);
+	Placement (origin, angles);
+	tr = CM_EntityShapeTrace (start, end, &shape, &entity, origin, angles, KeyInt ("mask", 0));
+	TraceAnswer ("etrace", &tr);
 }
 
 static void Point (qboolean transformed)
@@ -646,7 +721,7 @@ static const struct
 	{"portal", SetPortal}, {"areabits", AreaBits}, {"hvis", HeadnodeVisible}, {"inline", Inline},
 	{"counts", Counts}, {"surfaces", Surfaces}, {"wportal", WritePortals}, {"rportal", ReadPortals}, {"cvar", SetCvar},
 	{"selfvis", SelfVisible}, {"otrace", OrientedQuery}, {"totrace", TransformedOriented}, {"strace", SphereQuery},
-	{"tstrace", TransformedSphere},
+	{"tstrace", TransformedSphere}, {"etrace", EntityTrace},
 };
 
 // one query; an ERR_DROP leaves it through the abortframe of the caller

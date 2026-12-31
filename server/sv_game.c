@@ -636,6 +636,7 @@ void SV_ShutdownGameProgs (void)
 	SV_GameExtensionsShutdown ();
 	SV_MoveWideShutdown ();
 	SV_WideTablesShutdown ();
+	SV_EntityShutdown ();
 	ge->Shutdown ();
 	SV_GameFileRelease ();
 	if (ge != &no_game)

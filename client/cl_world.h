@@ -12,8 +12,9 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-// the client's queries on its copy of the world (cl_world.c): traces against the map and the solid entities of one snapshot, and
-// the contents of a point. Needs qcommon.h first. Everything pointed to is borrowed for the call and kept by no one.
+// the client's queries on its copy of the world (cl_world.c): traces against the map and the solid entities of one
+// snapshot, and the contents of a point. Needs qcommon.h first (cmshape_t, cmentshape_t). Everything pointed to is
+// borrowed for the call and kept by no one.
 #ifndef CL_WORLD_H
 #define CL_WORLD_H
 
@@ -25,6 +26,7 @@ typedef struct
 	int						first, count;	// the snapshot's range in the ring
 	struct cmodel_s *const	*models;		// inline models by modelindex
 	int						num_models;		// its entries: a solid entity's model index at or past it is not solid
+	const cmentshape_t		*shapes;		// a ring beside ents (the same ring_mask): each entity's shape; NULL: none
 } cl_world_t;
 
 // what a trace stops at

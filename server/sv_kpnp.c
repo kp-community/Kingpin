@@ -1014,7 +1014,7 @@ static void SVK_Limits (kpnp_limits *l)
 	l->window = NETKPNP_WINDOW;
 	l->max_message = 65536;
 	l->ack_delay = kpnp_dur_of_ms (NETKPNP_ACK_DELAY_MS);
-	l->max_table_bytes = 4194304;
+	l->max_table_bytes = KPNP_TABLE_BYTES;
 	l->max_manifest = SVK_MANIFEST_MAX;
 }
 

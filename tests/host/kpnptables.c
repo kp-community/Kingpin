@@ -30,19 +30,37 @@ See the GNU General Public License for more details.
  * the tick that follows the setting, which reaches a client after READY (the scene kpnp_tables_late). With
  * --wrap=MSG_KpnpEntityRow, the setting host_kpnp_part N makes the server declare parts.wide from its next level on and
  * give part 0 of every entity row the model index N, which no honest server sends past its table (the scenes
- * kpnp_part_past_table and kpnp_part_int_max).
+ * kpnp_part_past_table and kpnp_part_int_max). With --wrap=MSG_KpnpDirectionRow, the server's staging of an entity's
+ * direction comes here, and is passed on as it is; with the setting host_kpnp_dirreal (non-zero) a level declared after
+ * it declares KP_direction.y and .x as reals, as a server may, and each snapshot of that level stages 1e30, 400 and
+ * -400 in turn for every entity, with the direction set: values no angle holds, which the client reads as no direction
+ * (the scene kpnp_direction_hostile). They are finite, as the library's server refuses NaN and infinities.
+ * With --wrap=MSG_KpnpShapeRow, the server's staging of an entity's shape comes here, and is passed on as it is; with
+ * the setting host_kpnp_shapereal 1 a level declared after it declares the shape's six lengths as reals, and each
+ * snapshot of that level stages one of five shapes in turn in place of the entity's own: a box of 1e30, a box of 5000,
+ * a ball whose cube has unequal sides, a box with no thickness on one axis and kind 9, which the client takes as no
+ * shape (the scene kpnp_shape_hostile). With host_kpnp_shapereal 2 the level declares the kind as a real, read from the
+ * row's alpha (a float KPNP does not send), and each snapshot stages 300 in it while the setting is 2, a value no byte
+ * holds (the scene kpnp_shape_hostile_kind); once the setting is changed it stages the entity's own kind.
+ * With --wrap=PL_LayoutText, the server's text of each part layout comes here, and is passed on as it is; with the
+ * setting host_kpnp_layout (non-zero) a layout whose first group's fixed frame is 1 to 8 is sent as a text no client may
+ * take, the kind of fault the frame names: 1 upper case digits, 2 a length of 127 bytes, 3 a factor that is not a number,
+ * 4 two groups that hold one part, 5 turn 2, 6 frame rule 2, 7 a factor of 17, 8 a minimum above its maximum (the scene
+ * kpnp_part_layout_hostile); any other layout keeps its text.
  */
+#include <ctype.h>
 #include "../../qcommon/qcommon.h"
 #include "kpnp/kpnp.h"
 #include "../../qcommon/msg_kpnp.h"
+#include "../../server/server.h"
 
-const kpnp_table_desc *__real_MSG_KpnpTableDescs (const int sizes[RT_NUM], size_t *count);
-const kpnp_table_desc *__wrap_MSG_KpnpTableDescs (const int sizes[RT_NUM], size_t *count);
+const kpnp_table_desc *__real_MSG_KpnpTableDescs (const int sizes[RT_NUM], int layouts, size_t *count);
+const kpnp_table_desc *__wrap_MSG_KpnpTableDescs (const int sizes[RT_NUM], int layouts, size_t *count);
 
-const kpnp_table_desc *__wrap_MSG_KpnpTableDescs (const int sizes[RT_NUM], size_t *count)
+const kpnp_table_desc *__wrap_MSG_KpnpTableDescs (const int sizes[RT_NUM], int layouts, size_t *count)
 {
 	static kpnp_table_desc	wide[32];
-	const kpnp_table_desc	*descs = __real_MSG_KpnpTableDescs (sizes, count);
+	const kpnp_table_desc	*descs = __real_MSG_KpnpTableDescs (sizes, layouts, count);
 	char					name[64];
 	unsigned long long		entries;
 	size_t					i;
@@ -81,13 +99,90 @@ void __wrap_MSG_KpnpPlayerRow (msgk_player_t *row, const player_state_t *ps, con
 	__real_MSG_KpnpPlayerRow (row, ps, &far, wideparts);
 }
 
-const struct kpnp_class_desc *__real_MSG_KpnpClasses (int numvalues, int numstate, qboolean wideparts, size_t *count);
-const struct kpnp_class_desc *__wrap_MSG_KpnpClasses (int numvalues, int numstate, qboolean wideparts, size_t *count);
+const struct kpnp_class_desc *__real_MSG_KpnpClasses (int numvalues, int numstate, int declare, size_t *count);
+const struct kpnp_class_desc *__wrap_MSG_KpnpClasses (int numvalues, int numstate, int declare, size_t *count);
 
-const struct kpnp_class_desc *__wrap_MSG_KpnpClasses (int numvalues, int numstate, qboolean wideparts, size_t *count)
+// the classes with the entity class's KP_direction.y and .x declared as reals (form 1, encoding 0) in place of angles
+static const struct kpnp_class_desc *DirectionReals (const struct kpnp_class_desc *classes, size_t count)
 {
-	return __real_MSG_KpnpClasses (numvalues, Cvar_VariableValue ("host_kpnp_nostate") ? 0 : numstate,
-		wideparts || Cvar_VariableString ("host_kpnp_part")[0], count);
+	static kpnp_class_desc	copy[8];
+	static kpnp_field_desc	fields[64];
+	size_t					i, j;
+
+	if (count > sizeof(copy) / sizeof(copy[0]))
+		return classes;
+	memcpy (copy, classes, count * sizeof(*classes));
+	for (i = 0; i < count; i++)
+	{
+		if (strcmp (copy[i].name, "kp.entity") || copy[i].field_count > sizeof(fields) / sizeof(fields[0]))
+			continue;
+		memcpy (fields, copy[i].fields, copy[i].field_count * sizeof(*fields));
+		for (j = 0; j < copy[i].field_count; j++)
+			if (!strcmp (fields[j].bind->name, "KP_direction.y") || !strcmp (fields[j].bind->name, "KP_direction.x"))
+			{
+				fields[j].form = 1;
+				fields[j].enc = 0;
+				fields[j].param = 0;
+			}
+		copy[i].fields = fields;
+	}
+	return copy;
+}
+
+static qboolean	dir_real;		// the level's classes were declared with the direction as reals
+static int		shape_real;		// host_kpnp_shapereal when the level's classes were declared
+
+// KP_shape.kind read from the row's alpha, a float KPNP does not send, in place of its byte (no entity of that scene
+// has an alpha)
+static const kpnp_field_bind	kind_real = {sizeof(kpnp_field_bind), KPNP_CT_F32, 0, "KP_shape.kind",
+	offsetof (msgk_entity_t, s.alpha), 1, sizeof(float), 0, 0};
+
+// the classes with the entity class's shape declared as reals (form 1, encoding 0): the six lengths, and with kind the
+// kind too, from the float of kind_real
+static const struct kpnp_class_desc *ShapeReals (const struct kpnp_class_desc *classes, size_t count, qboolean kind)
+{
+	static kpnp_class_desc	copy[8];
+	static kpnp_field_desc	fields[64];
+	size_t					i, j;
+
+	if (count > sizeof(copy) / sizeof(copy[0]))
+		return classes;
+	memcpy (copy, classes, count * sizeof(*classes));
+	for (i = 0; i < count; i++)
+	{
+		if (strcmp (copy[i].name, "kp.entity") || copy[i].field_count > sizeof(fields) / sizeof(fields[0]))
+			continue;
+		memcpy (fields, copy[i].fields, copy[i].field_count * sizeof(*fields));
+		for (j = 0; j < copy[i].field_count; j++)
+		{
+			const char	*name = fields[j].bind->name;
+
+			if (!strcmp (name, "KP_shape.kind") ? !kind : strncmp (name, "KP_shape.", 9))
+				continue;
+			fields[j].form = 1;
+			fields[j].enc = 0;
+			fields[j].param = 0;
+			if (kind && !strcmp (name, "KP_shape.kind"))
+				fields[j].bind = &kind_real;
+		}
+		copy[i].fields = fields;
+	}
+	return copy;
+}
+
+const struct kpnp_class_desc *__wrap_MSG_KpnpClasses (int numvalues, int numstate, int declare, size_t *count)
+{
+	const struct kpnp_class_desc	*classes = __real_MSG_KpnpClasses (numvalues,
+		Cvar_VariableValue ("host_kpnp_nostate") ? 0 : numstate,
+		declare | (Cvar_VariableString ("host_kpnp_part")[0] ? MSGK_DECLARE_WIDEPARTS : 0), count);
+
+	dir_real = Cvar_VariableValue ("host_kpnp_dirreal") != 0;
+	shape_real = (int)Cvar_VariableValue ("host_kpnp_shapereal");
+	if (dir_real)
+		classes = DirectionReals (classes, *count);
+	if (shape_real == 1 || shape_real == 2)
+		classes = ShapeReals (classes, *count, shape_real == 2);
+	return classes;
 }
 
 void __real_MSG_KpnpEntityRow (msgk_entity_t *row, const entity_state_t *s, qboolean wideparts);
@@ -105,6 +200,53 @@ void __wrap_MSG_KpnpEntityRow (msgk_entity_t *row, const entity_state_t *s, qboo
 	}
 	hostile.model_parts[0].modelindex = atoi (part);
 	__real_MSG_KpnpEntityRow (row, &hostile, true);
+}
+
+void __real_MSG_KpnpDirectionRow (msgk_entity_t *row, qboolean set, const float angles[2]);
+void __wrap_MSG_KpnpDirectionRow (msgk_entity_t *row, qboolean set, const float angles[2]);
+
+void __wrap_MSG_KpnpDirectionRow (msgk_entity_t *row, qboolean set, const float angles[2])
+{
+	static const float	hostile[3] = { 1e30f, 400, -400 };
+	float				bad[2];
+
+	if (!dir_real)
+	{
+		__real_MSG_KpnpDirectionRow (row, set, angles);
+		return;
+	}
+	bad[0] = bad[1] = hostile[sv.framenum % 3];
+	__real_MSG_KpnpDirectionRow (row, true, bad);
+}
+
+void __real_MSG_KpnpShapeRow (msgk_entity_t *row, int kind, const vec3_t mins, const vec3_t maxs);
+void __wrap_MSG_KpnpShapeRow (msgk_entity_t *row, int kind, const vec3_t mins, const vec3_t maxs);
+
+void __wrap_MSG_KpnpShapeRow (msgk_entity_t *row, int kind, const vec3_t mins, const vec3_t maxs)
+{
+	static const struct
+	{
+		int		kind;
+		vec3_t	mins, maxs;
+	} hostile[] =
+	{
+		{ 1, { -1e30f, -1e30f, -1e30f }, { 1e30f, 1e30f, 1e30f } },	// past the bound
+		{ 1, { -5000, -5000, -5000 }, { 5000, 5000, 5000 } },		// past the bound
+		{ 2, { -10, -10, -10 }, { 10, 10, 20 } },					// a ball whose cube has unequal sides
+		{ 1, { -8, -8, -8 }, { 8, 8, -8 } },						// no thickness in z
+		{ 9, { -8, -8, -8 }, { 8, 8, 8 } }							// a kind that is neither
+	};
+	const int	setting = (int)Cvar_VariableValue ("host_kpnp_shapereal");
+	int			turn = sv.framenum % (int)(sizeof(hostile) / sizeof(hostile[0]));
+
+	if (shape_real == 1 && setting == 1)
+	{
+		__real_MSG_KpnpShapeRow (row, hostile[turn].kind, hostile[turn].mins, hostile[turn].maxs);
+		return;
+	}
+	__real_MSG_KpnpShapeRow (row, kind, mins, maxs);
+	if (shape_real == 2)
+		row->s.alpha = setting == 2 ? 300 : (float)kind;
 }
 
 kpnp_result __real_kpnp_server_level_begin (kpnp_server *s, const kpnp_level_desc *d);
@@ -147,4 +289,74 @@ kpnp_result __wrap_kpnp_server_tick (kpnp_server *s, kpnp_tick t, const kpnp_row
 	if (kpnp_server_tables (s, &desc, 1) != KPNP_OK)
 		Com_Printf ("host_kpnp_late: the library refused the table\n");
 	return r;
+}
+
+int __real_PL_LayoutText (const partgroup_t *groups, int count, char *text, size_t size);
+int __wrap_PL_LayoutText (const partgroup_t *groups, int count, char *text, size_t size);
+
+// a group's text as PL_LayoutText writes it, eight digits a word: LT_WORD is word n's offset, the five names after it
+// are word numbers
+#define	LT_WORD(n)			((n) * 8)
+#define	LT_TURN				1
+#define	LT_YAW_FACTOR		2
+#define	LT_YAW_MIN			4
+#define	LT_YAW_MAX			5
+#define	LT_FRAME_RULE		14
+#define	LT_HOSTILE_KINDS	8		// the faults host_kpnp_layout makes, one for each fixed frame from 1
+
+// word n of the text becomes the eight digits of value
+static void LayoutWord (char *text, int n, const char *value)
+{
+	memcpy (text + LT_WORD (n), value, 8);
+}
+
+// makes the layout text (length bytes, in a buffer of size bytes) faulty in the way kind names; returns its new length
+static int LayoutHostile (char *text, int length, size_t size, int kind)
+{
+	int		i;
+
+	switch (kind)
+	{
+	case 1:		// the digits in upper case
+		for (i = 0; i < length; i++)
+			text[i] = (char)toupper ((unsigned char)text[i]);
+		break;
+	case 2:		// a length that is not a whole number of groups
+		length = PL_GROUP_TEXT - 1;
+		break;
+	case 3:		// a factor that is not a number
+		LayoutWord (text, LT_YAW_FACTOR, "7fc00000");
+		break;
+	case 4:		// the group twice: its parts are in two groups
+		if (length != PL_GROUP_TEXT || size < 2 * PL_GROUP_TEXT + 1)
+			break;
+		memcpy (text + PL_GROUP_TEXT, text, PL_GROUP_TEXT);
+		length = 2 * PL_GROUP_TEXT;
+		break;
+	case 5:		// a turn there is not
+		LayoutWord (text, LT_TURN, "00000002");
+		break;
+	case 6:		// a frame rule there is not
+		LayoutWord (text, LT_FRAME_RULE, "00000002");
+		break;
+	case 7:		// a factor of 17 (the most is 16)
+		LayoutWord (text, LT_YAW_FACTOR, "41880000");
+		break;
+	case 8:		// a yaw minimum of 90 above its maximum, -90
+		LayoutWord (text, LT_YAW_MIN, "42b40000");
+		LayoutWord (text, LT_YAW_MAX, "c2b40000");
+		break;
+	}
+	text[length] = 0;
+	return length;
+}
+
+int __wrap_PL_LayoutText (const partgroup_t *groups, int count, char *text, size_t size)
+{
+	int		length = __real_PL_LayoutText (groups, count, text, size);
+
+	if (length < PL_GROUP_TEXT || !Cvar_VariableValue ("host_kpnp_layout")
+		|| groups[0].frame < 1 || groups[0].frame > LT_HOSTILE_KINDS)
+		return length;
+	return LayoutHostile (text, length, size, (int)groups[0].frame);
 }
