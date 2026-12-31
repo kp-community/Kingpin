@@ -869,8 +869,8 @@ static void test_server_presents (void)
 	Movedecl_Default (&d);
 	d.size = KPM_DECL_SIZE_1;
 	length = Movedecl_Make (data, &d, MOVEDECL_COUNTER);
-	FakeFS_Add ("move/d.wasm", data, length, false);
-	TEST_ASSERT (Movelevel_ServerStart ("move/d.wasm", NULL) == Movelevel_Server);
+	FakeFS_Add ("move/d88.wasm", data, length, false);
+	TEST_ASSERT (Movelevel_ServerStart ("move/d88.wasm", NULL) == Movelevel_Server);
 	TEST_CHECK (Movelevel_ServerDeclares () && !Movelevel_ServerPresents ());
 	Movelevel_ServerStop ();
 

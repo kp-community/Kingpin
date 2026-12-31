@@ -3086,7 +3086,7 @@ static void test_present_sum (void)
 	// named: the two entries 80, then for each its field of view's points, the camera 148 and its 7 curves' 56 bytes
 	const int	rest = (65536 - 80 - 2 * (148 + 7 * 8)) / 8;
 	const char	*const expect[3] = { NULL,
-		BT "present[1].fov.points makes the tables named 65544 bytes, more than the memory of 65536",
+		BT "present[1].camera[0].shake.points makes the tables named 65544 bytes, more than the memory of 65536",
 		BT "present[1].fov.points makes the tables named 65820 bytes, more than the memory of 65536" };
 	pres_t		pres;
 	char		why[256];
@@ -3237,6 +3237,8 @@ static void test_present_view (void)
 
 	Movecode_View (m, 16, &view);
 	TEST_ASSERT (view.present != NULL && view.image != NULL);
+	if (!view.present || !view.image)
+		return;		// (TEST_ASSERT has stopped the test; the analyser does not know it)
 	TEST_CHECK ((const byte *)view.present == view.image + PT (T_E0) && view.present->mode == 16);
 	TEST_CHECK (view.state_floats == 1 && view.state_ints == 1 && view.local_floats == 2 && view.local_ints == 3);
 	TEST_CHECK (view.present->camera.count == 1 && view.present->fov.points.count == 3);
@@ -3246,6 +3248,8 @@ static void test_present_view (void)
 
 	Movecode_View (m, 17, &view);
 	TEST_ASSERT (view.present != NULL);
+	if (!view.present)
+		return;
 	TEST_CHECK ((const byte *)view.present == view.image + PT (T_E1) && view.present->mode == 17);
 	TEST_CHECK (view.present->camera.count == 0 && view.local_floats == 2);
 

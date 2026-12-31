@@ -62,7 +62,7 @@ See the GNU General Public License for more details.
 #include "../../qcommon/kpmovecode.h"
 #include "../movecode/vehicle/vehicle_wasm.h"
 
-#define BLESSED_DIGEST	"49739f7ad1796b7693535568f5e493b330d162359afb45d33e84e78f14a4a0cb"
+#define BLESSED_DIGEST	"edc8f1468c8edc66dac7fa53888eb4a25a81462006d60cf8744171ff61c7978b"
 
 #define MODE_CAR		16
 #define MODE_BIKE		17
