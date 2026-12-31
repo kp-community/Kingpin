@@ -169,6 +169,7 @@ class SettingTest(TempTest):
 
     def test_the_baseline_needs_none(self) -> None:
         assert self.settings() == []
+        assert self.settings(toggles=(drawpaths.Toggle("world", "r_bloom", "1"),)) == []
 
     def test_a_toggle_proof_names_a_toggle(self) -> None:
         found = self.settings(cvars={"r_bloom": "1"}, proof=drawpaths.SettingProof(toggle="r_bloom"))

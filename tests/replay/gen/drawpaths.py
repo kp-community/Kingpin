@@ -381,7 +381,15 @@ class Setting:
 
 
 SETTINGS: dict[str, Setting] = {
-    "defaults": Setting("drawpaths_defaults"),
+    "defaults": Setting(
+        "drawpaths_defaults",
+        # gl_lightmap draws every brush entity with its lightmaps alone, as it draws the world
+        toggles=(
+            Toggle("entity", "gl_lightmap", "1", "lightmapped"),
+            Toggle("entity_translucent", "gl_lightmap", "1", "lightmapped"),
+            Toggle("entity_surf_alpha", "gl_lightmap", "1", "lightmapped"),
+        ),
+    ),
     "fog": Setting(
         "drawpaths_fog",
         fog="0.004 0.5,0.45,0.4 0 0,0,0",
@@ -403,6 +411,9 @@ SETTINGS: dict[str, Setting] = {
             Toggle("world", "gl_showtris", "1"),
             Toggle("world", "gl_reflections", "0", "reflect_fake"),
             Toggle("entity_translucent", "r_alphalightmaps", "0"),
+            # gl_lightmap draws a brush entity with its lightmaps alone, as it does with two units
+            Toggle("entity", "gl_lightmap", "1", "lightmapped"),
+            Toggle("entity_translucent", "gl_lightmap", "1", "lightmapped"),
         ),
         proof=SettingProof(logs=("...ignoring GL_ARB_multitexture",)),
     ),

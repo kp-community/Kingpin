@@ -854,10 +854,12 @@ static qboolean R_AlphaSurfaceIsLit (const msurface_t *surf)
 	return qglMTexCoord2fSGIS && !r_fullbright->value && !(surf->flags & SURF_OVERLAY) && R_SurfaceHasLightmap (surf);
 }
 
-// how the second texture unit combines the lightmap with a lit face's texture: gl_saturatelighting adds it, otherwise
-// it multiplies the texture
+// how the second texture unit combines the lightmap with a lit face's texture: gl_lightmap shows the lightmap alone,
+// gl_saturatelighting adds it, otherwise it multiplies the texture
 static GLenum R_LightmapTexEnv (void)
 {
+	if (gl_lightmap->value)
+		return GL_REPLACE;
 	return gl_saturatelighting->value ? GL_ADD : GL_MODULATE;
 }
 
@@ -874,7 +876,7 @@ static void R_AlphaMultitexture (qboolean lit)
 	if (lit)
 	{
 		GL_SelectTexture (GL_TEXTURE1_SGIS);
-		GL_TexEnv (gl_lightmap->value ? GL_REPLACE : R_LightmapTexEnv ());
+		GL_TexEnv (R_LightmapTexEnv ());
 		GL_SelectTexture (GL_TEXTURE0_SGIS);
 	}
 }
@@ -1757,7 +1759,7 @@ void R_DrawWorld (void)
 		GL_SelectTexture (GL_TEXTURE0_SGIS);
 		GL_TexEnv (GL_REPLACE);
 		GL_SelectTexture (GL_TEXTURE1_SGIS);
-		GL_TexEnv (gl_lightmap->value ? GL_REPLACE : R_LightmapTexEnv ());
+		GL_TexEnv (R_LightmapTexEnv ());
 
 		RW_Begin ();
 		R_RecursiveWorldNode (r_worldmodel->nodes);
