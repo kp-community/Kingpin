@@ -219,8 +219,22 @@ static inline int S_StartMs (int start_ms, int flags, int onset_ms)
 }
 
 // snd_spatial.c: each voice's targets once a frame, from the listener and the world: Doppler, occlusion, air and water
-extern cvar_t	*s_doppler;			// the Doppler factor, 0 to 4 (0: none)
+extern cvar_t	*s_doppler;			// the Doppler factor, 0 to SND_DOPPLER_FACTOR_MAX (0: none)
 extern cvar_t	*s_spatial_eq;		// 1: occlusion, air absorption and water muffle sounds
+#define	SND_DOPPLER_FACTOR_MAX	4	// the highest s_doppler factor
+
+// s_doppler's factor as the mixer uses it, 0 to SND_DOPPLER_FACTOR_MAX
+static inline float S_DopplerFactor (void)
+{
+	return S_Bounded (s_doppler->value, SND_DOPPLER_FACTOR_MAX);
+}
+
+// 1 while s_spatial_eq is on (1 or above), else 0
+static inline int S_SpatialEq (void)
+{
+	return (int)S_Bounded (s_spatial_eq->value, 1);
+}
+
 void	S_SpatialInit (void);
 void	S_SpatialTargets (channel_t *ch, const snd_listener_t *listener);
 #define	SND_KEPT_LOOPS		8		// the entity loop sounds kept unmerged at most (channel_t.kept_loop)

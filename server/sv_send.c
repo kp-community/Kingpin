@@ -368,6 +368,10 @@ FRAME UPDATES
 
 ===============================================================================
 */
+// the longest svc_sound message: three bytes of type, flags and index, three of volume, attenuation and offset, the
+// entity and channel's short and a position of three shorts
+#define SV_SOUND_MESSAGE_MAX	(3 + 3 + 2 + 6)
+
 // the svc_sound message of sound s
 static void SV_StartSoundMessage (sizebuf_t *msg, int flags, const msgk_sound_t *s, int sendchan)
 {
@@ -426,6 +430,17 @@ void SV_StartSound (vec3_t origin, edict_t *entity, int channel,
 		VectorCopy (origin, snd.origin);
 	}
 	SV_SendSound (entity, channel, &snd);
+}
+
+// whether a sound fits in sv.multicast after what the game has written there, and in the server demo's copy of the
+// frame's multicasts while a demo records: neither buffer may overflow
+qboolean SV_SoundFits (void)
+{
+	int		pending = sv.multicast.cursize + SV_SOUND_MESSAGE_MAX;
+
+	if (pending > sv.multicast.maxsize)
+		return false;
+	return !svs.demofile || svs.demo_multicast.cursize + pending <= svs.demo_multicast.maxsize;
 }
 
 /*

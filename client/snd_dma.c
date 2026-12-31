@@ -1351,7 +1351,7 @@ static sfx_t *S_LoopSfx (int sound)
 // s_doppler or s_spatial_eq asks for kept loops
 static qboolean S_KeptLoopsOn (void)
 {
-	return S_Bounded (s_doppler->value, 4) > 0 || S_Bounded (s_spatial_eq->value, 1) > 0;
+	return S_DopplerFactor () > 0 || S_SpatialEq ();
 }
 
 static void S_FreeKeptLoops (void)
@@ -1390,7 +1390,7 @@ static qboolean S_KeptLoopCandidate (int i, int sound, float *dist)
 	S_SpatializeOrigin (org, 255.0, SOUND_LOOPATTENUATE, &left, &right);
 	if (!left && !right)
 		return false;
-	if (!S_Bounded (s_spatial_eq->value, 1) && VectorCompare (cent->prev.origin, cent->current.origin)
+	if (!S_SpatialEq () && VectorCompare (cent->prev.origin, cent->current.origin)
 		&& !S_KeptChannel (ent->number, sfx))
 		return false;
 	VectorSubtract (org, listener_origin, d);

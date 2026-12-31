@@ -3647,7 +3647,6 @@ SOUND_REFUSALS = (
     SoundProbe("positioned", SOUND_BAD_VALUE, positioned=2),
     SoundProbe("origin_nan", SOUND_BAD_VALUE, positioned=1, origin=("nan", 64, 24)),
     SoundProbe("origin_far", SOUND_BAD_VALUE, positioned=1, origin=(300000000, 64, 24)),
-    SoundProbe("flag", SOUND_BAD_VALUE, flags=8),
     SoundProbe("start", SOUND_BAD_VALUE, start=600001),
     SoundProbe("start_negative", SOUND_BAD_VALUE, start=-1),
     SoundProbe("lowpass_low", SOUND_BAD_VALUE, lowpass=49),

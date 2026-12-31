@@ -24,8 +24,10 @@ See the GNU General Public License for more details.
 //   SV_SoundUsed       the name looked up or not       true, false                             sound_used
 //   Start: size        NULL, below the first size      NULL, 56, 59                            size
 //                      the server's size, longer       60, 64 with a tail of ones              size
+//                      ending inside a later member    61, 62, 63: read as 60                  size
 //   Start: order       size before entity              56 and entity 1000                      order
 //                      entity before value             entity 1000 and volume 2                order
+//                      value before room               volume 2 with no room                   order
 //   Start: entity      outside, not in use, no game    -1, num_edicts, MAX_EDICTS, free        entity
 //                      the world, in use               0 (even marked free), 1                 entity
 //   Start: values      each member past each end       sound 0, channel 32, volume NaN, ...    values
@@ -33,6 +35,9 @@ See the GNU General Public License for more details.
 //   Start: sent        the record a KPNP client gets   every addition, positioned or not       sent
 //                      the voice pitch rule            channel 2 of an entity with a pitch     voice_pitch
 //                      the flags                       each defined bit                        flags
+//                      a bit not defined               8, the top bit: ignored                 flags_unknown
+//   Start: room        the frame's multicast           1 byte short, exactly enough            no_room
+//                      a recording demo's copy         1 byte short, exactly enough; no demo   no_room_demo
 //   Start vs gi.sound  protocol 32 bytes, KPNP record  at the entity, positioned, reliable,      same_as_gi
 //                                                      a brush model, the world, a voice pitch
 #include <math.h>
@@ -49,6 +54,8 @@ See the GNU General Public License for more details.
 #define TEST_BMODEL		3
 #define TEST_SOUND		1
 #define TEST_NO_NAME	2
+#define TEST_MESSAGE_MAX	14		// the longest svc_sound message: 6 bytes, a short and a position of three shorts
+#define TEST_PENDING		100		// the bytes of a message the game has written to sv.multicast and not sent yet
 
 // ---- the server the units run in ----
 
@@ -248,12 +255,14 @@ static void test_sound_used (void)
 	TEST_CHECK (SV_SoundUsed ());
 }
 
-// a record below the first size is refused; the server's size plays; a longer record's tail is not read
+// a record below the first size is refused; the server's size plays; a longer record's tail is not read, nor a part
+// of a member past the server's record
 static void test_size (void)
 {
 	struct { kp_sound_t s; uint32_t tail[4]; }	longer;
 	kp_sound_t	s;
 	msgk_sound_t	plain;
+	uint32_t	size;
 
 	Test_Reset ();
 	TEST_CHECK (Test_Start (NULL) == KP_SOUND_BAD_VALUE);
@@ -276,9 +285,17 @@ static void test_size (void)
 	TEST_CHECK (Test_Start (&longer.s) == KP_SOUND_OK);
 	TEST_CHECK (kpnp_sounds == 2);
 	TEST_CHECK (Test_SameSound (&plain, &kpnp_sound));
+
+	for (size = sizeof(kp_sound_t) + 1; size < sizeof(kp_sound_t) + sizeof(int32_t); size++)
+	{
+		longer.s.size = size;
+		TEST_CHECK_ (Test_Start (&longer.s) == KP_SOUND_OK, "size %u", (unsigned)size);
+		TEST_CHECK_ (Test_SameSound (&plain, &kpnp_sound), "size %u", (unsigned)size);
+	}
 }
 
-// the statuses come in the header's order: the size before the entity, the entity before any value
+// the statuses come in the header's order: the size before the entity, the entity before any value, a value before
+// the room for the sound
 static void test_order (void)
 {
 	kp_sound_t	s;
@@ -296,6 +313,10 @@ static void test_order (void)
 	s.entity = TEST_FREE;
 	s.sound = 0;
 	TEST_CHECK (Test_Start (&s) == KP_SOUND_BAD_ENTITY);
+	s = Test_Record ();
+	s.volume = 2;
+	sv.multicast.cursize = sv.multicast.maxsize;
+	TEST_CHECK (Test_Start (&s) == KP_SOUND_BAD_VALUE);
 }
 
 // a good entity: from 0 to below num_edicts and MAX_EDICTS, in use (the world always is), while the game is loaded
@@ -374,7 +395,6 @@ static void test_values (void)
 		{"origin z NaN", TEST_M_ORIGIN_Z, NAN}, {"origin infinite", TEST_M_ORIGIN_Y, -INFINITY},
 		{"origin just past the largest", TEST_M_ORIGIN_Y, nextafterf (KP_SOUND_ORIGIN_MAX, INFINITY)},
 		{"origin just past the smallest", TEST_M_ORIGIN_Z, -nextafterf (KP_SOUND_ORIGIN_MAX, INFINITY)},
-		{"flag 8", TEST_M_FLAGS, 8}, {"flag top bit", TEST_M_FLAGS, 2147483648.0},
 		{"start -1", TEST_M_START, -1}, {"start past ten minutes", TEST_M_START, KP_SOUND_START_MAX_MS + 1},
 		{"lowpass 49", TEST_M_LOWPASS, KP_SOUND_LOWPASS_MIN - 1},
 		{"lowpass 20001", TEST_M_LOWPASS, KP_SOUND_LOWPASS_MAX + 1}, {"lowpass -1", TEST_M_LOWPASS, -1},
@@ -488,6 +508,76 @@ static void test_flags (void)
 	}
 }
 
+// a flag bit the header does not define is ignored, as the receiver ignores it: the sound plays with the defined ones
+static void test_flags_unknown (void)
+{
+	static const uint32_t	unknown[] = {8, 0x80000000u, ~KP_SOUND_FLAGS_ALL};
+	kp_sound_t	s;
+	size_t		i;
+
+	Test_Reset ();
+	s = Test_Record ();
+	for (i = 0; i < sizeof(unknown) / sizeof(unknown[0]); i++)
+	{
+		s.flags = unknown[i] | KP_SOUND_UNOCCLUDED;
+		TEST_ASSERT (Test_Start (&s) == KP_SOUND_OK);
+		TEST_CHECK_ (kpnp_sound.play_flags == KP_SOUND_UNOCCLUDED, "flags %u", (unsigned)s.flags);
+	}
+}
+
+// a record whose svc_sound message is the longest: volume, attenuation, a delay and a position
+static kp_sound_t Test_Longest (void)
+{
+	kp_sound_t	s = Test_Record ();
+
+	s.volume = 0.5f;
+	s.attenuation = 2;
+	s.timeofs = 0.1f;
+	s.positioned = 1;
+	VectorSet (s.origin, 1, 2, 3);
+	return s;
+}
+
+// a sound that would overflow sv.multicast after what the game has written there is NO_ROOM and sends nothing, where
+// gi.sound would end in the server's error; one that just fits is sent
+static void test_no_room (void)
+{
+	kp_sound_t	s = Test_Longest ();
+
+	Test_Reset ();
+	sv.multicast.cursize = sv.multicast.maxsize - TEST_MESSAGE_MAX + 1;
+	TEST_CHECK (Test_Start (&s) == KP_SOUND_NO_ROOM);
+	TEST_CHECK (kpnp_sounds == 0 && sv.multicast.cursize == sv.multicast.maxsize - TEST_MESSAGE_MAX + 1);
+	sv.multicast.cursize = sv.multicast.maxsize - TEST_MESSAGE_MAX;
+	TEST_CHECK (Test_Start (&s) == KP_SOUND_OK);
+	TEST_CHECK (kpnp_sounds == 1 && test_clients[0].datagram.cursize == sv.multicast.maxsize);
+}
+
+// while a demo records, the frame's multicasts are copied to the demo's buffer: a sound that would overflow it, with
+// the game's message before it, is NO_ROOM; without a demo that buffer is not read
+static void test_no_room_demo (void)
+{
+	kp_sound_t	s = Test_Longest ();
+	int			full;
+
+	Test_Reset ();
+	SZ_Init (&svs.demo_multicast, svs.demo_multicast_buf, sizeof(svs.demo_multicast_buf));
+	full = svs.demo_multicast.maxsize - TEST_PENDING - TEST_MESSAGE_MAX + 1;
+	svs.demo_multicast.cursize = full;
+	sv.multicast.cursize = TEST_PENDING;
+	TEST_CHECK (Test_Start (&s) == KP_SOUND_OK);
+
+	svs.demofile = stdout;		// recording: only whether it is set is read here, nothing is written to it
+	svs.demo_multicast.cursize = full;
+	sv.multicast.cursize = TEST_PENDING;
+	TEST_CHECK (Test_Start (&s) == KP_SOUND_NO_ROOM);
+	TEST_CHECK (svs.demo_multicast.cursize == full && kpnp_sounds == 1);
+	svs.demo_multicast.cursize = full - 1;
+	TEST_CHECK (Test_Start (&s) == KP_SOUND_OK);
+	TEST_CHECK (svs.demo_multicast.cursize == svs.demo_multicast.maxsize && kpnp_sounds == 2);
+	svs.demofile = NULL;
+}
+
 // a sound as gi.sound or gi.positioned_sound (origin set) takes it, and the voice pitch of its entity
 typedef struct
 {
@@ -572,6 +662,9 @@ TEST_LIST =
 	{ "sent", test_sent },
 	{ "voice_pitch", test_voice_pitch },
 	{ "flags", test_flags },
+	{ "flags_unknown", test_flags_unknown },
+	{ "no_room", test_no_room },
+	{ "no_room_demo", test_no_room_demo },
 	{ "same_as_gi", test_same_as_gi },
 	{ NULL, NULL }
 };

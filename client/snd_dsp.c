@@ -26,9 +26,10 @@ See the GNU General Public License for more details.
 #define SND_FRACTION_SCALE		(1.0f / 4294967296.0f)	// a position's fraction bits times this is 0 to 1
 #define SND_PITCH_TOP			1048576.0f				// the highest pitch a step is made from
 #define SND_PITCH_BOTTOM		(1.0f / 1048576.0f)		// the lowest pitch a step is made from
-#define SND_FILTER_DAMPING			1.41421356f				// 1 / Q, for Q = 1 / sqrt 2: a flat pass band with no peak
+#define SND_FILTER_DAMPING		1.41421356f				// 1 / Q, for Q = 1 / sqrt 2: a flat pass band with no peak
 #define SND_FILTER_FLUSH		1e-15f					// a filter state nearer 0 than this is set to 0 (no denormals)
-#define SND_DOPPLER_SHARE		0.5f					// the most a speed toward the listener counts, as a share of the speed of sound
+// the most a speed toward the listener counts, as a share of the speed of sound
+#define SND_DOPPLER_SHARE		0.5f
 #define SND_MS_PER_SECOND		1000
 
 // tan x as one polynomial in x over another: Lambert's continued fraction for tan, six terms deep
@@ -92,7 +93,8 @@ static float SndDsp_Interp (const snd_samples_t *s, int c, int64_t i, float t)
 	float	x1 = SndDsp_Tap (s, c, i + 1);
 	float	x2 = SndDsp_Tap (s, c, i + 2);
 
-	return x0 + 0.5f * t * (x1 - xm1 + t * (2.0f * xm1 - 5.0f * x0 + 4.0f * x1 - x2 + t * (3.0f * (x0 - x1) + x2 - xm1)));
+	return x0 + 0.5f * t * (x1 - xm1
+		+ t * (2.0f * xm1 - 5.0f * x0 + 4.0f * x1 - x2 + t * (3.0f * (x0 - x1) + x2 - xm1)));
 }
 
 static int SndDsp_Round (float f)

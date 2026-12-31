@@ -79,9 +79,10 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //   BAD_ENTITY   entity not a good entity
 //   BAD_VALUE    sound not a good sound; channel outside 0 to KP_SOUND_CHANNEL_MAX; volume outside 0 to 1; attenuation
 //                outside 0 to 4; timeofs outside -3.5 to 0.255; positioned not 0 or 1; with positioned 1, an origin
-//                member that is not a finite number or lies outside -KP_SOUND_ORIGIN_MAX to KP_SOUND_ORIGIN_MAX; a flag
-//                bit not defined here; start_ms outside 0 to KP_SOUND_START_MAX_MS; lowpass_hz not 0 and outside
-//                KP_SOUND_LOWPASS_MIN to KP_SOUND_LOWPASS_MAX; dry outside 0 to KP_SOUND_DRY_MAX
+//                member that is not a finite number or lies outside -KP_SOUND_ORIGIN_MAX to KP_SOUND_ORIGIN_MAX;
+//                start_ms outside 0 to KP_SOUND_START_MAX_MS; lowpass_hz not 0 and outside KP_SOUND_LOWPASS_MIN to
+//                KP_SOUND_LOWPASS_MAX; dry outside 0 to KP_SOUND_DRY_MAX
+//   NO_ROOM      the server cannot take another sound this frame: nothing is sent; try again in a later frame
 //   OK           the sound is started, to the clients gi.sound would send it to
 // entity, channel, volume, attenuation and timeofs mean what they mean to gi.sound: channel 0 to 7 with CHAN_NO_PHS_ADD
 // (8) and CHAN_RELIABLE (16) added as wanted; timeofs a delay of up to 0.255 seconds, or below 0 Kingpin's voice pitch
@@ -89,9 +90,10 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // pitch, as it does for gi.sound. A record of zeros but for those members plays as gi.sound.
 // The record begins with its size and may grow at its end (KP-RFC 0002, Section 4.2): members are added there only,
 // each "none" at zero. The library sets size to sizeof (kp_sound_t) as it was built. The server reads the members
-// that lie within both size and the record it was built with, takes the rest of its own record as zero, and ignores
-// what lies past it. So a server older than a member plays the sound without that addition, as a client older than a
-// field does. A size below KP_SOUND_SIZE_MIN, the record's first size, is refused.
+// that lie wholly within both size and the record it was built with, takes the rest of its own record as zero, and
+// ignores what lies past it. So a server older than a member plays the sound without that addition, as a client older
+// than a field does. A size below KP_SOUND_SIZE_MIN, the record's first size, is refused. Start ignores a flag bit not
+// defined here, as a receiver does, so a server older than a flag plays the sound without it.
 // The additions, each "none" at zero:
 //  - start_ms: the client skips the first start_ms milliseconds of the sound and plays from there. The time is counted
 //    in the sound as recorded, before any pitch. A sound shorter than start_ms is not played, unless it has a loop:
@@ -156,11 +158,12 @@ extern "C" {
 
 #define KP_SOUND_DRAFT1				"KP_DRAFT_SOUND_1"	// the name for GetExtension
 
-// the statuses every call answers
+// the statuses the calls answer (each call lists its own)
 #define KP_SOUND_OK					0
 #define KP_SOUND_BAD_ENTITY			1	// not an entity of the library's that is in use
 #define KP_SOUND_BAD_VALUE			2	// a NULL pointer, or a value outside its range
 #define KP_SOUND_UNAVAILABLE		3	// the server does not serve the call
+#define KP_SOUND_NO_ROOM			4	// the server cannot take another sound this frame
 
 #define KP_SOUND_CHANNEL_MAX		31			// a channel 0 to 7 with CHAN_NO_PHS_ADD and CHAN_RELIABLE
 #define KP_SOUND_ORIGIN_MAX			268435456.0f	// the largest magnitude of an origin coordinate, in units

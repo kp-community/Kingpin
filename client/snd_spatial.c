@@ -27,7 +27,6 @@ See the GNU General Public License for more details.
 #define SND_RAYS_PER_FRAME		24		// the rays cast in a frame over all voices, at most
 #define SND_QUIET_VOL			16		// a voice whose louder side is below this (of 255) is not traced or filtered
 #define SND_DOPPLER_NEAR		64		// a source nearer than this (units) is not shifted
-#define SND_DOPPLER_FACTOR_MAX	4		// the highest s_doppler factor
 #define SND_RAYS_PER_VOICE		3		// a voice's rays: the centre one and one to each side
 #define SND_BLOCKED_SMOOTH		0.5f	// how far a new trace moves a voice's blocked share towards what it found
 
@@ -57,11 +56,6 @@ void S_SpatialInit (void)
 {
 	s_doppler = Cvar_Get ("s_doppler", "0", CVAR_ARCHIVE);
 	s_spatial_eq = Cvar_Get ("s_spatial_eq", "0", CVAR_ARCHIVE);
-}
-
-static int S_SpatialEq (void)
-{
-	return (int)S_Bounded (s_spatial_eq->value, 1);
 }
 
 static void S_SourceOrigin (const channel_t *ch, vec3_t origin)
@@ -281,7 +275,8 @@ static void S_SpatialFrame (const snd_listener_t *listener)
 	for (i = 0; i < s_traceq_count && s_rays_left >= SND_RAYS_PER_VOICE && S_SpatialEq (); i++)
 	{
 		ch = s_traceq[i].ch;
-		if (ch->sfx && S_WantsTrace (ch, listener) && S_TraceWait (&ch->voice) >= SND_TRACE_MS)	// not traced since it was queued
+		if (ch->sfx && S_WantsTrace (ch, listener)
+			&& S_TraceWait (&ch->voice) >= SND_TRACE_MS)	// not traced since it was queued
 			s_rays_left -= S_TraceVoice (ch, listener);
 	}
 	s_traceq_count = 0;
@@ -322,7 +317,7 @@ void S_SpatialTargets (channel_t *ch, const snd_listener_t *listener)
 	snd_voice_t		*v = &ch->voice;
 	snd_acoustics_t	in;
 	vec3_t			origin, to_listener;
-	float			factor = S_Bounded (s_doppler->value, SND_DOPPLER_FACTOR_MAX);
+	float			factor = S_DopplerFactor ();
 	float			distance, gain;
 	int				eq = S_SpatialEq ();
 

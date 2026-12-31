@@ -14,9 +14,9 @@ See the GNU General Public License for more details.
 */
 // sv_sound.c: a game library's sounds, the extension KP_DRAFT_SOUND_1 (game/kp_sound.h).
 //
-// The table is offered at start-up. Start checks a record and sends its sound as gi.sound does, with the additions
-// for KPNP clients. Whether the loaded library has looked the extension up decides whether a level declares kp.sound's
-// KP_sound fields. Called on the main thread only.
+// The table is offered at start-up. Start checks a record and sends its sound as gi.sound does, with the additions for
+// KPNP clients; every failure is a status, never the server's error. Whether the loaded library has looked the
+// extension up decides whether a level declares kp.sound's KP_sound fields. Called on the main thread only.
 
 #include "server.h"
 #include "../game/kp_sound.h"
@@ -62,14 +62,22 @@ static qboolean SV_SoundValuesGood (const kp_sound_t *s)
 		&& SV_SoundInRange (s->timeofs, SV_SOUND_TIMEOFS_MIN, SV_SOUND_TIMEOFS_MAX)
 		&& (s->positioned == 0 || s->positioned == 1)
 		&& (!s->positioned || SV_SoundOriginGood (s->origin))
-		&& !(s->flags & ~KP_SOUND_FLAGS_ALL)
 		&& SV_SoundInRange (s->start_ms, 0, KP_SOUND_START_MAX_MS)
 		&& (!s->lowpass_hz || SV_SoundInRange (s->lowpass_hz, KP_SOUND_LOWPASS_MIN, KP_SOUND_LOWPASS_MAX))
 		&& SV_SoundInRange (s->dry, 0, KP_SOUND_DRY_MAX);
 }
 
-// Start: the record copied as far as both sizes reach, checked in the header's order, then sent as gi.sound sends a
-// sound, with the additions
+// the bytes of a library's record Start reads: as far as both its size and the server's record reach, cut back to a
+// whole member (each member added after the first size is one 4-byte value)
+static uint32_t SV_SoundReadSize (uint32_t size)
+{
+	uint32_t	n = size < sizeof(kp_sound_t) ? size : (uint32_t)sizeof(kp_sound_t);
+
+	return n - n % (uint32_t)sizeof(int32_t);
+}
+
+// Start: the record's whole members within both sizes, checked in the header's order, then sent as gi.sound sends a
+// sound, with the additions, when the frame has room for it
 static int32_t KP_EXT_CALL SV_SoundStart (const kp_sound_t *sound)
 {
 	kp_sound_t		s;
@@ -78,11 +86,13 @@ static int32_t KP_EXT_CALL SV_SoundStart (const kp_sound_t *sound)
 	if (!sound || sound->size < KP_SOUND_SIZE_MIN)
 		return KP_SOUND_BAD_VALUE;
 	memset (&s, 0, sizeof(s));
-	memcpy (&s, sound, sound->size < sizeof(s) ? sound->size : sizeof(s));
+	memcpy (&s, sound, SV_SoundReadSize (sound->size));
 	if (!SV_SoundEntityGood (s.entity))
 		return KP_SOUND_BAD_ENTITY;
 	if (!SV_SoundValuesGood (&s))
 		return KP_SOUND_BAD_VALUE;
+	if (!SV_SoundFits ())
+		return KP_SOUND_NO_ROOM;
 
 	memset (&out, 0, sizeof(out));
 	out.index = (uint32_t)s.sound;
@@ -97,7 +107,7 @@ static int32_t KP_EXT_CALL SV_SoundStart (const kp_sound_t *sound)
 	out.start_ms = (uint32_t)s.start_ms;
 	out.lowpass_hz = (uint32_t)s.lowpass_hz;
 	out.dry = (uint32_t)s.dry;
-	out.play_flags = s.flags;
+	out.play_flags = s.flags & KP_SOUND_FLAGS_ALL;
 	SV_SendSound (EDICT_NUM (s.entity), s.channel, &out);
 	return KP_SOUND_OK;
 }

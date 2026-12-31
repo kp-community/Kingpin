@@ -379,11 +379,6 @@ static sfxcache_t *S_LoadSoundFile (sfx_t *s, snd_load_t *ld)
 	if (s->name[0] == '*')
 		return NULL;
 
-// see if still in memory
-	sc = s->cache;
-	if (sc)
-		return sc;
-
 	// refused once (the console said why), not tried again until the sound is registered anew
 	if (s->kp_refused)
 		return NULL;
