@@ -17,11 +17,14 @@ See the GNU General Public License for more details.
  * gl_rworld.c: the world's vertex and index buffers, its programs, and the draws of its lightmapped surfaces.
  *
  * At map load every polygon of every surface but the warped ones goes into one static vertex buffer (rw_vbo: the 7 floats
- * of glpoly_t, the four style numbers, the lightmap's two axes), and its triangles into one static index buffer (rw_polys).
+ * of glpoly_t, the four style numbers, the lightmap's two axes), and its triangles into two static index buffers: rw_polys
+ * with every polygon's triangles in the order RW_DrawSurface draws them, and rw_fans with each surface the buckets can
+ * take as one fan.
  * While the world (or an opaque brush entity) is traversed, a surface the buckets take goes into a bucket for its
  * (texture, lightmap page) pair; any other lightmapped surface is deferred. At the end of the traversal (RW_Flush) the
- * deferred surfaces are drawn one at a time in the order met, then the buckets, one draw each. Outside a traversal a
- * surface is drawn at once (RW_DrawSurface; the alpha pass's faces with RW_DrawFace).
+ * deferred surfaces are drawn one at a time in the order met, then the buckets, each in one draw call that takes its
+ * surfaces' triangles from rw_polys or rw_fans. A surface the traversal does not collect is drawn at once: by
+ * RW_DrawSurface, or by RW_DrawFace for the alpha pass's faces and a brush entity's sky face.
  *
  * The programs:
  *  - the page variants, texture x lightmap page or the page alone (gl_lightmap 1), compute what the driver's fixed function
@@ -46,9 +49,9 @@ See the GNU General Public License for more details.
 #include "gl_prof.h"
 #include "gl_rwround.h"
 
-#define RW_IBO_BYTES	(8 << 20)	// the index stream's least size
+#define RW_IBO_BYTES	(64 << 10)	// the reflections' index stream's least size
 #define RW_ST_BYTES		(64 << 10)	// the reflections' coordinate stream's least size
-#define RW_POLY_SLOTS	3			// index slots a vertex in rw_polys and rw_ibo: room for every triangle of its polygon
+#define RW_POLY_SLOTS	3			// index slots a vertex in rw_polys and rw_fans: room for every triangle of its polygon
 #define WL_MAXLIGHTS	4			// lights per surface the style variants light; a surface with more is drawn with its CPU lightmap
 #define WL_SLOTTEX(page, slot)	(wl_slottex[(page) * 4 + (slot)])	// the texture name of style slot `slot` (0 to 3) of lightmap page `page`
 
@@ -118,8 +121,6 @@ typedef struct
 {
 	int			texnum, lmtex;
 	int			head, tail;
-	int			nidx;				// indices of the bucket
-	int			first;				// first index in the group's stream
 	const rm_wmat_t	*wm;			// the PROPS set: the material of the bucket's first surface (one texture, one .props)
 } rw_bucket_t;
 
@@ -137,9 +138,10 @@ static rwvariant_t	rw_var[RW_PROGS];
 
 static glbuf_t		rw_vbo;				// every vertex of the world's polygons (rwvertex_t)
 static glbuf_t		rw_polys;			// their triangles: RW_POLY_SLOTS index slots a vertex, a surface's from vbo_first's
+static glbuf_t		rw_fans;			// the same slots: each surface the buckets can take as a fan from its first vertex, zeros for the rest
 static glbuf_t		rw_lights;			// four dynamic light indices a vertex, for the style variants (WL_Queue)
 static byte			*rw_light_idx;		// what rw_lights holds
-static glbuf_t		rw_ibo;				// the buckets' and the reflections' index stream
+static glbuf_t		rw_ibo;				// the reflections' index stream
 static glbuf_t		rw_st;				// the reflections' texture coordinates
 static const void	*rw_surfaces;		// the model's surface array the buffers were built for
 static model_t		*rw_model;
@@ -149,6 +151,11 @@ static rw_set_t		rw_page_set, rw_style_set, rw_props_set;	// the buckets of the 
 // the three sets, in the order RW_Flush draws them
 static rw_set_t *const	rw_sets[] = { &rw_style_set, &rw_props_set, &rw_page_set };
 #define RW_SETS			((int)(sizeof (rw_sets) / sizeof (rw_sets[0])))
+
+// the runs of the bucket being drawn, a surface each (RW_BucketRuns): their index counts and byte offsets
+static GLsizei		*rw_run_counts;
+static const void	**rw_run_offsets;
+static int			rw_maxruns;			// runs the two arrays have room for: as many as the largest set has items, so any bucket fits
 
 typedef enum
 {
@@ -308,7 +315,7 @@ static void WL_Free (void)
 }
 
 // a table of the map is too small for what a frame gives it: logged once per map (a surface no bucket takes is drawn
-// one at a time; what does not fit the index stream is not drawn)
+// one at a time; a reflection that does not fit the index stream is not drawn)
 static void RW_Report (const char *table)
 {
 	if (rw_reported)
@@ -358,6 +365,7 @@ void RW_Free (void)
 {
 	GLB_Free (&rw_vbo);
 	GLB_Free (&rw_polys);
+	GLB_Free (&rw_fans);
 	GLB_Free (&rw_lights);
 	GLB_Free (&rw_ibo);
 	GLB_Free (&rw_st);
@@ -399,6 +407,11 @@ void RW_Shutdown (void)
 		rw_sets[i]->items = NULL;
 		rw_sets[i]->itemcap = rw_sets[i]->nitems = 0;
 	}
+	free (rw_run_counts);
+	free (rw_run_offsets);
+	rw_run_counts = NULL;
+	rw_run_offsets = NULL;
+	rw_maxruns = 0;
 	for (i = 0; i < RW_PROGS; i++)
 		GLP_Free (&rw_var[i].prog);
 }
@@ -581,9 +594,8 @@ static void WL_Prepare (model_t *m)
  * the buffers
  * ==================================================================================================================== */
 
-// the index stream's size for verts vertices: RW_POLY_SLOTS indices a vertex are room for every triangle of the map at
-// once (a polygon of n vertices has n - 2 triangles), so any bucket and any reflection fit. RW_Build refuses more
-// vertices than the vertex buffer holds in an int (RW_STRIDE bytes each), so the bytes are under 460 million
+// the size of the reflections' index stream when the map's largest surface has verts vertices: room for all its
+// triangles, RW_IBO_BYTES at least. RW_CountVertices limits a map's vertices, so the bytes fit an int
 static int RW_IndexBytes (int verts)
 {
 	int		bytes = verts * RW_POLY_SLOTS * (int)sizeof (unsigned);
@@ -657,6 +669,19 @@ static void RW_PolygonIndices (const msurface_t *surf, unsigned first, unsigned 
 	}
 }
 
+// surf's triangles at idx as a fan (0, j, j + 1): a surface the buckets take has one polygon
+static void RW_FanIndices (const msurface_t *surf, unsigned *idx)
+{
+	int		j, k = 0;
+
+	for (j = 1; j < surf->vbo_n - 1; j++)
+	{
+		idx[k++] = surf->vbo_first;
+		idx[k++] = surf->vbo_first + j;
+		idx[k++] = surf->vbo_first + j + 1;
+	}
+}
+
 // surf's vertices at o: the polygon's 7 floats, the style numbers (254 first: fullbright, no light data), the
 // lightmap's axes
 static void RW_Vertices (const msurface_t *surf, rwvertex_t *o)
@@ -683,18 +708,22 @@ static void RW_Vertices (const msurface_t *surf, rwvertex_t *o)
 		}
 }
 
-// every one of the count surfaces' vertices and triangles (a surface's from slot RW_POLY_SLOTS * vbo_first) into the
-// static buffers; returns how many surfaces the buckets can take, and their vertices in bucket_verts
+// fills the static buffers from m's count surfaces: each surface's vertices, its triangles from slot RW_POLY_SLOTS *
+// vbo_first, and in rw_fans a fan for each surface the buckets can take. Returns how many surfaces those are, and
+// their vertices in bucket_verts
 static int RW_FillBuffers (model_t *m, int count, int total, int *bucket_verts)
 {
+	int			index_bytes = total * RW_POLY_SLOTS * (int)sizeof (unsigned);	// rw_polys' and rw_fans' size
 	rwvertex_t	*vb = (rwvertex_t *)malloc ((size_t)total * sizeof (rwvertex_t));
-	unsigned	*ib = (unsigned *)calloc ((size_t)total * RW_POLY_SLOTS, sizeof (unsigned));
+	unsigned	*ib = (unsigned *)calloc (1, (size_t)index_bytes);
+	unsigned	*fans = (unsigned *)calloc (1, (size_t)index_bytes);
 	int			i, first = 0, batchable = 0;
 
-	if (!vb || !ib)
+	if (!vb || !ib || !fans)
 	{
 		free (vb);
 		free (ib);
+		free (fans);
 		Mod_NoMemory ();
 	}
 	*bucket_verts = 0;
@@ -707,17 +736,20 @@ static int RW_FillBuffers (model_t *m, int count, int total, int *bucket_verts)
 		if (s->vbo_n <= 0)
 			continue;
 		RW_Vertices (s, vb + first);
-		RW_PolygonIndices (s, (unsigned)first, ib + (size_t)first * RW_POLY_SLOTS);
+		RW_PolygonIndices (s, (unsigned)s->vbo_first, ib + (size_t)s->vbo_first * RW_POLY_SLOTS);
 		first += s->vbo_n;
 		if (!RW_Batchable (s))
 			continue;
+		RW_FanIndices (s, fans + (size_t)s->vbo_first * RW_POLY_SLOTS);
 		batchable++;
 		*bucket_verts += s->vbo_n;
 	}
 	GLB_CreateStatic (&rw_vbo, GLC_ARRAY_BUFFER, vb, total * RW_STRIDE);
-	GLB_CreateStatic (&rw_polys, GLC_ELEMENT_ARRAY_BUFFER, ib, total * RW_POLY_SLOTS * (int)sizeof (unsigned));
+	GLB_CreateStatic (&rw_polys, GLC_ELEMENT_ARRAY_BUFFER, ib, index_bytes);
+	GLB_CreateStatic (&rw_fans, GLC_ELEMENT_ARRAY_BUFFER, fans, index_bytes);
 	free (vb);
 	free (ib);
+	free (fans);
 	return batchable;
 }
 
@@ -786,7 +818,7 @@ void RW_Build (model_t *m)
 	rw_maxdeferred = count;
 	RW_PrepareRounds (m, count);
 	batchable = RW_FillBuffers (m, count, total, &bucket_verts);
-	if (!GLB_TryCreateStream (&rw_ibo, GLC_ELEMENT_ARRAY_BUFFER, RW_IndexBytes (total))
+	if (!GLB_TryCreateStream (&rw_ibo, GLC_ELEMENT_ARRAY_BUFFER, RW_IndexBytes (largest))
 		|| !GLB_TryCreateStream (&rw_st, GLC_ARRAY_BUFFER,
 			largest * RW_ST_STRIDE > RW_ST_BYTES ? largest * RW_ST_STRIDE : RW_ST_BYTES))
 		Mod_NoMemory ();
@@ -799,7 +831,7 @@ void RW_Build (model_t *m)
 	rw_model = m;
 	rw_nverts = total;
 	WL_LightIndices ();
-	bytes = (double)rw_vbo.size + rw_polys.size + rw_lights.size + rw_ibo.size + rw_st.size;
+	bytes = (double)rw_vbo.size + rw_polys.size + rw_fans.size + rw_lights.size + rw_ibo.size + rw_st.size;
 	r_logstats.map.world_surfs = batchable;	// gl_logstats.c
 	r_logstats.map.world_verts = total;
 	r_logstats.map.world_bytes = bytes;
@@ -922,7 +954,6 @@ static int RW_Bucket (rw_set_t *set, int texnum, int lmtex, const rm_wmat_t *wm)
 	set->buckets[b].texnum = texnum;
 	set->buckets[b].lmtex = lmtex;
 	set->buckets[b].head = set->buckets[b].tail = -1;
-	set->buckets[b].nidx = 0;
 	set->buckets[b].wm = wm;
 	set->table[slot] = b + 1;
 	return b;
@@ -944,7 +975,6 @@ static void RW_Append (rw_set_t *set, int b, msurface_t *surf)
 		set->buckets[b].head = set->nitems;
 	set->buckets[b].tail = set->nitems;
 	set->nitems++;
-	set->buckets[b].nidx += (surf->vbo_n - 2) * 3;
 }
 
 // takes the surface into a style bucket and stamps it with the frame (RW_DrawnByStyles); false: the caller draws it with
@@ -1102,7 +1132,7 @@ static qboolean WL_BucketProps (rwvariant_t *v, const rm_wmat_t *w)
 	return true;
 }
 
-// room for bytes of indices in the stream, or NULL when it has none (reported)
+// room for bytes of indices in the reflections' stream, or NULL when it has none (reported)
 static unsigned *RW_Indices (int bytes, int *off)
 {
 	unsigned	*idx = (unsigned *)GLB_StreamAlloc (&rw_ibo, bytes, 4, off);
@@ -1112,42 +1142,30 @@ static unsigned *RW_Indices (int bytes, int *off)
 	return idx;
 }
 
-// a bucket surface's triangles at idx as a fan (0, j, j + 1) of its one polygon; returns the indices written
-static int RW_FanIndices (const msurface_t *s, unsigned *idx)
+// bucket's surfaces as runs for GLV_MultiDraw, a run a surface in the bucket's order; they hold until the next call.
+// A run fits rw_polys and rw_fans alike: a surface's triangles start at the same slot in both
+static glvruns_t RW_BucketRuns (const rw_set_t *S, const rw_bucket_t *bucket)
 {
-	int		j, k = 0;
+	glvruns_t	runs;
+	int			it, n = 0;
 
-	for (j = 1; j < s->vbo_n - 1; j++)
+	if (S->itemcap > rw_maxruns)
 	{
-		idx[k++] = s->vbo_first;
-		idx[k++] = s->vbo_first + j;
-		idx[k++] = s->vbo_first + j + 1;
+		rw_maxruns = S->itemcap;
+		rw_run_counts = (GLsizei *)R_Realloc (rw_run_counts, (size_t)rw_maxruns * sizeof (GLsizei), "RW_BucketRuns");
+		rw_run_offsets = (const void **)R_Realloc (rw_run_offsets, (size_t)rw_maxruns * sizeof (void *), "RW_BucketRuns");
 	}
-	return k;
-}
-
-// the triangles of buckets first .. last - 1 at idx, as fans or, for a set in polygon order, as rw_polys has them;
-// each bucket's first index is kept in it
-static void RW_BucketIndices (rw_set_t *S, int first, int last, unsigned *idx)
-{
-	int		b, it, k = 0;
-
-	for (b = first; b < last; b++)
+	for (it = bucket->head; it >= 0; it = S->items[it].next, n++)
 	{
-		S->buckets[b].first = k;
-		for (it = S->buckets[b].head; it >= 0; it = S->items[it].next)
-		{
-			const msurface_t	*s = S->items[it].surf;
+		const msurface_t	*s = S->items[it].surf;
 
-			if (S->polygon_order)
-			{
-				RW_PolygonIndices (s, (unsigned)s->vbo_first, idx + k);
-				k += RW_IndexCount (s);
-			}
-			else
-				k += RW_FanIndices (s, idx + k);
-		}
+		rw_run_counts[n] = RW_IndexCount (s);
+		rw_run_offsets[n] = (const void *)((size_t)s->vbo_first * RW_POLY_SLOTS * sizeof (unsigned));
 	}
+	runs.counts = rw_run_counts;
+	runs.offsets = rw_run_offsets;
+	runs.num_runs = n;
+	return runs;
 }
 
 void RW_CountPage (int page)
@@ -1176,43 +1194,29 @@ static void RW_BindBucket (const rw_bucket_t *b, rwprog_t prog)
 		GL_BindUnit (1 + slot, WL_SLOTTEX (b->lmtex, slot));
 }
 
-// writes the set's buckets as index streams and draws each with the bound variant prog
-static void RW_DrawSet (rw_set_t *S, rwprog_t prog)
+// draws the set's buckets with the bound variant prog, one draw call each: from rw_polys for a set in polygon order,
+// else from rw_fans
+static void RW_DrawSet (const rw_set_t *S, rwprog_t prog)
 {
-	rwvariant_t	*v = &rw_var[prog];
-	int			b, group_first, off;
+	rwvariant_t		*v = &rw_var[prog];
+	const glbuf_t	*index_buffer = S->polygon_order ? &rw_polys : &rw_fans;
+	int				b;
 
-	for (group_first = 0; group_first < S->nbuckets; )
+	for (b = 0; b < S->nbuckets; b++)
 	{
-		int			group_last = group_first, bytes = 0;
-		unsigned	*idx;
+		glvruns_t	runs = RW_BucketRuns (S, &S->buckets[b]);
+		qboolean	tested = false;
 
-		// as many buckets as fit the stream buffer in one allocation
-		while (group_last < S->nbuckets && bytes + S->buckets[group_last].nidx * 4 <= rw_ibo.size / 2)
-			bytes += S->buckets[group_last++].nidx * 4;
-		if (group_last == group_first)
-			group_last++, bytes = S->buckets[group_first].nidx * 4;		// one bucket alone: larger than half the buffer
-		idx = RW_Indices (bytes, &off);
-		if (!idx)
-			break;
-		RW_BucketIndices (S, group_first, group_last, idx);
-		GLB_StreamCommit (&rw_ibo);
-		for (b = group_first; b < group_last; b++)
-		{
-			qboolean	tested = false;
-
-			RW_BindBucket (&S->buckets[b], prog);
-			if (prog == RW_PROG_PROPS)
-				tested = WL_BucketProps (v, S->buckets[b].wm);
-			GLV_SetStream (&rw_format, &rw_vbo, 0);
-			if (prog != RW_PROG_PAGE)
-				GLV_SetStream (&rw_light_format, &rw_lights, 0);
-			GLV_Draw (GL_TRIANGLES, S->buckets[b].nidx, GL_UNSIGNED_INT, &rw_ibo, off + S->buckets[b].first * 4);
-			PROF_COUNT (PROFC_WORLD_DRAWS, 1);
-			if (tested)
-				GLE_AlphaTest (&v->prog, 0, 0);
-		}
-		group_first = group_last;
+		RW_BindBucket (&S->buckets[b], prog);
+		if (prog == RW_PROG_PROPS)
+			tested = WL_BucketProps (v, S->buckets[b].wm);
+		GLV_SetStream (&rw_format, &rw_vbo, 0);
+		if (prog != RW_PROG_PAGE)
+			GLV_SetStream (&rw_light_format, &rw_lights, 0);
+		GLV_MultiDraw (GL_TRIANGLES, GL_UNSIGNED_INT, index_buffer, &runs);
+		PROF_COUNT (PROFC_WORLD_DRAWS, 1);
+		if (tested)
+			GLE_AlphaTest (&v->prog, 0, 0);
 	}
 }
 
