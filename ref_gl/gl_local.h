@@ -404,7 +404,7 @@ typedef enum {
 typedef struct
 {
 	rwfacekind_t	kind;
-	float			colour[4];		// RW_DrawFace clamps each part to 0..1; not a number gives 0
+	float			colour[4];		// each part clamped to 0..1 when drawn; not a number gives 0
 	GLenum			alpha_func;		// GL_GREATER or GL_GEQUAL; 0: no alpha test
 	float			alpha_ref;		// what alpha_func compares the face's alpha with
 } rwface_t;
@@ -425,8 +425,8 @@ int RW_WarpedVertices (const msurface_t *surf);		// how many vertices all of a w
 void RW_DrawWarped (const msurface_t *surf, int offset, const rwface_t *face);
 		// a warped surface's pieces, offset bytes into the frame stream, one fan each, with face's colour and
 		// alpha test
-void RW_DrawSkyFace (int offset);	// one face of the sky box: four vertices offset bytes into the frame stream, its
-									// bound texture alone, unfogged
+void RW_DrawSkyFace (int offset);	// one face of the sky box: four vertices offset bytes into the frame stream, the
+									// texture on unit 0 alone, unfogged
 void RW_DrawReflection (const msurface_t *surf, const float *st, float strength);
 		// the sky's window reflection over surf, st two coordinates a vertex as REFL_SurfaceCoords gives them, in the
 		// position form of the draw under it. The texture and blending are the caller's

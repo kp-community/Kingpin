@@ -187,7 +187,7 @@ typedef struct
 
 static rw_alphatest_t	rw_alpha;		// the test last given to RW_AlphaTest: for the faces drawn or deferred next
 
-// how RW_DrawPage draws a surface
+// a draw with a page variant or the flat one, as RW_BeginPage sets it up
 typedef struct
 {
 	rwprog_t		prog;			// a page variant, or RW_PROG_FLAT
@@ -853,8 +853,8 @@ static void RW_PrepareRounds (const model_t *m, int count)
 	RWR_Start (&rw_round, rw_cells, pagew, pageh);
 }
 
-// room in the run arrays for count runs. RW_Build gives them the most pieces of a warped surface, and RW_BucketRuns
-// the frame's items; they only grow, and RW_Shutdown frees them
+// room in the run arrays for count runs: RW_Build asks for the map's batchable surfaces and the most pieces of a
+// warped surface, RW_BucketRuns for a frame's items. They only grow, and RW_Shutdown frees them
 static void RW_RunRoom (int count)
 {
 	if (count <= rw_maxruns)
@@ -1232,8 +1232,8 @@ static unsigned *RW_Indices (int bytes, int *off)
 	return idx;
 }
 
-// bucket's surfaces as runs for GLV_MultiDraw, a run a surface in the bucket's order; they hold until the next call.
-// A run fits rw_polys and rw_fans alike: a surface's triangles start at the same slot in both
+// bucket's surfaces as runs for GLV_MultiDraw, a run a surface in the bucket's order, held until the run arrays are
+// filled again. A run fits rw_polys and rw_fans alike: a surface's triangles start at the same slot in both
 static glvruns_t RW_BucketRuns (const rw_set_t *S, const rw_bucket_t *bucket)
 {
 	glvruns_t	runs;
@@ -1255,7 +1255,7 @@ static glvruns_t RW_BucketRuns (const rw_set_t *S, const rw_bucket_t *bucket)
 }
 
 // a warped surface's pieces as runs for GLV_MultiDraw, a fan a piece in the next list's order, numbered from the
-// surface's first vertex in the frame stream; they hold until the next call
+// surface's first vertex in the frame stream, held until the run arrays are filled again
 static glvruns_t RW_PieceRuns (const msurface_t *surf)
 {
 	glvruns_t		runs;
