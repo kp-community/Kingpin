@@ -3556,6 +3556,8 @@ static void test_present_effects_view (void)
 
 	Movecode_View (m, 16, &view);
 	TEST_ASSERT (view.present != NULL);
+	if (!view.present)
+		return;		// (TEST_ASSERT has stopped the test; the analyser does not know it)
 	TEST_ASSERT (view.present->effects.count == 2 && view.present->effects.size == (int)sizeof(kpm_effect_t));
 	fx = (const kpm_effect_t *)(view.image + view.present->effects.offset);
 	TEST_CHECK (fx == (const kpm_effect_t *)(view.image + PT (T_FX)));

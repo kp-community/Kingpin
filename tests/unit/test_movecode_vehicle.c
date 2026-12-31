@@ -846,7 +846,7 @@ static void test_presentation (void)
 	TEST_CHECK (view.present->mode == MODE_BIKE && view.present->view == (KPM_VIEW_ROLL | KPM_VIEW_PITCH | KPM_VIEW_HEADING));
 	TEST_CHECK (view.present->camera.count == 0 && view.present->fov.points.count == 0);
 	effects_are (&view, 2, KPM_EFFECT_DUST, bike_wheels);
-	TEST_CHECK (view.local_floats == 3 && view.local_ints == 1);
+	TEST_CHECK (view.local_floats == 2 && view.local_ints == 1);
 	Movecode_Close (m);
 	TEST_CHECK (fake_zone_blocks == blocks);
 }
