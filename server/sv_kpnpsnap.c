@@ -289,8 +289,8 @@ static void SVK_TableSizes (int sizes[RT_NUM])
 		sizes[t] = SV_TableSize ((restable_t)t);
 }
 
-// the LEVEL message, the classes and READY at their largest, framed: under 3,800 bytes with every optional field
-#define	SVK_LEVEL_RESERVE	4096
+// the LEVEL message, the classes and READY at their largest, framed: under 4,500 bytes with every optional field
+#define	SVK_LEVEL_RESERVE	5120
 
 _Static_assert (KPNP_VERSION_MAJOR == 0 && KPNP_VERSION_MINOR == 4, "KPNP_LIB_ENTRY_MOST and KPNP_LIB_LEVEL_MOST are "
 	"libkpnp 0.4's: set them for this libkpnp");
