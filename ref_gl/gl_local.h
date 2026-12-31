@@ -476,6 +476,7 @@ qboolean R_AreaVisible (int area);				// gl_rsurf.c: whether the view's area bit
 image_t *R_TextureAnimation (const mtexinfo_t *tex, const entity_t *ent);	// gl_rsurf.c: the texture's picture for ent's frame
 int LM_NumPages (void);
 int LM_Texture (int page);				// gl_rsurf.c: a lightmap page's texture name, 0 when the page has no texture
+int LM_MonoLightmap (void);				// gl_rsurf.c: gl_monolightmap's first letter, upper-cased, as read when the map's lightmaps were built
 void LM_Shutdown (void);
 void LM_FreeMap (void);					// gl_rsurf.c: the map's page textures, style textures and world buffers are deleted
 qboolean LM_OutOfVideoMemory (void);			// gl_rsurf.c: the driver ran out of memory for a texture since the last call
