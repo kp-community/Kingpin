@@ -37,7 +37,10 @@ See the GNU General Public License for more details.
  *    octagonal truncated in-plane distance in lightmap texture space, per-channel saturation at 255, negative lights
  *    multiplicative, hue-preserving rescale above 255). A second style variant adds a texture's .props;
  *  - the sky's window reflection over a face, in the position form of the variant that drew the face;
- *  - the white triangle outlines of gl_showtris.
+ *  - the white triangle outlines of gl_showtris;
+ *  - the sky box: its texture alone, unfogged.
+ *
+ * Warped faces, the sky box and the reflections' texture coordinates are written each frame into one stream (rw_frame).
  */
 #define R_LOG_AREA	LA_MAP		// this file's prints are in this log area (R_Printf, gl_local.h)
 #include <float.h>
@@ -50,7 +53,7 @@ See the GNU General Public License for more details.
 #include "gl_rwround.h"
 
 #define RW_IBO_BYTES	(64 << 10)	// the reflections' index stream's least size
-#define RW_ST_BYTES		(64 << 10)	// the reflections' coordinate stream's least size
+#define RW_FRAME_BYTES	(64 << 10)	// the frame stream's least size
 #define RW_POLY_SLOTS	3			// index slots a vertex in rw_polys and rw_fans: room for every triangle of its polygon
 #define WL_MAXLIGHTS	4			// lights per surface the style variants light; a surface with more is drawn with its CPU lightmap
 #define WL_SLOTTEX(page, slot)	(wl_slottex[(page) * 4 + (slot)])	// the texture name of style slot `slot` (0 to 3) of lightmap page `page`
@@ -64,8 +67,10 @@ typedef struct
 } rwvertex_t;
 
 #define RW_STRIDE		((int)sizeof (rwvertex_t))
-#define RW_ST_STRIDE	(2 * (int)sizeof (float))	// a vertex of the reflections' coordinate stream (rw_st)
+#define RW_ST_STRIDE	(2 * (int)sizeof (float))	// a vertex of a reflection's texture coordinates in rw_frame
 _Static_assert (sizeof (rwvertex_t) == 56, "a world vertex is 56 bytes");
+// a frame stream vertex takes fewer bytes than a piece's vertex in the map's memory, so a surface's fit an int
+_Static_assert (sizeof (rwframevertex_t) <= VERTEXSIZE * sizeof (float), "a frame stream vertex fits in a map vertex");
 
 // the world's own vertex data, at locations no world program reads for anything else
 #define GLA_LM_STYLES	GLA_JOINTS
@@ -89,6 +94,7 @@ typedef enum {
 	RW_PROG_REFLECT,			// the sky's window reflection over a page variant's face
 	RW_PROG_REFLECT_STYLES,		// the same over a style variant's face
 	RW_PROG_OUTLINE,			// gl_showtris: the triangles' outlines in white
+	RW_PROG_SKY,				// the sky box: its texture alone, unfogged
 	RW_PROGS
 } rwprog_t;
 
@@ -142,7 +148,8 @@ static glbuf_t		rw_fans;			// the same slots: each surface the buckets can take 
 static glbuf_t		rw_lights;			// four dynamic light indices a vertex, for the style variants (WL_Queue)
 static byte			*rw_light_idx;		// what rw_lights holds
 static glbuf_t		rw_ibo;				// the reflections' index stream
-static glbuf_t		rw_st;				// the reflections' texture coordinates
+static glbuf_t		rw_frame;			// the frame stream: warped faces and the sky box (rwframevertex_t), and the static
+										// surfaces' reflection coordinates (RW_ST_STRIDE)
 static const void	*rw_surfaces;		// the model's surface array the buffers were built for
 static model_t		*rw_model;
 static int			rw_nverts;
@@ -152,10 +159,12 @@ static rw_set_t		rw_page_set, rw_style_set, rw_props_set;	// the buckets of the 
 static rw_set_t *const	rw_sets[] = { &rw_style_set, &rw_props_set, &rw_page_set };
 #define RW_SETS			((int)(sizeof (rw_sets) / sizeof (rw_sets[0])))
 
-// the runs of the bucket being drawn, a surface each (RW_BucketRuns): their index counts and byte offsets
+// the runs of the draw being made: a bucket's surfaces (RW_BucketRuns: index counts and byte offsets) or a warped
+// surface's pieces (RW_PieceRuns: vertex counts and first vertices)
 static GLsizei		*rw_run_counts;
 static const void	**rw_run_offsets;
-static int			rw_maxruns;			// runs the two arrays have room for: as many as the largest set has items, so any bucket fits
+static GLint		*rw_run_firsts;
+static int			rw_maxruns;			// runs the arrays have room for (RW_RunRoom)
 
 typedef enum
 {
@@ -228,6 +237,11 @@ static const glvattr_t rw_pos_attrs[] = { { GLA_POSITION, 3, GL_FLOAT, 0, offset
 static const glvformat_t rw_pos_format = { rw_pos_attrs, 1, RW_STRIDE };
 static const glvattr_t rw_st_attrs[] = { { GLA_RW_TEX_ST, 2, GL_FLOAT, 0, 0 } };
 static const glvformat_t rw_st_format = { rw_st_attrs, 1, RW_ST_STRIDE };
+static const glvattr_t rw_frame_attrs[] = {
+	{ GLA_POSITION, 3, GL_FLOAT, 0, offsetof (rwframevertex_t, xyz) },
+	{ GLA_RW_TEX_ST, 2, GL_FLOAT, 0, offsetof (rwframevertex_t, st) },
+};
+static const glvformat_t rw_frame_format = { rw_frame_attrs, 2, (int)sizeof (rwframevertex_t) };
 
 /* ====================================================================================================================
  * the programs (shaders/world*.glsl)
@@ -245,6 +259,7 @@ static const struct
 	{ "world_reflect", glsl_world_reflect_vert, glsl_world_reflect_frag, "" },
 	{ "world_reflect_styles", glsl_world_reflect_vert, glsl_world_reflect_frag, "#define OVER_STYLES 1\n" },
 	{ "world_outline", glsl_world_page_vert, glsl_world_outline_frag, "" },
+	{ "world_sky", glsl_world_page_vert, glsl_world_sky_frag, "" },
 };
 
 // builds every variant; a driver that cannot build one cannot draw the world, so the renderer does not start
@@ -368,7 +383,7 @@ void RW_Free (void)
 	GLB_Free (&rw_fans);
 	GLB_Free (&rw_lights);
 	GLB_Free (&rw_ibo);
-	GLB_Free (&rw_st);
+	GLB_Free (&rw_frame);
 	free (rw_light_idx);
 	rw_light_idx = NULL;
 	free (rw_deferred);
@@ -409,8 +424,10 @@ void RW_Shutdown (void)
 	}
 	free (rw_run_counts);
 	free (rw_run_offsets);
+	free (rw_run_firsts);
 	rw_run_counts = NULL;
 	rw_run_offsets = NULL;
+	rw_run_firsts = NULL;
 	rw_maxruns = 0;
 	for (i = 0; i < RW_PROGS; i++)
 		GLP_Free (&rw_var[i].prog);
@@ -596,8 +613,16 @@ static void WL_Prepare (model_t *m)
  * the buffers
  * ==================================================================================================================== */
 
+// what the map's largest surfaces need of the streams and the run arrays
+typedef struct
+{
+	int		largest;			// the most vertices of a surface in rw_vbo
+	int		warped;				// the most vertices of a warped surface, all its pieces
+	int		pieces;				// the most pieces of a warped surface
+} rwsizes_t;
+
 // the size of the reflections' index stream when the map's largest surface has verts vertices: room for all its
-// triangles, RW_IBO_BYTES at least. RW_CountVertices limits a map's vertices, so the bytes fit an int
+// triangles, RW_IBO_BYTES at least. The bytes fit an int: those vertices take more in the map's memory
 static int RW_IndexBytes (int verts)
 {
 	int		bytes = verts * RW_POLY_SLOTS * (int)sizeof (unsigned);
@@ -619,6 +644,29 @@ static int RW_SurfaceVertices (const msurface_t *surf)
 	return n;
 }
 
+// the vertices of all of a warped surface's pieces. RW_PieceRuns and EmitWaterPolys_ take the same pieces: each one on
+// the next list, with its numverts as it is
+int RW_WarpedVertices (const msurface_t *surf)
+{
+	const glpoly_t	*p;
+	int				n = 0;
+
+	for (p = surf->polys; p; p = p->next)
+		n += p->numverts;
+	return n;
+}
+
+// how many pieces a warped surface has
+static int RW_PieceCount (const msurface_t *surf)
+{
+	const glpoly_t	*p;
+	int				n = 0;
+
+	for (p = surf->polys; p; p = p->next)
+		n++;
+	return n;
+}
+
 // how many indices surf's triangles take
 static int RW_IndexCount (const msurface_t *surf)
 {
@@ -631,23 +679,29 @@ static int RW_IndexCount (const msurface_t *surf)
 	return n;
 }
 
-// how many vertices the buffer needs for the count surfaces of m, or -1 when that is more than RW_Build takes; *largest:
-// the most one surface has
-static int RW_CountVertices (const model_t *m, int count, int *largest)
+// how many vertices the buffer needs for the count surfaces of m, or -1 when that is more than RW_Build takes; sizes:
+// the map's largest surfaces
+static int RW_CountVertices (const model_t *m, int count, rwsizes_t *sizes)
 {
-	int		i, n, total = 0;
+	long long	total = 0;
+	int			i, n;
 
-	*largest = 0;
+	memset (sizes, 0, sizeof (*sizes));
 	for (i = 0; i < count; i++)
 	{
-		n = RW_SurfaceVertices (&m->surfaces[i]);
-		if (n > INT_MAX / RW_STRIDE - total)
-			return -1;
+		const msurface_t	*s = &m->surfaces[i];
+
+		n = RW_SurfaceVertices (s);
 		total += n;
-		if (n > *largest)
-			*largest = n;
+		sizes->largest = n > sizes->largest ? n : sizes->largest;
+		if (!(s->flags & SURF_DRAWTURB))
+			continue;
+		n = RW_WarpedVertices (s);
+		sizes->warped = n > sizes->warped ? n : sizes->warped;
+		n = RW_PieceCount (s);
+		sizes->pieces = n > sizes->pieces ? n : sizes->pieces;
 	}
-	return total;
+	return total > INT_MAX / RW_STRIDE ? -1 : (int)total;
 }
 
 // surf's triangles at idx, numbered from first: (i - 1, i, 0) for each polygon, llvmpipe's split of a GL_POLYGON, so a
@@ -794,17 +848,49 @@ static void RW_PrepareRounds (const model_t *m, int count)
 	RWR_Start (&rw_round, rw_cells, pagew, pageh);
 }
 
-// the world's buffers for model m; with none the world is not drawn, and the map load says why
+// room in the run arrays for runs runs. RW_Build sizes them for the map, so a draw finds room; they only grow, and
+// RW_Shutdown frees them
+static void RW_RunRoom (int runs)
+{
+	if (runs <= rw_maxruns)
+		return;
+	rw_maxruns = runs;
+	rw_run_counts = (GLsizei *)R_Realloc (rw_run_counts, (size_t)runs * sizeof (GLsizei), "RW_RunRoom");
+	rw_run_offsets = (const void **)R_Realloc (rw_run_offsets, (size_t)runs * sizeof (void *), "RW_RunRoom");
+	rw_run_firsts = (GLint *)R_Realloc (rw_run_firsts, (size_t)runs * sizeof (GLint), "RW_RunRoom");
+}
+
+// the per-frame streams, with room for the largest surfaces' draws: the reflections' indices, and the frame stream
+static void RW_MakeStreams (const rwsizes_t *sizes)
+{
+	int		frame = RW_FRAME_BYTES;
+
+	if (sizes->largest * RW_ST_STRIDE > frame)
+		frame = sizes->largest * RW_ST_STRIDE;
+	if (sizes->warped * (int)sizeof (rwframevertex_t) > frame)
+		frame = sizes->warped * (int)sizeof (rwframevertex_t);
+	if (!GLB_TryCreateStream (&rw_ibo, GLC_ELEMENT_ARRAY_BUFFER, RW_IndexBytes (sizes->largest))
+		|| !GLB_TryCreateStream (&rw_frame, GLC_ARRAY_BUFFER, frame))
+		Mod_NoMemory ();
+}
+
+// the world's buffers for model m; with none the world is not drawn, and the map load says why. The streams are made
+// first: warped faces and the sky are drawn from them either way
 void RW_Build (model_t *m)
 {
 	int			count = m->numsurfaces + m->numovlsurfaces;		// the BSP faces, then the map overlay's surfaces
-	int			total, largest, batchable, bucket_verts;
+	int			total, batchable, bucket_verts;
+	rwsizes_t	sizes;
 	double		bytes;
 	const char	*why = NULL;
 
 	RW_Free ();
 	rw_reported = false;
-	total = RW_CountVertices (m, count, &largest);
+	rw_surfaces = m->surfaces;
+	rw_model = m;
+	total = RW_CountVertices (m, count, &sizes);
+	RW_MakeStreams (&sizes);
+	RW_RunRoom (sizes.pieces);
 	if (total < 0)
 		why = "too many vertices";
 	else if (!total)
@@ -820,20 +906,15 @@ void RW_Build (model_t *m)
 	rw_maxdeferred = count;
 	RW_PrepareRounds (m, count);
 	batchable = RW_FillBuffers (m, count, total, &bucket_verts);
-	if (!GLB_TryCreateStream (&rw_ibo, GLC_ELEMENT_ARRAY_BUFFER, RW_IndexBytes (largest))
-		|| !GLB_TryCreateStream (&rw_st, GLC_ARRAY_BUFFER,
-			largest * RW_ST_STRIDE > RW_ST_BYTES ? largest * RW_ST_STRIDE : RW_ST_BYTES))
-		Mod_NoMemory ();
+	RW_RunRoom (batchable);
 	GLV_BindBuffer (GLC_ARRAY_BUFFER, 0);
 	GLV_BindBuffer (GLC_ELEMENT_ARRAY_BUFFER, 0);
 	if (LM_OutOfVideoMemory ())
 		LM_NoVideoMemory ();
 	RW_SizeSets (batchable);
-	rw_surfaces = m->surfaces;
-	rw_model = m;
 	rw_nverts = total;
 	WL_LightIndices ();
-	bytes = (double)rw_vbo.size + rw_polys.size + rw_fans.size + rw_lights.size + rw_ibo.size + rw_st.size;
+	bytes = (double)rw_vbo.size + rw_polys.size + rw_fans.size + rw_lights.size + rw_ibo.size + rw_frame.size;
 	r_logstats.map.world_surfs = batchable;	// gl_logstats.c
 	r_logstats.map.world_verts = total;
 	r_logstats.map.world_bytes = bytes;
@@ -1151,12 +1232,7 @@ static glvruns_t RW_BucketRuns (const rw_set_t *S, const rw_bucket_t *bucket)
 	glvruns_t	runs;
 	int			it, n = 0;
 
-	if (S->itemcap > rw_maxruns)
-	{
-		rw_maxruns = S->itemcap;
-		rw_run_counts = (GLsizei *)R_Realloc (rw_run_counts, (size_t)rw_maxruns * sizeof (GLsizei), "RW_BucketRuns");
-		rw_run_offsets = (const void **)R_Realloc (rw_run_offsets, (size_t)rw_maxruns * sizeof (void *), "RW_BucketRuns");
-	}
+	RW_RunRoom (S->nitems);
 	for (it = bucket->head; it >= 0; it = S->items[it].next, n++)
 	{
 		const msurface_t	*s = S->items[it].surf;
@@ -1167,6 +1243,28 @@ static glvruns_t RW_BucketRuns (const rw_set_t *S, const rw_bucket_t *bucket)
 	runs.counts = rw_run_counts;
 	runs.offsets = rw_run_offsets;
 	runs.firsts = NULL;
+	runs.num_runs = n;
+	return runs;
+}
+
+// a warped surface's pieces as runs for GLV_MultiDraw, a fan a piece in the next list's order, numbered from the
+// surface's first vertex in the frame stream; they hold until the next call
+static glvruns_t RW_PieceRuns (const msurface_t *surf)
+{
+	glvruns_t		runs;
+	const glpoly_t	*p;
+	int				n = 0, first = 0;
+
+	RW_RunRoom (RW_PieceCount (surf));
+	for (p = surf->polys; p; p = p->next, n++)
+	{
+		rw_run_firsts[n] = first;
+		rw_run_counts[n] = p->numverts;
+		first += p->numverts;
+	}
+	runs.counts = rw_run_counts;
+	runs.offsets = NULL;
+	runs.firsts = rw_run_firsts;
 	runs.num_runs = n;
 	return runs;
 }
@@ -1316,24 +1414,39 @@ static void RW_DrawPolys (const msurface_t *surf)
 	GLV_Draw (GL_TRIANGLES, count, GL_UNSIGNED_INT, &rw_polys, surf->vbo_first * RW_POLY_SLOTS * (int)sizeof (unsigned));
 }
 
-// surf's triangles as draw says. Its alpha test is set on the variant for this draw only (in a core context a program
-// holds its own test)
-static void RW_DrawPage (const msurface_t *surf, const rwpagedraw_t *draw)
+// binds draw's variant with its colour, page mode and alpha test; the test is the variant's for this draw only (in a
+// core context a program holds its own test), and RW_EndPage turns it off
+static rwvariant_t *RW_BeginPage (const rwpagedraw_t *draw)
 {
 	rwvariant_t	*v = &rw_var[draw->prog];
 
-	if (surf->vbo_n <= 0 || !rw_vbo.id)
-		return;
 	GLP_Use (&v->prog);
 	GLP_Set4fv (&v->prog, v->colour, draw->colour);
 	GLP_Set1i (&v->prog, v->page_mode, (int)draw->page_mode);
 	GLP_Set1i (&v->prog, v->page_has_alpha, LM_PageHasAlpha ());
 	if (draw->alpha.func)
 		GLE_AlphaTest (&v->prog, draw->alpha.func, draw->alpha.ref);
-	RW_DrawPolys (surf);
+	return v;
+}
+
+// after a draw RW_BeginPage set up: its alpha test off and, inside a legacy bracket, what fixed-function code expects
+static void RW_EndPage (rwvariant_t *v, const rwpagedraw_t *draw)
+{
 	if (draw->alpha.func)
 		GLE_AlphaTest (&v->prog, 0, 0);
 	RW_LegacyReset ();
+}
+
+// surf's triangles from the world's buffers as draw says; nothing for a surface they do not hold
+static void RW_DrawPage (const msurface_t *surf, const rwpagedraw_t *draw)
+{
+	rwvariant_t	*v;
+
+	if (surf->vbo_n <= 0 || !rw_vbo.id)
+		return;
+	v = RW_BeginPage (draw);
+	RW_DrawPolys (surf);
+	RW_EndPage (v, draw);
 }
 
 // surf with the page variant, or the page-only one, and the alpha test last given to RW_AlphaTest. Like fixed function's
@@ -1354,22 +1467,75 @@ static float RW_ClampColour (float c)
 	return !(c > 0) ? 0.0f : c > 1 ? 1.0f : c;
 }
 
-// surf from the world's buffers with the program face->kind asks for and face's colour, clamped
-void RW_DrawFace (const msurface_t *surf, const rwface_t *face)
+// the page draw face asks for: the program its kind names, its colour clamped, its alpha test
+static void RW_FacePageDraw (const rwface_t *face, rwpagedraw_t *draw)
 {
-	rwpagedraw_t	draw = { RW_PROG_PAGE, RW_PAGE_OFF, { 0, 0, 0, 0 }, { face->alpha_func, face->alpha_ref } };
-	int				i;
+	int		i;
 
+	draw->prog = RW_PROG_PAGE;
+	draw->page_mode = RW_PAGE_OFF;
 	if (face->kind == RW_FACE_LIT)
 	{
-		draw.prog = gl_lightmap->value ? RW_PROG_PAGE_ONLY : RW_PROG_PAGE;
-		draw.page_mode = RW_PageMode (draw.prog);
+		draw->prog = gl_lightmap->value ? RW_PROG_PAGE_ONLY : RW_PROG_PAGE;
+		draw->page_mode = RW_PageMode (draw->prog);
 	}
 	else if (face->kind == RW_FACE_FLAT)
-		draw.prog = RW_PROG_FLAT;
+		draw->prog = RW_PROG_FLAT;
 	for (i = 0; i < 4; i++)
-		draw.colour[i] = RW_ClampColour (face->colour[i]);
+		draw->colour[i] = RW_ClampColour (face->colour[i]);
+	draw->alpha.func = face->alpha_func;
+	draw->alpha.ref = face->alpha_ref;
+}
+
+// surf from the world's buffers as face says
+void RW_DrawFace (const msurface_t *surf, const rwface_t *face)
+{
+	rwpagedraw_t	draw;
+
+	RW_FacePageDraw (face, &draw);
 	RW_DrawPage (surf, &draw);
+}
+
+// a warped surface's pieces from the frame stream at offset, a fan each, with face's colour and alpha test: its texture
+// on unit 0 times the colour, fogged, whatever face->kind says (a warped face has no lightmap)
+void RW_DrawWarped (const msurface_t *surf, int offset, const rwface_t *face)
+{
+	glvruns_t		runs = RW_PieceRuns (surf);
+	rwpagedraw_t	draw;
+	rwvariant_t		*v;
+
+	RW_FacePageDraw (face, &draw);
+	draw.prog = RW_PROG_PAGE;
+	draw.page_mode = RW_PAGE_OFF;
+	GLB_StreamCommit (&rw_frame);
+	v = RW_BeginPage (&draw);
+	GLV_SetStream (&rw_frame_format, &rw_frame, offset);
+	GLV_MultiDraw (GL_TRIANGLE_FAN, 0, NULL, &runs);
+	RW_EndPage (v, &draw);
+}
+
+// one face of the sky box: four vertices at offset in the frame stream, the texture on unit 0 alone, unfogged
+void RW_DrawSkyFace (int offset)
+{
+	GLB_StreamCommit (&rw_frame);
+	GLP_Use (&rw_var[RW_PROG_SKY].prog);
+	GLV_SetStream (&rw_frame_format, &rw_frame, offset);
+	GLV_Draw (GL_TRIANGLE_FAN, 4, 0, NULL, 0);
+}
+
+// room for count vertices in the frame stream, to fill and then draw from *offset; NULL when the stream cannot hold
+// them (reported once a map)
+rwframevertex_t *RW_FrameVertices (int count, int *offset)
+{
+	rwframevertex_t	*room = NULL;
+
+	if (count <= 0 || !rw_frame.id)
+		return NULL;
+	if (count <= rw_frame.size / (int)sizeof (rwframevertex_t))
+		room = (rwframevertex_t *)GLB_StreamAlloc (&rw_frame, count * (int)sizeof (rwframevertex_t), 4, offset);
+	if (!room)
+		RW_Report ("frame stream");
+	return room;
 }
 
 // the alpha test of the faces drawn or deferred next; func 0: none
@@ -1567,11 +1733,11 @@ qboolean RW_DrawReflection (const msurface_t *surf, const float *st, float stren
 
 	if (surf->vbo_n <= 0 || !rw_vbo.id || !count)
 		return false;
-	st_room = (float *)GLB_StreamAlloc (&rw_st, surf->vbo_n * RW_ST_STRIDE, 4, &st_off);
+	st_room = (float *)GLB_StreamAlloc (&rw_frame, surf->vbo_n * RW_ST_STRIDE, 4, &st_off);
 	if (!st_room)
 		return false;
 	memcpy (st_room, st, (size_t)surf->vbo_n * RW_ST_STRIDE);
-	GLB_StreamCommit (&rw_st);
+	GLB_StreamCommit (&rw_frame);
 	idx = RW_Indices (count * (int)sizeof (unsigned), &idx_off);
 	if (!idx)
 		return false;
@@ -1581,7 +1747,7 @@ qboolean RW_DrawReflection (const msurface_t *surf, const float *st, float stren
 	GLP_Use (&v->prog);
 	GLP_Set1f (&v->prog, v->strength, strength);
 	GLV_SetStream (&rw_pos_format, &rw_vbo, surf->vbo_first * RW_STRIDE);
-	GLV_SetStream (&rw_st_format, &rw_st, st_off);
+	GLV_SetStream (&rw_st_format, &rw_frame, st_off);
 	GLV_Draw (GL_TRIANGLES, count, GL_UNSIGNED_INT, &rw_ibo, idx_off);
 	RW_LegacyReset ();
 	return true;
