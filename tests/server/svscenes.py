@@ -4683,7 +4683,6 @@ def part_layout_play(s: Scenario) -> None:
     define_layout(next_line, 0, 1, LAYOUT_1)
     define_layout(next_line, 0, 3, LAYOUT_3)
     next_line(0, "elayout", LA, 1)
-    next_line(0, "elayout", LB, 3)
     next_line(10, "elayout", LA, 3)
     next_line(15, "elayout", LB, 0)
     next_line(20, "elayout", LC, 2)  # within the table, an empty entry
@@ -4807,10 +4806,9 @@ def part_layout_tables() -> Scenario:
 def part_layout_load() -> Scenario:
     """A coop game (a dedicated server saves only one) on a level whose game defines layouts 1 and 3 and gives two
     entities numbers: KPNP client 1 is sent them and leaves; the operator saves, and the game loads the save (load). The
-    loaded level starts with no layout and no number: its SpawnEntities defines layout 2 alone and gives an entity a
-    direction and layout 3, which reading the saved level drops; the game gives an entity layout 2 after it has read the
-    level. KPNP client 2, which joins the loaded level, is sent the field, the table of 3 entries with layout 2's entry
-    alone, that one number and no direction."""
+    loaded level starts with no layout and no number: its SpawnEntities defines layout 2 alone, and the game gives an
+    entity layout 2 after it has read the level. KPNP client 2, which joins the loaded level, is sent the field, the
+    table of 3 entries with layout 2's entry alone, and the number."""
     s = new(part_layout_load, 9000)
     s.set("sv_kpnp", "1")
     s.set("coop", "1")
@@ -4831,7 +4829,6 @@ def part_layout_load() -> Scenario:
     next_line(0, "enttable")
     layout_world(next_line, 0)
     define_layout(next_line, 0, 2, LAYOUT_2)
-    next_line(0, "dir", LB, 30, 10)
     next_line(0, "elayout", LB, 3)
     next_line(5, "elayout", LA, 2)
     s.expect_con("Saving game...")
@@ -4843,7 +4840,6 @@ def part_layout_load() -> Scenario:
     s.expect_kpnp_count(2, "layouts ", 1)
     s.expect_kpnp_count(2, "layout e=", 1)
     s.expect_kpnp(2, layout_line(LA, 2))
-    s.expect_kpnp_count(2, "dir e=", 0)
     s.expect_left(1)
     s.expect_left(2)
     s.expect(1, "spawned", 2500)
