@@ -5262,6 +5262,21 @@ def kpnp_direction() -> Scene:
 
 
 @scene
+def p32_player_server_part() -> Scene:
+    """kpnp_direction's level for a protocol 32 client: the custom player with a money bag and a server model in part 7
+    is drawn by its own models alone, as protocol 32 always drew it, so host_parts lists the bag and no part 7; the
+    direction is never sent, so the bag stays at the entity's angles."""
+    k = FIRST
+    s = new(p32_player_server_part)
+    s.localtwin = False  # over KPNP the server model in part 7 is drawn, and the direction turns the bag
+    direction_level(s, k, clear=False)
+    s.cl(120, f"host_parts {k}")
+    s.prints += [f"host_parts {k} part -3 angles {BAG_PITCH:.1f},45.0,0.0 frame 0", f"host_parts {k} end"]
+    s.never.append(f"host_parts {k} part 7")
+    return s
+
+
+@scene
 def kpnp_direction_hostile() -> Scene:
     """kpnp_direction's first level, then a second level whose server declares KP_direction.y and .x as reals
     (host_kpnp_dirreal, a setting of the host read when a level's classes are declared, as host_kpnp_part is) and stages
