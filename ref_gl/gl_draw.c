@@ -47,7 +47,7 @@ typedef struct
 // binds a font texture; sharp fonts are switched to nearest sampling
 static void Draw_LoadFont (image_t *font, qboolean sharp)
 {
-	GL_Bind (font->texnum);
+	GL_BindExact (font->texnum);
 	if (sharp)
 	{
 		qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
@@ -603,7 +603,7 @@ void Draw_StretchRaw (int x, int y, int width, int height, int cols, int rows, b
 
 	// the frame is uploaded into texture 0, so a frame still queued is drawn first
 	GLQ_Flush ();
-	GL_Bind (0);
+	GL_BindExact (0);
 
 	// taller frames are squashed into 256 texture rows; columns always map to 256
 	if (rows <= 256)

@@ -136,7 +136,7 @@ static int GL_BeginUpload (image_t *image, int width, int height)
 	imagetype_t	type = image->type;
 
 	GLQ_Flush ();
-	GL_Bind (image->texnum);
+	GL_BindExact (image->texnum);
 	gl_upload_lightclass = GL_LightClass (image);
 	gl_upload_modern = gl_upload_decoded || gl_upload_hires || type != it_pic;	// stock images above 256 / NPOT at full size too (patch parity)
 	if (gl_upload_modern && !gl_upload_maxsize && !gl_upload_decoded)
@@ -240,10 +240,18 @@ void GL_ForgetBindings (void)
 		gl_state.currenttextures[unit] = -1;
 }
 
+// binds texnum on the active unit to draw with; gl_nobind 1 draws with the console font's texture instead
 void GL_Bind (int texnum)
 {
 	if (gl_nobind->value && draw_chars)		// performance evaluation option
 		texnum = draw_chars->texnum;
+	GL_BindUnit (gl_state.currenttmu, texnum);
+}
+
+// binds texnum on the active unit even when gl_nobind is set: for uploading to a texture, setting its parameters
+// or reading it back
+void GL_BindExact (int texnum)
+{
 	GL_BindUnit (gl_state.currenttmu, texnum);
 }
 
@@ -259,20 +267,10 @@ void GL_BindUnit (int unit, int texnum)
 		qglActiveTexture (GLC_TEXTURE0 + gl_state.currenttmu);
 }
 
-void GL_MBind( GLenum target, int texnum )
+void GL_MBind (GLenum target, int texnum)
 {
-	GL_SelectTexture( target );
-	if ( target == GL_TEXTURE0_SGIS )
-	{
-		if ( gl_state.currenttextures[0] == texnum )
-			return;
-	}
-	else
-	{
-		if ( gl_state.currenttextures[1] == texnum )
-			return;
-	}
-	GL_Bind( texnum );
+	GL_SelectTexture (target);
+	GL_Bind (texnum);
 }
 
 #ifdef KP_GL_CHECKS
@@ -409,7 +407,7 @@ void GL_UpdateAnisotropy (void)
 	{
 		if (glt->type != it_pic && glt->type != it_sky)
 		{
-			GL_Bind (glt->texnum);
+			GL_BindExact (glt->texnum);
 			GL_SetAnisotropy ();
 		}
 	}
@@ -444,7 +442,7 @@ void GL_TextureMode (char *modename)
 	{
 		if (image->type == it_pic || image->type == it_sky)
 			continue;
-		GL_Bind (image->texnum);
+		GL_BindExact (image->texnum);
 		GL_SetImageFilter (image);
 	}
 }
@@ -555,7 +553,7 @@ void Scrap_Upload (void)
 {
 	GLQ_Flush ();
 	scrap_uploads++;
-	GL_Bind(scrap_textures[0]);
+	GL_BindExact (scrap_textures[0]);
 	GL_Upload8 (scrap_texels[0], BLOCK_WIDTH, BLOCK_HEIGHT, false, false );
 	scrap_dirty = false;
 }
@@ -2013,7 +2011,7 @@ image_t *GL_LoadEmbeddedEx (char *name, const byte *data, int len, const gl_embe
 	free (pixels);
 	if (!image)
 		return NULL;
-	GL_Bind (image->texnum);
+	GL_BindExact (image->texnum);
 	GL_SetSampler (image, opt);
 	return image;
 }
@@ -2251,7 +2249,7 @@ image_t *GL_LoadPbr (char *name, const byte *rgba, int w, int h, int kind, const
 	if (kind == PBR_IMG_ENV)
 		image->lin_mean = RM_MeanLinearLuminance (a, uw, uh);
 
-	GL_Bind (image->texnum);
+	GL_BindExact (image->texnum);
 	level = 0;
 	qglTexImage2D (GL_TEXTURE_2D, 0, ifmt, uw, uh, 0, GL_RGBA, GL_UNSIGNED_BYTE, a);
 	while (uw > 1 || uh > 1)
@@ -2395,7 +2393,7 @@ static void GL_UploadSetup (rm_propset_t *props, imagetype_t type, int spec)
 // binds the image and sets its wrap mode on both axes
 static void GL_SetWrap (const image_t *image, int wrap)
 {
-	GL_Bind (image->texnum);
+	GL_BindExact (image->texnum);
 	qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap);
 	qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, wrap);
 }
@@ -2715,7 +2713,7 @@ image_t *GL_TintBase (image_t *image)
 	if (strlen (image->name) + 6 >= sizeof(name))
 		return NULL;
 
-	GL_Bind (image->texnum);
+	GL_BindExact (image->texnum);
 	texw = texh = 0;
 	qglGetTexLevelParameteriv (GL_TEXTURE_2D, 0, GL_TEXTURE_WIDTH, &texw);
 	qglGetTexLevelParameteriv (GL_TEXTURE_2D, 0, GL_TEXTURE_HEIGHT, &texh);
