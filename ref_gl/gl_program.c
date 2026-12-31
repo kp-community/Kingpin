@@ -99,6 +99,8 @@ static unsigned Prog_CompileParts (const char *name, GLenum type, const char **p
 	Prog_PrintLog (name, type == GLC_VERTEX_SHADER ? "vertex shader" : "fragment shader", sh, 1);
 	if (!ok)
 	{
+		ri.Con_Printf (PRINT_ALL, "GLP %s: %s did not compile (%d source strings)\n", name,
+			type == GLC_VERTEX_SHADER ? "vertex shader" : "fragment shader", count);
 		qglDeleteShader (sh);
 		return 0;
 	}
@@ -355,11 +357,13 @@ const char *GLP_FmaDefines (void)
 	return glcaps.shader_fma ? "#extension GL_ARB_gpu_shader5 : enable\n#define KP_FMA 1\n" : "";
 }
 
-// Compiles one stage of a GLSL 3.30 program: the source behind the version line, the prelude and the defines.
-static unsigned Prog_Compile330 (const char *name, GLenum type, const char *defines, const char *src)
+// Compiles one stage of a GLSL 3.30 program: the source parts (a list ending in NULL) behind the version line, the
+// prelude and the defines. A list of more than GLP_MAX_PARTS parts is refused.
+static unsigned Prog_Compile330 (const char *name, GLenum type, const char *defines, const char *const *src)
 {
-	const char *parts[8];
+	const char *parts[7 + GLP_MAX_PARTS];
 	qboolean core = GLC_IsCoreProfile ();
+	int num_src;
 
 	parts[0] = core ? "#version 330 core\n" : "#version 330 compatibility\n";
 	parts[1] = GLP_FmaDefines ();
@@ -368,8 +372,16 @@ static unsigned Prog_Compile330 (const char *name, GLenum type, const char *defi
 	parts[4] = core ? glsl_prelude_core : glsl_prelude_compat;
 	parts[5] = !core && type == GLC_VERTEX_SHADER ? glsl_fixed_transform : "";
 	parts[6] = defines ? defines : "";
-	parts[7] = src;
-	return Prog_CompileParts (name, type, parts, 8);
+	for (num_src = 0; src[num_src]; num_src++)
+	{
+		if (num_src == GLP_MAX_PARTS)
+		{
+			ri.Con_Printf (PRINT_ALL, "GLP %s: more than %d source parts in one stage\n", name, GLP_MAX_PARTS);
+			return 0;
+		}
+		parts[7 + num_src] = src[num_src];
+	}
+	return Prog_CompileParts (name, type, parts, 7 + num_src);
 }
 
 // binds the frame block and sets the samplers s_tex0 .. s_tex7 to units 0 .. 7, leaving the bound program as it was
@@ -393,7 +405,7 @@ static void Prog_SetBindings (const glprog_t *p)
 	qglUseProgram (previous);
 }
 
-static qboolean GLP_Build330_ (glprog_t *p, const char *name, const char *vs, const char *fs, const char *defines)
+static qboolean Prog_Build330 (glprog_t *p, const char *name, const char *const *vs, const char *const *fs, const char *defines)
 {
 	unsigned v, f;
 
@@ -420,17 +432,25 @@ static qboolean GLP_Build330_ (glprog_t *p, const char *name, const char *vs, co
 }
 
 // timed (lag trace: a section and a load event, kind "program")
-qboolean GLP_Build330 (glprog_t *p, const char *name, const char *vs, const char *fs, const char *defines)
+qboolean GLP_Build330Parts (glprog_t *p, const char *name, const char *const *vs, const char *const *fs, const char *defines)
 {
 	qboolean	ok;
 	double		t0 = Lag_Active () ? Prof_NowMs () : 0;
 
 	PROF_BEGIN (PROF_PROGBUILD);
-	ok = GLP_Build330_ (p, name, vs, fs, defines);
+	ok = Prog_Build330 (p, name, vs, fs, defines);
 	PROF_END (PROF_PROGBUILD);
 	if (Lag_Active ())
 		Lag_Event ("program", name, Prof_NowMs () - t0);
 	return ok;
+}
+
+qboolean GLP_Build330 (glprog_t *p, const char *name, const char *vs, const char *fs, const char *defines)
+{
+	const char *const vs_parts[2] = { vs, NULL };
+	const char *const fs_parts[2] = { fs, NULL };
+
+	return GLP_Build330Parts (p, name, vs_parts, fs_parts, defines);
 }
 
 // Uploads the model matrix to the bound GLSL 3.30 program, if it changed since that program last got it.

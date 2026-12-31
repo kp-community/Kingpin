@@ -399,6 +399,12 @@ qboolean GLP_Build (glprog_t *p, const char *name, const char *vs, const char *f
  * returns false.
  */
 qboolean GLP_Build330 (glprog_t *p, const char *name, const char *vs, const char *fs, const char *defines);
+#define GLP_MAX_PARTS	24		/* the most source parts one stage may give GLP_Build330Parts */
+/*
+ * GLP_Build330 with each stage given as a list of source parts ending in NULL, put after the prelude and the defines in
+ * order. A stage of more than GLP_MAX_PARTS parts fails the build with a message.
+ */
+qboolean GLP_Build330Parts (glprog_t *p, const char *name, const char *const *vs, const char *const *fs, const char *defines);
 const char *GLP_FmaDefines (void);					// where the driver has fma (glcaps.shader_fma): the line that enables
 														// GL_ARB_gpu_shader5 and "#define KP_FMA 1", for a program's text to test; else ""
 void  GLP_CommitModel (void);							// called by GLV_Draw: uploads the model matrix to the bound GLSL 3.30
