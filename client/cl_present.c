@@ -160,6 +160,37 @@ qboolean CL_PresentEffect (const clpresent_t *p, int i, cleffect_t *out)
 	return true;
 }
 
+// the sound of layer l, and the entity whose loop sound it is (0: none): the player's entity while it is in the frame,
+// or the movement value's
+static int CL_PresentLayerSound (const kpm_layer_t *l, int *entity)
+{
+	*entity = 0;
+	if (l->sound == KPM_SOUND_VALUE)
+		return cl.frame.movevalues[l->value];		// 0 to num_values - 1 (checked at load)
+	if (cl.playernum < 0 || cl.playernum >= MAX_CLIENTS
+		|| cl_entities[cl.playernum + 1].serverframe != cl.frame.serverframe)
+		return 0;
+	*entity = cl.playernum + 1;
+	return cl_entities[*entity].current.sound;
+}
+
+qboolean CL_PresentLayer (const clpresent_t *p, int i, cllayer_t *out)
+{
+	const kpm_layer_t	*l = &p->layers[i];
+	float				volume, gain;
+
+	memset (out, 0, sizeof(*out));
+	out->sound = CL_PresentLayerSound (l, &out->entity);
+	if (out->sound <= 0 || !CL_PresentCurve (p, &l->volume, 1, &volume) || !CL_PresentCurve (p, &l->gain, 1, &gain)
+		|| !CL_PresentCurve (p, &l->pitch, 1, &out->pitch) || !CL_PresentCurve (p, &l->lowpass, 0, &out->lowpass))
+	{
+		memset (out, 0, sizeof(*out));
+		return false;
+	}
+	out->volume = (double)volume * gain < 1 ? (float)((double)volume * gain) : 1;
+	return true;
+}
+
 /*
 ===============
 CL_ModulePresent
@@ -188,6 +219,11 @@ qboolean CL_ModulePresent (clpresent_t *p)
 	{
 		p->effects = (const kpm_effect_t *)(p->module.image + e->effects.offset);
 		p->num_effects = e->effects.count;
+	}
+	if (e->layers.count)
+	{
+		p->layers = (const kpm_layer_t *)(p->module.image + e->layers.offset);
+		p->num_layers = e->layers.count;
 	}
 	return true;
 }

@@ -459,9 +459,9 @@ static const char *const movecode_status[] =
 {
 	"KPM_PRESENT_OK", "KPM_PRESENT_BAD_LOCAL", "KPM_PRESENT_BAD_TABLE", "KPM_PRESENT_BAD_MODE", "KPM_PRESENT_BAD_VIEW",
 	"KPM_PRESENT_BAD_SIGNAL", "KPM_PRESENT_BAD_CURVE", "KPM_PRESENT_BAD_NUMBER", "KPM_PRESENT_NOT_ZERO",
-	"KPM_PRESENT_BAD_EFFECT"
+	"KPM_PRESENT_BAD_EFFECT", "KPM_PRESENT_BAD_SOUND"
 };
-_Static_assert (sizeof(movecode_status) / sizeof(movecode_status[0]) == KPM_PRESENT_BAD_EFFECT + 1,
+_Static_assert (sizeof(movecode_status) / sizeof(movecode_status[0]) == KPM_PRESENT_BAD_SOUND + 1,
 	"a name for each KPM_PRESENT_* status");
 
 // the longest name of an entry's field in a refusal, with its terminator; a longer name built
@@ -532,6 +532,14 @@ static const mcfield_t	movecode_effect_point[] =
 	{ "point[0]", offsetof (kpm_effect_t, point[0]), MCF_NUMBER, -KPM_MAX_EXTENT, KPM_MAX_EXTENT, false, false, -1 },
 	{ "point[1]", offsetof (kpm_effect_t, point[1]), MCF_NUMBER, -KPM_MAX_EXTENT, KPM_MAX_EXTENT, false, false, -1 },
 	{ "point[2]", offsetof (kpm_effect_t, point[2]), MCF_NUMBER, -KPM_MAX_EXTENT, KPM_MAX_EXTENT, false, false, -1 },
+};
+
+static const mcfield_t	movecode_layer[] =
+{
+	{ "volume", offsetof (kpm_layer_t, volume), MCF_CURVE, 0, FLT_MAX, false, false, -1 },
+	{ "gain", offsetof (kpm_layer_t, gain), MCF_CURVE, 0, FLT_MAX, false, false, -1 },
+	{ "pitch", offsetof (kpm_layer_t, pitch), MCF_CURVE, 0, FLT_MAX, true, false, -1 },
+	{ "lowpass", offsetof (kpm_layer_t, lowpass), MCF_CURVE, 0, FLT_MAX, true, false, -1 },
 };
 
 static qboolean MC_PresentFail (mcwalk_t *w, int status, const char *fmt, ...) KP_PRINTF (3, 4);
@@ -781,7 +789,45 @@ static qboolean MC_CheckEffects (mcwalk_t *w, const kpm_present_t *p, int i)
 	return true;
 }
 
-// entry i: its mode and view, its field of view, its camera and its effects
+// layer l, named name: a known sound source, a movement value the module reads for KPM_SOUND_VALUE (else 0), and its
+// curves
+static qboolean MC_CheckLayer (mcwalk_t *w, const char *name, const kpm_layer_t *l)
+{
+	int		values = w->m->decl.num_values;
+
+	if (l->sound != KPM_SOUND_ENTITY && l->sound != KPM_SOUND_VALUE)
+		return MC_PresentFail (w, KPM_PRESENT_BAD_SOUND, "%s.sound is %d (%d or %d)", name, l->sound, KPM_SOUND_ENTITY,
+			KPM_SOUND_VALUE);
+	if (l->sound == KPM_SOUND_VALUE && (l->value < 0 || l->value >= values))
+		return MC_PresentFail (w, KPM_PRESENT_BAD_SOUND, "%s.value is %d (0 to %d)", name, l->value, values - 1);
+	if (l->sound != KPM_SOUND_VALUE && l->value)
+		return MC_PresentFail (w, KPM_PRESENT_NOT_ZERO, "%s.value is %d, without KPM_SOUND_VALUE (0)", name, l->value);
+	return MC_CheckFields (w, name, movecode_layer, (int)(sizeof(movecode_layer) / sizeof(movecode_layer[0])),
+		(const byte *)l);
+}
+
+// entry i's layers
+static qboolean MC_CheckLayers (mcwalk_t *w, const kpm_present_t *p, int i)
+{
+	const void			*table;
+	const kpm_layer_t	*layers;
+	char				name[MC_NAME_MAX];
+	int					j;
+
+	snprintf (name, sizeof(name), "present[%d].layers", i);
+	if (!MC_CheckSpan (w, name, &p->layers, sizeof(kpm_layer_t), INT_MAX, &table))
+		return false;
+	layers = table;
+	for (j = 0 ; j < p->layers.count ; j++)
+	{
+		snprintf (name, sizeof(name), "present[%d].layers[%d]", i, j);
+		if (!MC_CheckLayer (w, name, &layers[j]))
+			return false;
+	}
+	return true;
+}
+
+// entry i: its mode and view, its field of view, its camera, its effects and its layers
 static qboolean MC_CheckEntry (mcwalk_t *w, const kpm_present_t *entries, int i)
 {
 	static const mcfield_t	fov = { "fov", 0, MCF_CURVE, -180, 180, false, false, -1 };
@@ -800,7 +846,7 @@ static qboolean MC_CheckEntry (mcwalk_t *w, const kpm_present_t *entries, int i)
 	snprintf (name, sizeof(name), "present[%d].camera[0]", i);
 	if (camera && !MC_CheckFields (w, name, movecode_camera, MCC_COUNT, camera))
 		return false;
-	return MC_CheckEffects (w, p, i);
+	return MC_CheckEffects (w, p, i) && MC_CheckLayers (w, p, i);
 }
 
 // the declared local words: counts from 0, inside the memory; m->local takes their counts and a place for a copy
