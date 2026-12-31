@@ -419,14 +419,17 @@ typedef struct
 	float	st[2];				// the texture's coordinates
 } rwframevertex_t;
 rwframevertex_t *RW_FrameVertices (int count, int *offset);
-		// room for count vertices in the frame stream, to fill and then draw from *offset; NULL when the stream cannot
-		// hold them (logged once a map)
-int RW_WarpedVertices (const msurface_t *surf);		// the vertices of all of a warped surface's pieces
+		// room for count vertices in the frame stream, or NULL when it cannot hold them (logged once a map). Fill them
+		// all before the first draw from the room; *offset is its byte offset, which the draws take
+int RW_WarpedVertices (const msurface_t *surf);		// how many vertices all of a warped surface's pieces have
 void RW_DrawWarped (const msurface_t *surf, int offset, const rwface_t *face);
-		// a warped surface's pieces from the frame stream at offset, one fan each, with face's colour and alpha test
-void RW_DrawSkyFace (int offset);	// one face of the sky box: four vertices at offset, its bound texture alone, unfogged
+		// a warped surface's pieces, offset bytes into the frame stream, one fan each, with face's colour and
+		// alpha test
+void RW_DrawSkyFace (int offset);	// one face of the sky box: four vertices offset bytes into the frame stream, its
+									// bound texture alone, unfogged
 void RW_DrawReflection (const msurface_t *surf, const float *st, float strength);
-		// the sky's window reflection over surf (st: REFL_SurfaceCoords'), in the position form of the draw under it
+		// the sky's window reflection over surf, st two coordinates a vertex as REFL_SurfaceCoords gives them, in the
+		// position form of the draw under it. The texture and blending are the caller's
 qboolean RW_DrawnByStyles (const msurface_t *surf);
 		// true when the style programs drew surf this frame: a pass over it then uses kp_Transform, else
 		// kp_FixedTransform. A brush model drawn by several entities counts as drawn if any of them was

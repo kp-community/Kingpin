@@ -463,7 +463,7 @@ typedef struct {
 } glvruns_t;
 void GLV_MultiDraw  (GLenum mode, GLenum index_type, const glbuf_t *ibo, const glvruns_t *runs);
 																			// draws the runs in one call (ibo NULL: glMultiDrawArrays),
-																			// set up and checked as GLV_Draw's
+																			// set up and checked as GLV_Draw's draw
 void GLV_Reset      (void);													// no program; in a compatibility context also vertex array 0
 																			// with no arrays and no buffers bound
 void GLV_Shutdown   (void);													// GLC_Shutdown, after GLV_Reset: deletes the layer's vertex array
