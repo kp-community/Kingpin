@@ -1228,7 +1228,8 @@ static void test_decl_valid (void)
 }
 
 // a change of the default declaration: one or two fields set, or kp_decl_offset's answer; why NULL: it opens
-#define DECL_ONE(f, v, why)			{ #f " " #v, offsetof (kpm_decl_t, f), v, offsetof (kpm_decl_t, f), v, MOVEDECL_DECL, 	why }
+#define DECL_ONE(f, v, why)			{ #f " " #v, offsetof (kpm_decl_t, f), v, offsetof (kpm_decl_t, f), v, \
+	MOVEDECL_DECL, why }
 #define DECL_TWO(f, v, g, w, why)	{ #f " " #v ", " #g " " #w, offsetof (kpm_decl_t, f), v, offsetof (kpm_decl_t, g), w, \
 	MOVEDECL_DECL, why }
 #define DECL_AT(at, why)			{ "at " #at, 0, sizeof(kpm_decl_t), 0, sizeof(kpm_decl_t), at, why }
