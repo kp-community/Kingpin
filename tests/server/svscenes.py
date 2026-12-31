@@ -3688,8 +3688,8 @@ def kpnp_sound_start() -> Scenario:
     for frame, probe in enumerate((*SOUND_REFUSALS, *SOUND_FIRST), 25):
         s.sv(frame, *probe.line(s))
     s.op(5000, f"gamemap {MAP}")
-    s.sv(52, "spawn", s.first, BOX, 160, 64, 0)  # (frames 52 and later run on the second level)
-    s.sv(55, *SOUND_SECOND.line(s))
+    s.sv(60, "spawn", s.first, BOX, 160, 64, 0)  # (frames 60 and later run on the second level)
+    s.sv(63, *SOUND_SECOND.line(s))
     s.expect_con("soundext table=1 start=1")
     for probe in (*SOUND_REFUSALS, *SOUND_FIRST, SOUND_SECOND):
         s.expect_con(f"soundprobe {probe.label} status={probe.status}")

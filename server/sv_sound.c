@@ -21,19 +21,13 @@ See the GNU General Public License for more details.
 #include "server.h"
 #include "../game/kp_sound.h"
 
-// gi.sound's ranges (SV_StartSound), which Start keeps
-#define SV_SOUND_ATTENUATION_MAX	4
-#define SV_SOUND_TIMEOFS_MIN		-3.5
-#define SV_SOUND_TIMEOFS_MAX		0.255
-#define SV_SOUND_DRY_MAX			255		// dry is out of 255
-
 // true for a value from lo to hi; false for one outside it and for a value that is not a number
 static qboolean SV_SoundInRange (double v, double lo, double hi)
 {
 	return v >= lo && v <= hi;
 }
 
-// a number of an entity of the library's that is in use; the world always is
+// whether entity is the number of one of the library's entities in use (the world always is)
 static qboolean SV_SoundEntityGood (int32_t entity)
 {
 	if (!SV_GameLoaded () || entity < 0 || entity >= ge->num_edicts || entity >= MAX_EDICTS)
@@ -41,13 +35,13 @@ static qboolean SV_SoundEntityGood (int32_t entity)
 	return entity == 0 || EDICT_NUM (entity)->inuse;
 }
 
-// an index of the level's sound table whose name is set
+// whether sound is an index of the level's sound table whose name is set
 static qboolean SV_SoundIndexGood (int32_t sound)
 {
 	return sound >= 1 && sound < SV_TableSize (RT_SOUNDS) && SV_TableName (RT_SOUNDS, sound)[0];
 }
 
-// the origin of a positioned sound: each coordinate a number within KP_SOUND_ORIGIN_MAX
+// whether each coordinate of a positioned sound's origin is a number within KP_SOUND_ORIGIN_MAX
 static qboolean SV_SoundOriginGood (const float *origin)
 {
 	int		i;
@@ -58,7 +52,7 @@ static qboolean SV_SoundOriginGood (const float *origin)
 	return true;
 }
 
-// every member but the entity within the range the header gives it, in the header's order
+// whether every member but the entity is within the range the header gives it, tested in the header's order
 static qboolean SV_SoundValuesGood (const kp_sound_t *s)
 {
 	return SV_SoundIndexGood (s->sound)
@@ -71,7 +65,7 @@ static qboolean SV_SoundValuesGood (const kp_sound_t *s)
 		&& !(s->flags & ~KP_SOUND_FLAGS_ALL)
 		&& SV_SoundInRange (s->start_ms, 0, KP_SOUND_START_MAX_MS)
 		&& (!s->lowpass_hz || SV_SoundInRange (s->lowpass_hz, KP_SOUND_LOWPASS_MIN, KP_SOUND_LOWPASS_MAX))
-		&& SV_SoundInRange (s->dry, 0, SV_SOUND_DRY_MAX);
+		&& SV_SoundInRange (s->dry, 0, KP_SOUND_DRY_MAX);
 }
 
 // Start: the record copied as far as both sizes reach, checked in the header's order, then sent as gi.sound sends a

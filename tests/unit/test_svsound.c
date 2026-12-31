@@ -22,7 +22,7 @@ See the GNU General Public License for more details.
 //   SV_SoundRegister   one registration                the name, the table                     table
 //   the table          its size and its calls          size covers Start; KP_SOUND_HAS true    table
 //   SV_SoundUsed       the name looked up or not       true, false                             sound_used
-//   Start: size        NULL, below the first size      NULL, 56                                size
+//   Start: size        NULL, below the first size      NULL, 56, 59                            size
 //                      the server's size, longer       60, 64 with a tail of ones              size
 //   Start: order       size before entity              56 and entity 1000                      order
 //                      entity before value             entity 1000 and volume 2                order
@@ -260,6 +260,8 @@ static void test_size (void)
 	s = Test_Record ();
 	s.size = KP_SOUND_SIZE_MIN - 4;
 	TEST_CHECK (Test_Start (&s) == KP_SOUND_BAD_VALUE);
+	s.size = KP_SOUND_SIZE_MIN - 1;
+	TEST_CHECK (Test_Start (&s) == KP_SOUND_BAD_VALUE);
 	s.size = 0;
 	TEST_CHECK (Test_Start (&s) == KP_SOUND_BAD_VALUE);
 
@@ -328,9 +330,10 @@ typedef struct
 } test_change_t;
 
 enum { TEST_M_SOUND, TEST_M_CHANNEL, TEST_M_VOLUME, TEST_M_ATTENUATION, TEST_M_TIMEOFS, TEST_M_POSITIONED,
-	TEST_M_ORIGIN, TEST_M_FLAGS, TEST_M_START, TEST_M_LOWPASS, TEST_M_DRY };
+	TEST_M_ORIGIN_X, TEST_M_ORIGIN_Y, TEST_M_ORIGIN_Z, TEST_M_FLAGS, TEST_M_START, TEST_M_LOWPASS, TEST_M_DRY };
 
-// the test record with one member changed (an origin change sets each coordinate and positions the sound)
+// the test record with one member changed (an origin change sets that coordinate, keeps the others good and positions
+// the sound)
 static kp_sound_t Test_Changed (const test_change_t *c)
 {
 	kp_sound_t	s = Test_Record ();
@@ -343,7 +346,9 @@ static kp_sound_t Test_Changed (const test_change_t *c)
 	case TEST_M_ATTENUATION:	s.attenuation = (float)c->value; break;
 	case TEST_M_TIMEOFS:		s.timeofs = (float)c->value; break;
 	case TEST_M_POSITIONED:		s.positioned = (int32_t)c->value; break;
-	case TEST_M_ORIGIN:			s.positioned = 1; VectorSet (s.origin, 1, (float)c->value, 2); break;
+	case TEST_M_ORIGIN_X:		s.positioned = 1; VectorSet (s.origin, (float)c->value, 1, 2); break;
+	case TEST_M_ORIGIN_Y:		s.positioned = 1; VectorSet (s.origin, 1, (float)c->value, 2); break;
+	case TEST_M_ORIGIN_Z:		s.positioned = 1; VectorSet (s.origin, 1, 2, (float)c->value); break;
 	case TEST_M_FLAGS:			s.flags = (uint32_t)c->value; break;
 	case TEST_M_START:			s.start_ms = (int32_t)c->value; break;
 	case TEST_M_LOWPASS:		s.lowpass_hz = (int32_t)c->value; break;
@@ -365,13 +370,15 @@ static void test_values (void)
 		{"timeofs 0.3", TEST_M_TIMEOFS, 0.3}, {"timeofs -3.6", TEST_M_TIMEOFS, -3.6},
 		{"timeofs NaN", TEST_M_TIMEOFS, NAN}, {"timeofs infinite", TEST_M_TIMEOFS, INFINITY},
 		{"positioned 2", TEST_M_POSITIONED, 2}, {"positioned -1", TEST_M_POSITIONED, -1},
-		{"origin NaN", TEST_M_ORIGIN, NAN}, {"origin infinite", TEST_M_ORIGIN, -INFINITY},
-		{"origin far", TEST_M_ORIGIN, KP_SOUND_ORIGIN_MAX * 2.0},
+		{"origin x NaN", TEST_M_ORIGIN_X, NAN}, {"origin y NaN", TEST_M_ORIGIN_Y, NAN},
+		{"origin z NaN", TEST_M_ORIGIN_Z, NAN}, {"origin infinite", TEST_M_ORIGIN_Y, -INFINITY},
+		{"origin just past the largest", TEST_M_ORIGIN_Y, nextafterf (KP_SOUND_ORIGIN_MAX, INFINITY)},
+		{"origin just past the smallest", TEST_M_ORIGIN_Z, -nextafterf (KP_SOUND_ORIGIN_MAX, INFINITY)},
 		{"flag 8", TEST_M_FLAGS, 8}, {"flag top bit", TEST_M_FLAGS, 2147483648.0},
 		{"start -1", TEST_M_START, -1}, {"start past ten minutes", TEST_M_START, KP_SOUND_START_MAX_MS + 1},
 		{"lowpass 49", TEST_M_LOWPASS, KP_SOUND_LOWPASS_MIN - 1},
 		{"lowpass 20001", TEST_M_LOWPASS, KP_SOUND_LOWPASS_MAX + 1}, {"lowpass -1", TEST_M_LOWPASS, -1},
-		{"dry -1", TEST_M_DRY, -1}, {"dry 256", TEST_M_DRY, 256},
+		{"dry -1", TEST_M_DRY, -1}, {"dry 256", TEST_M_DRY, KP_SOUND_DRY_MAX + 1},
 	};
 	kp_sound_t	s;
 	size_t		i;
@@ -393,11 +400,11 @@ static void test_values_edges (void)
 		{"channel 0", TEST_M_CHANNEL, 0}, {"channel 31", TEST_M_CHANNEL, KP_SOUND_CHANNEL_MAX},
 		{"volume 0", TEST_M_VOLUME, 0}, {"attenuation 4", TEST_M_ATTENUATION, 4},
 		{"timeofs -3.5", TEST_M_TIMEOFS, -3.5}, {"timeofs 0.255", TEST_M_TIMEOFS, 0.255f},
-		{"origin at the largest", TEST_M_ORIGIN, KP_SOUND_ORIGIN_MAX},
-		{"origin at the smallest", TEST_M_ORIGIN, -KP_SOUND_ORIGIN_MAX},
+		{"origin at the largest", TEST_M_ORIGIN_X, KP_SOUND_ORIGIN_MAX},
+		{"origin at the smallest", TEST_M_ORIGIN_Z, -KP_SOUND_ORIGIN_MAX},
 		{"every flag", TEST_M_FLAGS, KP_SOUND_FLAGS_ALL}, {"start ten minutes", TEST_M_START, KP_SOUND_START_MAX_MS},
 		{"lowpass 50", TEST_M_LOWPASS, KP_SOUND_LOWPASS_MIN}, {"lowpass 20000", TEST_M_LOWPASS, KP_SOUND_LOWPASS_MAX},
-		{"dry 255", TEST_M_DRY, 255},
+		{"dry 255", TEST_M_DRY, KP_SOUND_DRY_MAX},
 	};
 	kp_sound_t	s;
 	size_t		i;

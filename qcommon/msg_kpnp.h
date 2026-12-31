@@ -142,6 +142,9 @@ const struct kpnp_class_desc *MSG_KpnpClasses (int numvalues, int numstate, int 
 const struct kpnp_class_bind *MSG_KpnpBinds (size_t *count);
 // a class's fields in declared order, each with its form, encoding and parameter, for the log
 void MSG_KpnpClassText (const struct kpnp_class_desc *c, char *text, size_t size);
+// a sound event's KP_sound values as a receiver takes them: unknown flag bits are cleared, and a value outside
+// KP_DRAFT_SOUND_1's range becomes 0, so the sound plays without it. Returns whether a value was left out
+qboolean MSG_KpnpSoundAdditions (msgk_sound_t *s);
 
 // the tables, one for each range of configuration strings. Strings 8 to 28 are the status bar's tail, which entry 7 of
 // kp.level holds: they belong to no table (MSG_KpnpTableOf gives NULL). Beside them KP_part_layouts

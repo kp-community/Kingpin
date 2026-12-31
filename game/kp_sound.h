@@ -81,7 +81,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //                outside 0 to 4; timeofs outside -3.5 to 0.255; positioned not 0 or 1; with positioned 1, an origin
 //                member that is not a finite number or lies outside -KP_SOUND_ORIGIN_MAX to KP_SOUND_ORIGIN_MAX; a flag
 //                bit not defined here; start_ms outside 0 to KP_SOUND_START_MAX_MS; lowpass_hz not 0 and outside
-//                KP_SOUND_LOWPASS_MIN to KP_SOUND_LOWPASS_MAX; dry outside 0 to 255
+//                KP_SOUND_LOWPASS_MIN to KP_SOUND_LOWPASS_MAX; dry outside 0 to KP_SOUND_DRY_MAX
 //   OK           the sound is started, to the clients gi.sound would send it to
 // entity, channel, volume, attenuation and timeofs mean what they mean to gi.sound: channel 0 to 7 with CHAN_NO_PHS_ADD
 // (8) and CHAN_RELIABLE (16) added as wanted; timeofs a delay of up to 0.255 seconds, or below 0 Kingpin's voice pitch
@@ -100,11 +100,13 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //  - lowpass_hz: the client plays the sound through a low-pass filter with this cut-off, in hertz (at most the highest
 //    frequency the client's mixer plays). Where the client's own occlusion or air absorption also filters the sound,
 //    the lower of the two cut-offs applies.
-//  - dry: how much of the sound the client's room reverb does not hear, out of 255 (0: the reverb hears all of it, as
-//    it does every sound without the extension; 255: none of it). A client without a room reverb ignores it.
+//  - dry: how much of the sound the client's room reverb does not hear, out of KP_SOUND_DRY_MAX (0: the reverb hears
+//    all of it, as it does every sound without the extension; KP_SOUND_DRY_MAX: none of it). A client without a room
+//    reverb ignores it.
 //  - KP_SOUND_FIXED_PITCH: the client's Doppler shift does not change this sound's pitch (music from a radio on a
 //    moving car). A client shifts looping sounds only, so the flag matters for a sound with a loop.
-//  - KP_SOUND_UNOCCLUDED: walls and doors between the sound and the listener do not muffle it.
+//  - KP_SOUND_UNOCCLUDED: what lies between the sound and the listener (walls, doors, a water surface) does not
+//    muffle it. Its distance still does.
 //  - KP_SOUND_SKIP_SILENCE: the client starts the sound at its first real audio, skipping the quiet its file begins
 //    with. For a sound that answers something a player did (a grunt, a click), where a quiet lead-in in the file only
 //    makes it late. The client finds the place from the file, once, when it loads the sound; where exactly is the
@@ -133,9 +135,10 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // The game host (2.0) does not carry this extension: a hosted library gets NULL.
 // Depends on: KP-RFC 0002's entry point (kp_ext.h); KPNP for the additions to reach a client.
 // Conformance: the engine's unit test unit.svsound (the table's size and Start's presence; a record shorter than the
-// first, of the server's size and longer than it; every status of Start, in the order given; the fields a KPNP
-// client is sent and none on a level that does not declare them; the protocol 32 message the same as gi.sound's);
-// the test game's soundprobe line (tests/game/game.c) in the server scenario kpnp_sound_start; the client scene
+// first, of the server's size and longer than it; every status of Start, in the order given; the record a KPNP
+// client's send is handed; the protocol 32 message the same as gi.sound's); unit.msg_kpnp (the four fields over a
+// connection on a level that declares them, and none on one that does not; an origin at KP_SOUND_ORIGIN_MAX exact; the
+// receiver's check of each field at the ends of its range); the test game's soundprobe line (tests/game/game.c) in the server scenario kpnp_sound_start; the client scene
 // kpnp_sound_bounds (a server that sends each field out of range: the client plays on).
 
 #ifndef KP_SOUND_H
@@ -159,10 +162,11 @@ extern "C" {
 #define KP_SOUND_UNAVAILABLE		3	// the server does not serve the call
 
 #define KP_SOUND_CHANNEL_MAX		31			// a channel 0 to 7 with CHAN_NO_PHS_ADD and CHAN_RELIABLE
-#define KP_SOUND_ORIGIN_MAX			134217728.0f	// the largest magnitude of an origin coordinate, in units
+#define KP_SOUND_ORIGIN_MAX			268435456.0f	// the largest magnitude of an origin coordinate, in units
 #define KP_SOUND_START_MAX_MS		600000		// ten minutes
 #define KP_SOUND_LOWPASS_MIN		50			// hertz
 #define KP_SOUND_LOWPASS_MAX		20000		// hertz
+#define KP_SOUND_DRY_MAX			255			// dry is a share out of this
 #define KP_SOUND_SIZE_MIN			60			// kp_sound_t's first size: Start refuses a smaller one
 
 #define KP_SOUND_FIXED_PITCH		0x01u		// the client's Doppler shift leaves it alone
@@ -185,7 +189,7 @@ typedef struct kp_sound_s
 	uint32_t	flags;			// KP_SOUND_FIXED_PITCH, KP_SOUND_UNOCCLUDED, KP_SOUND_SKIP_SILENCE
 	int32_t		start_ms;		// the milliseconds of the sound the client skips; 0 none
 	int32_t		lowpass_hz;		// the client's low-pass cut-off; 0 none
-	int32_t		dry;			// how much of it the room reverb does not hear, out of 255; 0 none
+	int32_t		dry;			// how much of it the room reverb does not hear, out of KP_SOUND_DRY_MAX; 0 none
 } kp_sound_t;
 
 // the table GetExtension (KP_SOUND_DRAFT1) returns. New calls are added at the end only

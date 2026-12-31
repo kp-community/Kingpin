@@ -26,7 +26,8 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 struct sfx_s;
 
 // a sound to start, as S_StartSoundParams takes it: S_StartSound's values and what a start can add to them, each 0
-// for none (a server's KP_sound fields, checked before they are put here, or the client's own code)
+// for none (a server's KP_sound fields, checked before they are put here, or the client's own code). Zero it before
+// filling it
 typedef struct
 {
 	vec3_t			origin;			// where it plays when positioned

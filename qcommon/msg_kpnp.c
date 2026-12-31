@@ -23,6 +23,7 @@ where both sides keep it; the fields are in the order section 16 recommends. Com
 #include "partlayout.h"
 #include "kpnp/kpnp.h"
 #include "kpnp/codec/gamebytes.h"
+#include "../game/kp_sound.h"
 
 #define	MSGK_COUNT(a)	(sizeof(a) / sizeof((a)[0]))
 
@@ -507,6 +508,29 @@ const struct kpnp_class_bind *MSG_KpnpBinds (size_t *count)
 {
 	*count = MSGK_COUNT (msgk_class_binds);
 	return msgk_class_binds;
+}
+
+qboolean MSG_KpnpSoundAdditions (msgk_sound_t *s)
+{
+	qboolean	dropped = false;
+
+	s->play_flags &= KP_SOUND_FLAGS_ALL;
+	if (s->start_ms > KP_SOUND_START_MAX_MS)
+	{
+		s->start_ms = 0;
+		dropped = true;
+	}
+	if (s->lowpass_hz && (s->lowpass_hz < KP_SOUND_LOWPASS_MIN || s->lowpass_hz > KP_SOUND_LOWPASS_MAX))
+	{
+		s->lowpass_hz = 0;
+		dropped = true;
+	}
+	if (s->dry > KP_SOUND_DRY_MAX)
+	{
+		s->dry = 0;
+		dropped = true;
+	}
+	return dropped;
 }
 
 // "name:form.encoding.param" for each field, ":exact" after an exact one, joined by commas; a text longer than size

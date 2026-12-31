@@ -67,6 +67,9 @@ See the GNU General Public License for more details.
 //                     32-bit members
 //                     a row with the four members over a connection: whole when declared,   sound_round_trip
 //                     zeros when not; values past a byte and every bit of the flags
+//                     an origin at KP_SOUND_ORIGIN_MAX, each sign on each axis: exact          sound_origin_bound
+//   MSG_KpnpSoundAdditions  each value at its range's ends, alone; one bad value among good       sound_additions
+//                     ones; every flag bit: the bits not defined cleared, not counted
 #include <limits.h>
 #include <stddef.h>
 
@@ -74,6 +77,7 @@ See the GNU General Public License for more details.
 #include "fakes.h"
 #include "../../qcommon/msg_kpnp.h"
 #include "../../qcommon/partlayout.h"
+#include "../../game/kp_sound.h"
 #include "kpnp/kpnp.h"
 #include "kpnp/registry.h"
 
@@ -1179,11 +1183,8 @@ static void test_sound_round_trip (void)
 	wire_sound = NULL;
 }
 
-// the widest origin KP_DRAFT_SOUND_1's Start accepts (KP_SOUND_ORIGIN_MAX, game/kp_sound.h), which a wide level's
-// units reach: 2^28, as many eighths as a 32-bit integer holds plus one
-#define WIRE_SOUND_ORIGIN_MAX	268435456.0f
-
-// a sound at that origin, of either sign, comes over a connection exact
+// a sound at KP_SOUND_ORIGIN_MAX, of either sign, comes over a connection exact (in eighths of a unit the bound is 2^31,
+// one past a signed 32-bit integer)
 static void test_sound_origin_bound (void)
 {
 	static msgk_player_t	player;
@@ -1191,24 +1192,74 @@ static void test_sound_origin_bound (void)
 	static wire_t			wire;
 	msgk_sound_t			sound;
 	pmwide_t				pmw = {{0}};
+	float					sign;
+	int						k;
 
 	memset (&ps, 0, sizeof(ps));
 	ps.fov = 90;
 	MSG_KpnpPlayerRow (&player, &ps, &pmw, false);
-	memset (&sound, 0, sizeof(sound));
-	sound.index = 1;
-	sound.entity = WIRE_PLAYER;
-	sound.flags = MSGK_SOUND_POSITIONED;
-	sound.volume = 1;
-	sound.attenuation = 1;
-	VectorSet (sound.origin, WIRE_SOUND_ORIGIN_MAX, -WIRE_SOUND_ORIGIN_MAX, -1.125f);
-	wire_sound = &sound;
-	wire_run (0, 0, &player, &wire);
-	TEST_CHECK (wire.sound_sent && wire.heard && !wire.closed);
-	TEST_CHECK_ (wire.sound.origin[0] == sound.origin[0] && wire.sound.origin[1] == sound.origin[1]
-		&& wire.sound.origin[2] == sound.origin[2], "origin %.3f %.3f %.3f", wire.sound.origin[0],
-		wire.sound.origin[1], wire.sound.origin[2]);
+	for (k = 0; k < 2; k++)
+	{
+		sign = k ? 1.0f : -1.0f;
+		memset (&sound, 0, sizeof(sound));
+		sound.index = 1;
+		sound.entity = WIRE_PLAYER;
+		sound.flags = MSGK_SOUND_POSITIONED;
+		sound.volume = 1;
+		sound.attenuation = 1;
+		VectorSet (sound.origin, sign * KP_SOUND_ORIGIN_MAX, -sign * KP_SOUND_ORIGIN_MAX, sign * KP_SOUND_ORIGIN_MAX);
+		wire_sound = &sound;
+		wire_run (0, 0, &player, &wire);
+		TEST_CHECK (wire.sound_sent && wire.heard && !wire.closed);
+		TEST_CHECK_ (wire.sound.origin[0] == sound.origin[0] && wire.sound.origin[1] == sound.origin[1]
+			&& wire.sound.origin[2] == sound.origin[2], "origin %.3f %.3f %.3f", wire.sound.origin[0],
+			wire.sound.origin[1], wire.sound.origin[2]);
+	}
 	wire_sound = NULL;
+}
+
+// a receiver keeps each KP_sound value at the ends of its range and leaves out (0) one just past them, the others of
+// the sound as sent; it clears the flag bits KP_DRAFT_SOUND_1 does not define without counting them as left out
+static void test_sound_additions (void)
+{
+	static const struct
+	{
+		uint32_t	start_ms, lowpass_hz, dry;		// as sent
+		uint32_t	kept_start_ms, kept_lowpass_hz, kept_dry;
+		qboolean	dropped;
+	} cases[] =
+	{
+		{0, 0, 0, 0, 0, 0, false},
+		{KP_SOUND_START_MAX_MS, 0, 0, KP_SOUND_START_MAX_MS, 0, 0, false},
+		{KP_SOUND_START_MAX_MS + 1, 0, 0, 0, 0, 0, true},
+		{0, KP_SOUND_LOWPASS_MIN - 1, 0, 0, 0, 0, true},
+		{0, KP_SOUND_LOWPASS_MIN, 0, 0, KP_SOUND_LOWPASS_MIN, 0, false},
+		{0, KP_SOUND_LOWPASS_MAX, 0, 0, KP_SOUND_LOWPASS_MAX, 0, false},
+		{0, KP_SOUND_LOWPASS_MAX + 1, 0, 0, 0, 0, true},
+		{0, 0, KP_SOUND_DRY_MAX, 0, 0, KP_SOUND_DRY_MAX, false},
+		{0, 0, KP_SOUND_DRY_MAX + 1, 0, 0, 0, true},
+		{KP_SOUND_START_MAX_MS + 1, 2000, 128, 0, 2000, 128, true},
+		{300, 2000, KP_SOUND_DRY_MAX + 1, 300, 2000, 0, true},
+	};
+	msgk_sound_t	s;
+	qboolean		dropped;
+	int				i;
+
+	for (i = 0; i < (int)(sizeof(cases) / sizeof(cases[0])); i++)
+	{
+		memset (&s, 0, sizeof(s));
+		s.start_ms = cases[i].start_ms;
+		s.lowpass_hz = cases[i].lowpass_hz;
+		s.dry = cases[i].dry;
+		s.play_flags = KP_SOUND_SKIP_SILENCE | KP_SOUND_FIXED_PITCH;
+		dropped = MSG_KpnpSoundAdditions (&s);
+		TEST_CHECK_ (dropped == cases[i].dropped && s.start_ms == cases[i].kept_start_ms
+			&& s.lowpass_hz == cases[i].kept_lowpass_hz && s.dry == cases[i].kept_dry
+			&& s.play_flags == (KP_SOUND_SKIP_SILENCE | KP_SOUND_FIXED_PITCH), "case %d", i);
+	}
+	memset (&s, 0, sizeof(s));
+	s.play_flags = 0xFFFFFFFFu;
+	TEST_CHECK (!MSG_KpnpSoundAdditions (&s) && s.play_flags == KP_SOUND_FLAGS_ALL);
 }
 
 /*
@@ -2427,6 +2478,7 @@ TEST_LIST =
 	{ "sound_fields", test_sound_fields },
 	{ "sound_round_trip", test_sound_round_trip },
 	{ "sound_origin_bound", test_sound_origin_bound },
+	{ "sound_additions", test_sound_additions },
 	{ "tables_named", test_tables_named },
 	{ "tables_cover", test_tables_cover },
 	{ "table_descs", test_table_descs },

@@ -3564,9 +3564,9 @@ static void CL_FrameDrawn (void)
 =================
 CL_ListenerVelocity
 
-The view's velocity, for the sound's listener: its origin's change over at least SND_LISTENER_VEL_MS of client time,
-kept until the next measurement. Zero after a cut: a step longer than SND_TELEPORT_STEP in one frame, a new level, a
-pause, or a client that is not in the game
+The view's velocity for the sound's listener: its origin's change over at least SND_LISTENER_VEL_MS of client time,
+kept until the next measurement. Zero after a cut: a jump past SND_TELEPORT_STEP in one frame, a new level, a pause,
+client time going back, or a client that is not in the game
 =================
 */
 static void CL_ListenerVelocity (vec3_t velocity)

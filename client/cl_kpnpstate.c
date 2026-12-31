@@ -27,7 +27,6 @@ events and the stuffed text of a KPNP demo's LEGACY units. A value that is out o
 
 #define	KS_SOUND_MAX_ATTN	64.0f	// the widest attenuation a sound event may carry
 #define	KS_SOUND_MAX_OFFSET	64.0f	// the widest offset it may carry, in seconds
-#define	KS_SOUND_DRY_MAX	255		// KP_sound.dry is out of 255
 
 // a sound event's KP_sound.flags reach the client's start as they are
 _Static_assert (SND_START_FIXED_PITCH == KP_SOUND_FIXED_PITCH && SND_START_UNOCCLUDED == KP_SOUND_UNOCCLUDED
@@ -65,10 +64,8 @@ static int				ks_vis_areas;	// the areas it was made for
 static unsigned		ks_snap_no;
 static unsigned		ks_seen[MAX_EDICTS];
 
-// what has been named once in this level: a discarded stuffed command, a sound's KP_sound values left out
-#define	KS_NOTED_STUFF	1
-#define	KS_NOTED_SOUND	2
-static int			ks_noted;
+static qboolean		ks_stuff_noted;		// a discarded stuffed command has been named in this level
+static qboolean		ks_sound_noted;		// a sound's KP_sound values left out have been named in this level
 
 // the tick of each of the last snapshots by its number, to find a snapshot's base among the frames held; the tick of the
 // snapshot before and of its base (-1 for none); ks_base_at, ks_prev_at and ks_pbase_at map an
@@ -151,7 +148,7 @@ qboolean CL_KpnpLevel (const kpnp_client_event *ev, clk_close_t *why)
 	memset (ks_seen, 0, sizeof(ks_seen));
 	memset (ks_snap_ticks, 0, sizeof(ks_snap_ticks));
 	ks_prev_tick = ks_prev_base_tick = -1;
-	ks_noted = 0;
+	ks_stuff_noted = ks_sound_noted = false;
 
 	usec = ev->u.level.tick_len.v;
 	player = ev->u.level.player.v;
@@ -673,31 +670,14 @@ EVENTS AND A DEMO'S STUFFED TEXT
 ==============================================================================
 */
 
-// a sound event's KP_sound values: unknown flag bits are cleared, and a value outside the range KP_DRAFT_SOUND_1 allows
-// is left out of this sound (it plays without it) and named once in the level, never a protocol error
+// checks a sound event's KP_sound values (MSG_KpnpSoundAdditions): unknown flag bits are cleared, and a value outside
+// KP_DRAFT_SOUND_1's range becomes 0, so the sound plays without it. Named once a level on the developer console;
+// never a protocol error
 static void KS_SoundAdditions (msgk_sound_t *s)
 {
-	qboolean	dropped = false;
-
-	s->play_flags &= KP_SOUND_FLAGS_ALL;
-	if (s->start_ms > KP_SOUND_START_MAX_MS)
+	if (MSG_KpnpSoundAdditions (s) && !ks_sound_noted)
 	{
-		s->start_ms = 0;
-		dropped = true;
-	}
-	if (s->lowpass_hz && (s->lowpass_hz < KP_SOUND_LOWPASS_MIN || s->lowpass_hz > KP_SOUND_LOWPASS_MAX))
-	{
-		s->lowpass_hz = 0;
-		dropped = true;
-	}
-	if (s->dry > KS_SOUND_DRY_MAX)
-	{
-		s->dry = 0;
-		dropped = true;
-	}
-	if (dropped && !(ks_noted & KS_NOTED_SOUND))
-	{
-		ks_noted |= KS_NOTED_SOUND;
+		ks_sound_noted = true;
 		Com_DPrintf ("kp.sound: KP_sound values out of range are left out of this level's sounds\n");
 	}
 }
@@ -733,9 +713,9 @@ static void KS_NoteDiscarded (kpnp_span command)
 	char	name[32];
 	size_t	i;
 
-	if (ks_noted & KS_NOTED_STUFF)
+	if (ks_stuff_noted)
 		return;
-	ks_noted |= KS_NOTED_STUFF;
+	ks_stuff_noted = true;
 
 	for (i = 0; i < command.n && i < sizeof(name) - 1; i++)
 		name[i] = (command.p[i] >= ' ' && command.p[i] < 127) ? command.p[i] : '?';

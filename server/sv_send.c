@@ -406,13 +406,13 @@ void SV_StartSound (vec3_t origin, edict_t *entity, int channel,
 	if (volume < 0 || volume > 1.0)
 		Com_Error (ERR_FATAL, "SV_StartSound: volume = %f", volume);
 
-	if (attenuation < 0 || attenuation > 4)
+	if (attenuation < 0 || attenuation > SV_SOUND_ATTENUATION_MAX)
 		Com_Error (ERR_FATAL, "SV_StartSound: attenuation = %f", attenuation);
 
 //	if (channel < 0 || channel > 15)
 //		Com_Error (ERR_FATAL, "SV_StartSound: channel = %i", channel);
 
-	if (timeofs < -3.5 || timeofs > 0.255)
+	if (timeofs < SV_SOUND_TIMEOFS_MIN || timeofs > SV_SOUND_TIMEOFS_MAX)
 		Com_Error (ERR_FATAL, "SV_StartSound: timeofs = %f", timeofs);
 
 	memset (&snd, 0, sizeof(snd));
@@ -432,8 +432,7 @@ void SV_StartSound (vec3_t origin, edict_t *entity, int channel,
 ==================
 SV_SendSound
 
-The second half of a sound's start: Kingpin's voice pitch, then the protocol 32 message and the KPNP event to the
-clients that hear it (server.h)
+Sends a checked sound to the clients that hear it (server.h)
 ==================
 */
 void SV_SendSound (edict_t *entity, int channel, const msgk_sound_t *sound)

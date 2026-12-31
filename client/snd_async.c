@@ -44,7 +44,7 @@ work: S_AsyncQueue starts it, and it ends when the queue is empty.
 
 typedef struct
 {
-	snd_start_t	start;			// the main thread's (its sound too): the loader thread only reads name
+	snd_start_t	start;			// the start as queued. The main thread's: the loader thread reads only name
 	char		name[MAX_QPATH];
 	qboolean	load;			// false: an earlier slot loads this sound
 	qboolean	refused;		// out: the load refused the file
