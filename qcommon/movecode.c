@@ -718,8 +718,8 @@ static qboolean MC_CheckEntry (mcwalk_t *w, const kpm_present_t *entries, int i)
 	if (!MC_CheckSpan (w, name, &p->camera, sizeof(kpm_camera_t), 1, &camera))
 		return false;
 	snprintf (name, sizeof(name), "present[%d].camera[0]", i);
-	return !camera || MC_CheckFields (w, name, movecode_camera, (int)(sizeof(movecode_camera) / sizeof(movecode_camera[0])),
-		camera);
+	return !camera || MC_CheckFields (w, name, movecode_camera,
+		(int)(sizeof(movecode_camera) / sizeof(movecode_camera[0])), camera);
 }
 
 // the declared local words: counts from 0, inside the memory; m->local takes their counts and a place for a copy

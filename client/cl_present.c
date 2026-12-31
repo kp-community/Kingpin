@@ -50,7 +50,8 @@ static qboolean CL_PresentLocal (const kpm_signal_t *s, double *value)
 	qboolean				integer = s->source == KPM_SIGNAL_LOCAL_INT;
 
 	local = Movelevel_ClientLocalWords (&mode);
-	if (!local || mode != cl.frame.playerstate.pmove.pm_type || s->index >= (integer ? local->ints : local->floats))
+	if (!local || mode != cl.frame.playerstate.pmove.pm_type || s->index < 0
+		|| s->index >= (integer ? local->ints : local->floats))
 		return false;
 	return CL_PresentWord (local->words, local->floats, s->index, integer, value);
 }
@@ -62,7 +63,7 @@ static qboolean CL_PresentRecord (const clpresent_t *p, const kpm_signal_t *s, d
 	int			floats = p->module.state_floats;
 
 	if (cl.pred.state.mode != cl.frame.playerstate.pmove.pm_type || floats + p->module.state_ints > PM_STATE_WORDS
-		|| s->index >= (integer ? p->module.state_ints : floats))
+		|| s->index < 0 || s->index >= (integer ? p->module.state_ints : floats))
 		return false;
 	return CL_PresentWord ((const int32_t *)cl.pred.state.words, floats, s->index, integer, value);
 }
@@ -121,12 +122,13 @@ float CL_CurveAt (const kpm_point_t *points, int count, double x)
 
 qboolean CL_PresentCurve (const clpresent_t *p, const kpm_curve_t *c, float none, float *value)
 {
-	const kpm_point_t	*points = (const kpm_point_t *)(p->module.image + c->points.offset);
+	const kpm_point_t	*points;
 	double				x;
 
 	*value = none;
 	if (!c->points.count)
-		return true;
+		return true;		// an empty table's offset may be anything
+	points = (const kpm_point_t *)(p->module.image + c->points.offset);
 	if (c->points.count == 1)
 	{
 		*value = points[0].y;

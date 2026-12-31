@@ -496,6 +496,7 @@ static void Movelevel_KeepLocal (const movecode_local_t *local, int mode)
 	int			count;
 
 	w->has = local != NULL;
+	w->mode = mode;
 	if (!local)
 		return;
 	count = local->floats + local->ints;
@@ -506,7 +507,6 @@ static void Movelevel_KeepLocal (const movecode_local_t *local, int mode)
 		w->local.words = Z_Malloc (count * (int)sizeof(int32_t));
 		w->room = count;
 	}
-	w->mode = mode;
 	w->local.floats = local->floats;
 	w->local.ints = local->ints;
 	memcpy (w->local.words, local->words, (size_t)count * sizeof(int32_t));
