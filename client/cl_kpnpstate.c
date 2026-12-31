@@ -671,14 +671,14 @@ EVENTS AND A DEMO'S STUFFED TEXT
 */
 
 // checks a sound event's KP_sound values (MSG_KpnpSoundAdditions): unknown flag bits are cleared, and a value outside
-// KP_DRAFT_SOUND_1's range becomes 0, so the sound plays without it. Named once a level on the developer console;
+// KP_DRAFT_SOUND_1's range becomes 0, so the sound plays without it. Named once a level on the console;
 // never a protocol error
 static void KS_SoundAdditions (msgk_sound_t *s)
 {
 	if (MSG_KpnpSoundAdditions (s) && !ks_sound_noted)
 	{
 		ks_sound_noted = true;
-		Com_DPrintf ("kp.sound: KP_sound values out of range are left out of this level's sounds\n");
+		Com_Printf ("kp.sound: KP_sound values out of range are left out of this level's sounds\n");
 	}
 }
 
