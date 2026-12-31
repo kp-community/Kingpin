@@ -339,25 +339,25 @@ enum
 	X (R, play_flags, "KP_sound.flags", KPNP_CT_U32, play_flags, MSGK_UINT, 0, 0)
 
 // one of a table's column stops, and one column's alignment
-#define	MSGK_COLUMN(X, R, n)	X (R, column_##n, "KP_column." #n, KPNP_CT_I16, column_x[n], MSGK_SINT, 0, 0)
-#define	MSGK_COLUMN_ALIGN(X, R, n)	X (R, column_align_##n, "KP_column_align." #n, KPNP_CT_U8, column_align[n], \
+#define	MSGK_COLUMN(X, R, n)	X (R, column_##n, "KP_hud.column." #n, KPNP_CT_I16, column_x[n], MSGK_SINT, 0, 0)
+#define	MSGK_COLUMN_ALIGN(X, R, n)	X (R, column_align_##n, "KP_hud.column_align." #n, KPNP_CT_U8, column_align[n], \
 	MSGK_UINT, 0, 0)
 
 // KP_hud_element (game/kp_hud.h): an element as the game set it; kind 0 removes it
 #define MSGK_HUDELEM_FIELDS(X, R) \
-	X (R, id, "KP_id", KPNP_CT_U32, id, MSGK_UINT, 0, 0) \
-	X (R, kind, "KP_kind", KPNP_CT_U8, kind, MSGK_UINT, 0, 0) \
-	X (R, anchor, "KP_anchor", KPNP_CT_U8, anchor, MSGK_UINT, 0, 0) \
-	X (R, x, "KP_x", KPNP_CT_I32, x, MSGK_SINT, 0, 0) \
-	X (R, y, "KP_y", KPNP_CT_I32, y, MSGK_SINT, 0, 0) \
-	X (R, width, "KP_width", KPNP_CT_U32, width, MSGK_UINT, 0, 0) \
-	X (R, height, "KP_height", KPNP_CT_U32, height, MSGK_UINT, 0, 0) \
-	X (R, depth, "KP_depth", KPNP_CT_U32, depth, MSGK_UINT, 0, 0) \
-	X (R, colour, "KP_colour", KPNP_CT_U32, colour, MSGK_UINT, 0, 0) \
-	X (R, align, "KP_align", KPNP_CT_U8, align, MSGK_UINT, 0, 0) \
-	X (R, text_scale, "KP_text_scale", KPNP_CT_U32, text_scale, MSGK_UINT, 0, 0) \
-	X (R, flags, "KP_flags", KPNP_CT_U32, flags, MSGK_UINT, 0, 0) \
-	X (R, picture, "KP_picture", KPNP_CT_U32, picture, MSGK_INDEX, MSGK_T_IMAGES, 0) \
+	X (R, id, "KP_hud.id", KPNP_CT_U32, id, MSGK_UINT, 0, 0) \
+	X (R, kind, "KP_hud.kind", KPNP_CT_U8, kind, MSGK_UINT, 0, 0) \
+	X (R, anchor, "KP_hud.anchor", KPNP_CT_U8, anchor, MSGK_UINT, 0, 0) \
+	X (R, x, "KP_hud.x", KPNP_CT_I32, x, MSGK_SINT, 0, 0) \
+	X (R, y, "KP_hud.y", KPNP_CT_I32, y, MSGK_SINT, 0, 0) \
+	X (R, width, "KP_hud.width", KPNP_CT_U32, width, MSGK_UINT, 0, 0) \
+	X (R, height, "KP_hud.height", KPNP_CT_U32, height, MSGK_UINT, 0, 0) \
+	X (R, depth, "KP_hud.depth", KPNP_CT_U32, depth, MSGK_UINT, 0, 0) \
+	X (R, colour, "KP_hud.colour", KPNP_CT_U32, colour, MSGK_UINT, 0, 0) \
+	X (R, align, "KP_hud.align", KPNP_CT_U8, align, MSGK_UINT, 0, 0) \
+	X (R, text_scale, "KP_hud.text_scale", KPNP_CT_U32, text_scale, MSGK_UINT, 0, 0) \
+	X (R, flags, "KP_hud.flags", KPNP_CT_U32, flags, MSGK_UINT, 0, 0) \
+	X (R, picture, "KP_hud.picture", KPNP_CT_U32, picture, MSGK_INDEX, MSGK_T_IMAGES, 0) \
 	MSGK_COLUMN (X, R, 0) \
 	MSGK_COLUMN (X, R, 1) \
 	MSGK_COLUMN (X, R, 2) \
@@ -377,11 +377,11 @@ enum
 
 // KP_hud_content: a slot of an element, its text and its number as the server holds them
 #define MSGK_HUDCONTENT_FIELDS(X, R) \
-	X (R, id, "KP_id", KPNP_CT_U32, id, MSGK_UINT, 0, 0) \
-	X (R, slot, "KP_slot", KPNP_CT_U32, slot, MSGK_UINT, 0, 0) \
-	X (R, source, "KP_source", KPNP_CT_U32, source, MSGK_UINT, 0, 0) \
-	X (R, number, "KP_number", KPNP_CT_I32, number, MSGK_SINT, 0, 0) \
-	X (R, text, "KP_text", KPNP_CT_BYTES, text, MSGK_BYTES, KP_HUD_TEXT_MAX, 0)
+	X (R, id, "KP_hud.id", KPNP_CT_U32, id, MSGK_UINT, 0, 0) \
+	X (R, slot, "KP_hud.slot", KPNP_CT_U32, slot, MSGK_UINT, 0, 0) \
+	X (R, source, "KP_hud.source", KPNP_CT_U32, source, MSGK_UINT, 0, 0) \
+	X (R, number, "KP_hud.number", KPNP_CT_I32, number, MSGK_SINT, 0, 0) \
+	X (R, text, "KP_hud.text", KPNP_CT_BYTES, text, MSGK_BYTES, KP_HUD_TEXT_MAX, 0)
 
 // X (row, the class's number, kind, name)
 #define MSGK_CLASSES(X) \

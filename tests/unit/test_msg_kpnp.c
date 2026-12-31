@@ -2536,13 +2536,15 @@ the HUD elements (game/kp_hud.h): the classes, the rows, the HELLO offer
 static void test_hud_classes (void)
 {
 	static const char		elem_expect[] =
-		"KP_id:0.0.0,KP_kind:0.0.0,KP_anchor:0.0.0,KP_x:0.1.0,KP_y:0.1.0,KP_width:0.0.0,KP_height:0.0.0,"
-		"KP_depth:0.0.0,KP_colour:0.0.0,KP_align:0.0.0,KP_text_scale:0.0.0,KP_flags:0.0.0,KP_picture:0.4.3,"
-		"KP_column.0:0.1.0,KP_column.1:0.1.0,KP_column.2:0.1.0,KP_column.3:0.1.0,KP_column.4:0.1.0,"
-		"KP_column.5:0.1.0,KP_column.6:0.1.0,KP_column.7:0.1.0,KP_column_align.0:0.0.0,KP_column_align.1:0.0.0,"
-		"KP_column_align.2:0.0.0,KP_column_align.3:0.0.0,KP_column_align.4:0.0.0,KP_column_align.5:0.0.0,"
-		"KP_column_align.6:0.0.0,KP_column_align.7:0.0.0";
-	static const char		content_expect[] = "KP_id:0.0.0,KP_slot:0.0.0,KP_source:0.0.0,KP_number:0.1.0,KP_text:2.0.1023";
+		"KP_hud.id:0.0.0,KP_hud.kind:0.0.0,KP_hud.anchor:0.0.0,KP_hud.x:0.1.0,KP_hud.y:0.1.0,KP_hud.width:0.0.0,"
+		"KP_hud.height:0.0.0,KP_hud.depth:0.0.0,KP_hud.colour:0.0.0,KP_hud.align:0.0.0,KP_hud.text_scale:0.0.0,"
+		"KP_hud.flags:0.0.0,KP_hud.picture:0.4.3,KP_hud.column.0:0.1.0,KP_hud.column.1:0.1.0,KP_hud.column.2:0.1.0,"
+		"KP_hud.column.3:0.1.0,KP_hud.column.4:0.1.0,KP_hud.column.5:0.1.0,KP_hud.column.6:0.1.0,"
+		"KP_hud.column.7:0.1.0,KP_hud.column_align.0:0.0.0,KP_hud.column_align.1:0.0.0,KP_hud.column_align.2:0.0.0,"
+		"KP_hud.column_align.3:0.0.0,KP_hud.column_align.4:0.0.0,KP_hud.column_align.5:0.0.0,"
+		"KP_hud.column_align.6:0.0.0,KP_hud.column_align.7:0.0.0";
+	static const char		content_expect[] =
+		"KP_hud.id:0.0.0,KP_hud.slot:0.0.0,KP_hud.source:0.0.0,KP_hud.number:0.1.0,KP_hud.text:2.0.1023";
 	const kpnp_class_desc	*desc;
 	kpnp_class_desc			four[4];
 	size_t					num;

@@ -168,8 +168,8 @@ static void test_shown (void)
 	TEST_CHECK (t->Shown (0, KP_HUD_KIND_TEXT) == KP_HUD_OK && t->Shown (0, KP_HUD_KIND_BAR) == KP_HUD_NOT_SHOWN);
 }
 
-// Set: the id, the element and its size, then the element's rules against the level's image table; the set answers
-// the rest
+// Set: the id, the element and its size, then the element's rules against the level's image table, with the flags it
+// does not know dropped; the set answers the rest
 static void test_set (void)
 {
 	const kp_hud_draft1_t	*t = Table ();
@@ -182,8 +182,11 @@ static void test_set (void)
 	TEST_CHECK (fake_hud_calls == 0);
 
 	fake_hud_element_rule = KP_HUD_OK;
+	e.flags = KP_HUD_FLAGS | 0x80u;		// (a flag this server does not know: dropped)
+	TEST_CHECK (t->Set (0, INT32_MAX, &e) == KP_HUD_OK && fake_hud_last.element.flags == KP_HUD_FLAGS);
+	e.flags = 0;
 	TEST_CHECK (t->Set (0, INT32_MAX, &e) == KP_HUD_OK);
-	TEST_CHECK (fake_hud_calls == 1 && !strcmp (fake_hud_last.name, "element") && fake_hud_last.id == INT32_MAX);
+	TEST_CHECK (fake_hud_calls == 2 && !strcmp (fake_hud_last.name, "element") && fake_hud_last.id == INT32_MAX);
 	fake_hud_answer = KP_HUD_NO_ROOM;
 	TEST_CHECK (t->Set (0, 0, &e) == KP_HUD_NO_ROOM);
 	fake_hud_answer = KP_HUD_NOT_SHOWN;		// (a kind outside the room)

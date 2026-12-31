@@ -41,7 +41,7 @@ static int32_t KP_EXT_CALL SVH_Shown (int32_t client, int32_t kind)
 }
 
 // reads the members of the library's element that lie within both its size and this server's record, the rest as
-// zero (game/kp_hud.h)
+// zero, and drops the flag bits this server does not know (game/kp_hud.h)
 static int32_t KP_EXT_CALL SVH_Set (int32_t client, int32_t id, const kp_hud_element_t *element)
 {
 	int					status;
@@ -55,6 +55,7 @@ static int32_t KP_EXT_CALL SVH_Set (int32_t client, int32_t id, const kp_hud_ele
 	memset (&e, 0, sizeof(e));
 	memcpy (&e, element, (size_t)element->size < sizeof(e) ? (size_t)element->size : sizeof(e));
 	e.size = (int32_t)sizeof(e);
+	e.flags &= KP_HUD_FLAGS;
 	if (HUD_ElementRule (&e, SV_TableSize (RT_IMAGES)) != KP_HUD_OK)
 		return KP_HUD_BAD_VALUE;
 	return set ? HUD_SetElement (set, id, &e) : status;

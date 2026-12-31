@@ -254,7 +254,7 @@ static kpnp_span Netkpnp_HudOffer (void)
 const kpnp_ext_offer *Netkpnp_Extensions (int offers, size_t *count)
 {
 	// each row is offered when every flag it needs is set, in the rows' order. No extension needs a block of numbers,
-	// and only the client's HUD offer has bytes after its name
+	// and only the client's HUD offer has bytes after its name. The HUD's two rows share a name: a caller sets one
 	static const struct
 	{
 		int				needs;

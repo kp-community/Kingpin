@@ -125,18 +125,20 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //   BAD_VALUE    id below 0; element NULL, or element->size below KP_HUD_ELEMENT_SIZE_MIN; kind not a KP_HUD_KIND_*
 //                value; anchor not a KP_HUD_ANCHOR_* value; x or y outside -KP_HUD_REACH to KP_HUD_REACH; width or
 //                height outside 0 to KP_HUD_REACH; depth outside 0 to KP_HUD_DEPTH_MAX; align not a KP_HUD_ALIGN_*
-//                value; text_scale outside KP_HUD_TEXT_SCALE_MIN to KP_HUD_TEXT_SCALE_MAX; a flag bit not defined
-//                here; picture not 0 for TEXT, TABLE, LAYOUT and NUMBER, not an index from 1 below the size of the
-//                level's image table (kp.images) for PICTURE, and neither 0 nor such an index for BAR; a column_x
-//                outside -KP_HUD_REACH to KP_HUD_REACH; a column_align not a KP_HUD_ALIGN_* value
+//                value; text_scale outside KP_HUD_TEXT_SCALE_MIN to KP_HUD_TEXT_SCALE_MAX; picture not 0 for TEXT,
+//                TABLE, LAYOUT and NUMBER, not an index from 1 below the size of the level's image table (kp.images)
+//                for PICTURE, and neither 0 nor such an index for BAR; a column_x outside -KP_HUD_REACH to
+//                KP_HUD_REACH; a column_align not a KP_HUD_ALIGN_* value
 //   NOT_SHOWN    as Shown, for the element's kind
 //   NO_ROOM      the client's room would be used up (see "Room")
 //   OK           done
 // The record begins with its size and may grow at its end (KP-RFC 0002, Section 4.2): members are added there only,
 // each "none" at zero. The library sets size to sizeof (kp_hud_element_t) as it was built. The server reads the
 // members that lie wholly within both size and the record it was built with, takes the rest of its own record as zero,
-// and ignores what lies past it. A size below KP_HUD_ELEMENT_SIZE_MIN, the record's first size, is refused, a negative
-// one too.
+// and ignores what lies past it. So a server older than a member sets the element without it. A size below
+// KP_HUD_ELEMENT_SIZE_MIN, the record's first size, is refused, a negative one too. flags gains flags under the same
+// name, each on a bit not used before and "none" when clear. Set ignores a flag bit not defined here, as a client does,
+// so a server older than a flag sets the element without it.
 // Text (client, id, slot, text): the slot's text becomes text; "" empties it. The server drops bytes below 32 other
 // than the tab (9) and the newline (10), and byte 127, before it keeps or sends the text.
 //   BAD_CLIENT   as Shown
@@ -201,13 +203,14 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //   nothing. A server lists the name with no bytes when it is active; a client ignores bytes after the name in the
 //   server's.
 // - On a level where the library looked the name up, the server declares two event classes (kind 3), whatever their
-//   numbers: "KP_hud_element", fields KP_id, KP_kind, KP_anchor, KP_x, KP_y, KP_width, KP_height, KP_depth, KP_colour,
-//   KP_align, KP_text_scale, KP_flags, KP_picture (encoding 4 on the registered table "kp.images"), KP_column.0 to
-//   KP_column.7, KP_column_align.0 to KP_column_align.7, every other field an integer of form 0 with no divisor (KP_x,
-//   KP_y, KP_column.N signed); and "KP_hud_content", fields KP_id, KP_slot, KP_source, KP_number (signed) and KP_text
-//   (form 2, encoding 0, at most KP_HUD_TEXT_MAX bytes). An element record is Set's element (KP_kind 0: the element is
-//   removed); a content record is Text's and Value's slot (its text and its number, both, as the server holds them).
-//   For source CLOCK, KP_number is the level's tick (the tick an EVENT carries) the clock counts from.
+//   numbers: "KP_hud_element", fields KP_hud.id, KP_hud.kind, KP_hud.anchor, KP_hud.x, KP_hud.y, KP_hud.width,
+//   KP_hud.height, KP_hud.depth, KP_hud.colour, KP_hud.align, KP_hud.text_scale, KP_hud.flags, KP_hud.picture (encoding
+//   4 on the registered table "kp.images"), KP_hud.column.0 to KP_hud.column.7, KP_hud.column_align.0 to
+//   KP_hud.column_align.7, every other field an integer of form 0 with no divisor (KP_hud.x, KP_hud.y, KP_hud.column.N
+//   signed); and "KP_hud_content", fields KP_hud.id, KP_hud.slot, KP_hud.source, KP_hud.number (signed) and KP_hud.text
+//   (form 2, encoding 0, at most KP_HUD_TEXT_MAX bytes). An element record is Set's element (KP_hud.kind 0: the element
+//   is removed); a content record is Text's and Value's slot (its text and its number, both, as the server holds them).
+//   For source CLOCK, KP_hud.number is the level's tick (the tick an EVENT carries) the clock counts from.
 //   The server sends them only on a connection where the extension is active, in stream 0, removals first, then
 //   elements, then slots, within the room the client offered. Every record fits a message of 4096 bytes, the least
 //   max_message 4.5 allows.
@@ -338,7 +341,18 @@ typedef struct kp_hud_draft1_s
 // table, size takes the room of one pointer, and each call one more
 #define KP_HUD_CHECK(name, cond)	typedef char kp_hud_check_##name[(cond) ? 1 : -1]
 
-KP_HUD_CHECK (element_size, sizeof (kp_hud_element_t) == KP_HUD_ELEMENT_SIZE_MIN);
+KP_HUD_CHECK (element_size, sizeof (kp_hud_element_t) == 76);
+KP_HUD_CHECK (element_kind, offsetof (kp_hud_element_t, kind) == 4);
+KP_HUD_CHECK (element_anchor, offsetof (kp_hud_element_t, anchor) == 8);
+KP_HUD_CHECK (element_x, offsetof (kp_hud_element_t, x) == 12);
+KP_HUD_CHECK (element_y, offsetof (kp_hud_element_t, y) == 16);
+KP_HUD_CHECK (element_width, offsetof (kp_hud_element_t, width) == 20);
+KP_HUD_CHECK (element_height, offsetof (kp_hud_element_t, height) == 24);
+KP_HUD_CHECK (element_depth, offsetof (kp_hud_element_t, depth) == 28);
+KP_HUD_CHECK (element_colour, offsetof (kp_hud_element_t, colour) == 32);
+KP_HUD_CHECK (element_align, offsetof (kp_hud_element_t, align) == 36);
+KP_HUD_CHECK (element_text_scale, offsetof (kp_hud_element_t, text_scale) == 40);
+KP_HUD_CHECK (element_flags, offsetof (kp_hud_element_t, flags) == 44);
 KP_HUD_CHECK (element_picture, offsetof (kp_hud_element_t, picture) == 48);
 KP_HUD_CHECK (element_column_x, offsetof (kp_hud_element_t, column_x) == 52);
 KP_HUD_CHECK (element_column_align, offsetof (kp_hud_element_t, column_align) == 68);
