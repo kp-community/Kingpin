@@ -106,6 +106,7 @@ static edict_t			edicts[1 + 8];		// the world and the 8 slots (maxclients), whic
 static game_export_t	game;
 static cvar_t			maxclients_cvar;
 static cmodel_t			map_model, brush_model;
+static cmodel_t			*models[MODEL_INDEX + 1];	// sv.models: none, the map's and the brush model's
 static entity_state_t	snapshot[E_COUNT];		// the ring: the solid entities' states, in edict order
 static cl_world_t		view;
 
@@ -191,6 +192,8 @@ static void build_world (const query_t *q)
 	sv.state = ss_game;
 	VectorSet (map_model.mins, -4096, -4096, -4096);
 	VectorSet (map_model.maxs, 4096, 4096, 4096);
+	sv.models = models;
+	sv.num_models = MODEL_INDEX + 1;
 	sv.models[1] = &map_model;
 	sv.models[MODEL_INDEX] = &brush_model;
 	SV_ClearWorld ();
@@ -217,6 +220,7 @@ static void build_world (const query_t *q)
 	view.first = 0;
 	view.count = E_COUNT - 1;
 	view.models = sv.models;
+	view.num_models = sv.num_models;
 
 	answer (0, q->map);
 	answer (CM_HeadnodeForBox (mins, maxs), q->other);
