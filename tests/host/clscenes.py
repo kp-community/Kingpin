@@ -4344,6 +4344,19 @@ def kpnp_junior_unset() -> Scene:
 
 
 @scene
+def kpnp_flare_again() -> Scene:
+    """Light flares over KPNP: flares 0 and 1 are set before the client loads the level, and flare 0 is set again in
+    the middle of it. Both flares stay: KPNP can set an entry again, and the list does not end there. No twin: protocol
+    32 sends the flares in order, and its list ends at the flare set last."""
+    s = new_kpnp(kpnp_flare_again, twin=False)
+    s.sv(0, "cs", "lightflare", 0, "1 2 160 96 64 24")
+    s.sv(0, "cs", "lightflare", 1, "1 1 200 64 72 16")
+    s.sv(ENTER + 4, "cs", "lightflare", 0, "1 2 160 96 80 24")
+    s.log_never += CLOSED_NORMAL
+    return s
+
+
+@scene
 def kpnp_old_origin() -> Scene:
     """An entity's old origin over KPNP, against the protocol 32 twin: a beam, whose old origin is its other end, moved
     each frame; an entity that teleports with its event, one moved more than 512 units without one, and one spawned
