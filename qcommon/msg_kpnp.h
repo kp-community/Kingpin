@@ -161,9 +161,9 @@ int MSG_KpnpEntryOf (int cs);
 const msgk_table_t *MSG_KpnpTableNamed (const char *name);
 
 // the rows of an entity and the player. wideparts stages the parts as a parts.wide run instead of a parts run. A part run
-// is empty for no parts and a light run for no lights. A reader is false for a run that ends early, runs on after its
-// end or holds more than MAX_MODEL_PARTS parts; it leaves the light bits for CL_SetModelLighting, which needs the
-// client's light table. A reader gives angles from -180 to 180, as protocol 32's reads do.
+// is empty for no parts and a light run for no lights. A reader is false for a run that ends early or runs on after its
+// end; an entity's part count is any byte, read back as it is. A reader leaves the light bits for CL_SetModelLighting,
+// which needs the client's light table, and gives angles from -180 to 180, as protocol 32's reads do.
 void MSG_KpnpEntityRow (msgk_entity_t *row, const entity_state_t *s, qboolean wideparts);
 qboolean MSG_KpnpRowEntity (const msgk_entity_t *row, entity_state_t *s, unsigned *lightbits);
 // an entity row's direction ([PITCH] and [YAW], degrees), which MSG_KpnpEntityRow leaves unset. The reader is true,

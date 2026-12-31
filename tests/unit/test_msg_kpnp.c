@@ -1863,7 +1863,8 @@ static void test_row_shape (void)
 	}
 }
 
-// runs a reader refuses: cut short, a byte after the end, more parts than an entity has, a light run of another length
+// runs a reader refuses: cut short, a byte after the end, a light run of another length. A part count above
+// MAX_MODEL_PARTS is not refused: it is read back as it is
 static void test_refusals (void)
 {
 	static entity_state_t	s, back;
@@ -1890,7 +1891,9 @@ static void test_refusals (void)
 	TEST_CHECK (!MSG_KpnpRowEntity (&bad, &back, &bits));
 	bad = row;
 	bad.parts.data[0] = MAX_MODEL_PARTS + 1;
-	TEST_CHECK (!MSG_KpnpRowEntity (&bad, &back, &bits));
+	TEST_CHECK (MSG_KpnpRowEntity (&bad, &back, &bits) && back.num_parts == MAX_MODEL_PARTS + 1);
+	bad.parts.data[0] = 255;
+	TEST_CHECK (MSG_KpnpRowEntity (&bad, &back, &bits) && back.num_parts == 255);
 	bad = row;
 	bad.parts.len = MSGK_PARTS_MAX + 1;
 	TEST_CHECK (!MSG_KpnpRowEntity (&bad, &back, &bits));
@@ -2122,10 +2125,12 @@ static void test_wide_refusals (void)
 	bad.wparts.len = sizeof(good);
 	TEST_CHECK (MSG_KpnpRowEntity (&bad, &back, &bits) && back.model_parts[0].modelindex == 300);
 
-	TEST_CASE ("a part count past the parts");
+	TEST_CASE ("a part count past the parts, read back as it is");
 	bad = row;
 	bad.wparts.data[0] = MAX_MODEL_PARTS + 1;
-	TEST_CHECK (!MSG_KpnpRowEntity (&bad, &back, &bits));
+	TEST_CHECK (MSG_KpnpRowEntity (&bad, &back, &bits) && back.num_parts == MAX_MODEL_PARTS + 1);
+	bad.wparts.data[0] = 255;
+	TEST_CHECK (MSG_KpnpRowEntity (&bad, &back, &bits) && back.num_parts == 255);
 
 	TEST_CASE ("the player");
 	memset (&ps, 0, sizeof(ps));

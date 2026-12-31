@@ -647,7 +647,7 @@ static uint32_t MSGK_WriteParts (byte *data, qboolean wide, const int *count, co
 	return (uint32_t)sb.cursize;
 }
 
-// reads what MSGK_WriteParts writes
+// reads what MSGK_WriteParts writes. The count is taken as the byte it is: the client asks only whether it is 0
 static qboolean MSGK_ReadParts (uint32_t len, const byte *data, qboolean wide, int *count, model_part_t *parts)
 {
 	sizebuf_t	sb;
@@ -664,7 +664,7 @@ static qboolean MSGK_ReadParts (uint32_t len, const byte *data, qboolean wide, i
 	if (count)
 		*count = MSG_ReadByte (&sb);
 	MSG_ReadModelParts (&sb, parts, wide);
-	return sb.readcount == sb.cursize && (!count || *count <= MAX_MODEL_PARTS);
+	return sb.readcount == sb.cursize;
 }
 
 // fills a row's two part runs: the one the level declares (parts.wide when wide) gets the parts, the other is left empty
