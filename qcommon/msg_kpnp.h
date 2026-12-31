@@ -166,6 +166,9 @@ const msgk_table_t *MSG_KpnpTableNamed (const char *name);
 // which needs the client's light table, and gives angles from -180 to 180, as protocol 32's reads do.
 void MSG_KpnpEntityRow (msgk_entity_t *row, const entity_state_t *s, qboolean wideparts);
 qboolean MSG_KpnpRowEntity (const msgk_entity_t *row, entity_state_t *s, unsigned *lightbits);
+// whether each of the MAX_MODEL_PARTS parts names a model the level has: index 0 (none), or one below models, the
+// entries the level declared for kp.models
+qboolean MSG_KpnpPartsHeld (const model_part_t *parts, int models);
 // an entity row's direction ([PITCH] and [YAW], degrees), which MSG_KpnpEntityRow leaves unset. The reader is true,
 // with both angles taken to -180 to 180, when bit 0 of the set field is on and both angles are finite and within -360
 // to 360; otherwise false with angles 0

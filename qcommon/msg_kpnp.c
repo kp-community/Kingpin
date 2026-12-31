@@ -683,6 +683,22 @@ static void MSGK_StageParts (msgk_parts_t *run, msgk_wparts_t *wrun, qboolean wi
 	}
 }
 
+// whether index names an entry of a table of size entries: 0 (none) always does
+static qboolean MSGK_IndexHeld (int index, int size)
+{
+	return index == 0 || (index > 0 && index < size);
+}
+
+qboolean MSG_KpnpPartsHeld (const model_part_t *parts, int models)
+{
+	int		i;
+
+	for (i = 0; i < MAX_MODEL_PARTS; i++)
+		if (!MSGK_IndexHeld (parts[i].modelindex, models))
+			return false;
+	return true;
+}
+
 // reads whichever run is not empty; a row that holds both is refused
 static qboolean MSGK_UnstageParts (const msgk_parts_t *run, const msgk_wparts_t *wrun, int *count, model_part_t *parts)
 {

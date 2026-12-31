@@ -31,6 +31,7 @@ typedef struct
 {
 	uint32_t			id;			// the server's number for the table
 	const msgk_table_t	*table;
+	int					entries;	// as the level declared it
 } ks_table_t;
 
 static ks_table_t	ks_tables[CLK_MAX_TABLES];
@@ -248,6 +249,7 @@ qboolean CL_KpnpTable (const kpnp_client_event *ev, clk_close_t *why)
 
 	ks_tables[ks_num_tables].id = ev->u.table.id.v;
 	ks_tables[ks_num_tables].table = t;
+	ks_tables[ks_num_tables].entries = (int)ev->u.table.entries;
 	ks_num_tables++;
 	return true;
 }
@@ -397,17 +399,24 @@ static kpnp_result KS_ReadRows (const kpnp_client *client, const kpnp_client_eve
 	return r;
 }
 
-// true when the model (an entity's or the gun's), the sound and every part's model are inside the level's tables
-static qboolean KS_IndexesHeld (int model, int sound, const model_part_t *parts)
+// the entries the level declared for kp.models; 0 when it declared none
+static int KS_ModelsDeclared (void)
 {
 	int		i;
 
+	for (i = 0; i < ks_num_tables; i++)
+		if (ks_tables[i].table->rt == RT_MODELS)
+			return ks_tables[i].entries;
+	return 0;
+}
+
+// true when the model (an entity's or the gun's) and the sound are inside the client's tables, and every part's model
+// is one the level declared for kp.models (or none)
+static qboolean KS_IndexesHeld (int model, int sound, const model_part_t *parts)
+{
 	if ((unsigned)model >= (unsigned)cl.num_models || (unsigned)sound >= (unsigned)cl.num_sounds)
 		return false;
-	for (i = 0; i < MAX_MODEL_PARTS; i++)
-		if ((unsigned)parts[i].modelindex >= (unsigned)cl.num_models)
-			return false;
-	return true;
+	return MSG_KpnpPartsHeld (parts, KS_ModelsDeclared ());
 }
 
 // marks entity number as in this snapshot; true when it was in the last one too. An entity that is back after missing

@@ -62,6 +62,8 @@ See the GNU General Public License for more details.
 //                     (PM_NUM_VALUES, PM_STATE_WORDS) and (3, 16) taken, and over a connection  library_takes_state
 //                     the client holds the player class and reads the declared values and
 //                     words of any bits, zeros for the rest
+//   MSG_KpnpPartsHeld  kp.models of 300: indexes 0, 1, 255, 299 held; 300, -1, INT_MAX,         parts_held
+//                     INT_MIN refused, in each part; none declared: only 0 held
 #include <limits.h>
 #include <stddef.h>
 
@@ -1863,6 +1865,34 @@ static void test_row_shape (void)
 	}
 }
 
+// MSG_KpnpPartsHeld with a kp.models of 300 entries: a part's model index of 0 (none) or below 300 is held, any other
+// refused, in any of the parts; with none declared only 0 is
+static void test_parts_held (void)
+{
+	static const struct
+	{
+		int			models, index;
+		qboolean	held;
+	} cases[] =
+	{
+		{ 300, 0, true }, { 300, 1, true }, { 300, 255, true }, { 300, 299, true },
+		{ 300, 300, false }, { 300, -1, false }, { 300, INT_MAX, false }, { 300, INT_MIN, false },
+		{ 0, 0, true }, { 0, 1, false }
+	};
+	model_part_t	parts[MAX_MODEL_PARTS];
+	size_t			i;
+	int				p;
+
+	for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
+		for (p = 0; p < MAX_MODEL_PARTS; p++)
+		{
+			memset (parts, 0, sizeof(parts));
+			parts[p].modelindex = cases[i].index;
+			TEST_CHECK_ (MSG_KpnpPartsHeld (parts, cases[i].models) == cases[i].held, "models %d, part %d index %d",
+				cases[i].models, p, cases[i].index);
+		}
+}
+
 // runs a reader refuses: cut short, a byte after the end, a light run of another length. A part count above
 // MAX_MODEL_PARTS is not refused: it is read back as it is
 static void test_refusals (void)
@@ -2309,6 +2339,7 @@ TEST_LIST =
 	{ "shape_row", test_shape_row },
 	{ "row_shape", test_row_shape },
 	{ "refusals", test_refusals },
+	{ "parts_held", test_parts_held },
 	{ "parts_bytes", test_parts_bytes },
 	{ "wide_parts_bytes", test_wide_parts_bytes },
 	{ "wide_rows", test_wide_rows },
