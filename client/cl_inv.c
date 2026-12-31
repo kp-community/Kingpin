@@ -35,25 +35,19 @@ void CL_ParseInventory (void)
 }
 
 
-/*
-================
-Inv_DrawString
-================
-*/
-void Inv_DrawString (int x, int y, char *string)
-{
-	while (*string)
-	{
-		re.DrawNewChar (x, y, *string);
-		x+=8;
-		string++;
-	}
-}
+#define	INV_LINE_HEIGHT	12			// the community patch's line spacing, 1.5 times the original game's 8
+#define	INV_SPREAD_Y	78			// the height, in units from the top, that the patch moves the lines away from
+#define	INV_GLYPH_SCALE	0.6f		// draws the font's 22 unit glyph with a capital about 8 units high
 
-void SetStringHighBit (char *s)
+static const float	inv_text_bright[3] = { 0.88f, 0.88f, 0.88f };
+static const float	inv_text_grey[3] = { 0.59f, 0.59f, 0.59f };
+
+// draws one line of the inventory as the community patch does: in capitals of the hi-res scoreboard font, a character
+// every 8 units
+static void Inv_DrawString (int x, int y, const char *string, const float *color)
 {
-	while (*s)
-		*s++ |= 128;
+	// a capital starts about a unit below the glyph's top
+	Con_DrawText (x, y - 1, string, (int)strlen (string), 8, INV_GLYPH_SCALE, color, true);
 }
 
 /*
@@ -73,7 +67,7 @@ void CL_DrawInventory (void)
 	char	binding[1024];
 	char	*bind;
 	int		selected;
-	int		top;
+	int		top, shown;
 
 	selected = cl.frame.playerstate.stats[STAT_SELECTED_ITEM];
 
@@ -90,24 +84,30 @@ void CL_DrawInventory (void)
 		}
 	}
 
+	// the community patch's place: each line is 1.5 times as far from the height INV_SPREAD_Y as in the original game
+	x = (viddef.width-256)/2*2;
+	y = INV_SPREAD_Y + ((viddef.height-240)/4 - INV_SPREAD_Y) * INV_LINE_HEIGHT / 8;
+
+	// as many items as fit below the two heading lines, at most DISPLAY_ITEMS
+	shown = (viddef.height - y) / INV_LINE_HEIGHT - 2;
+	if (shown > DISPLAY_ITEMS)
+		shown = DISPLAY_ITEMS;
+
 	// determine scroll point
-	top = selected_num - DISPLAY_ITEMS/2;
-	if (num - top < DISPLAY_ITEMS)
-		top = num - DISPLAY_ITEMS;
+	top = selected_num - shown/2;
+	if (num - top < shown)
+		top = num - shown;
 	if (top < 0)
 		top = 0;
-
-	x = (viddef.width-256)/2*2;
-	y = (viddef.height-240)/4;
 
 	// repaint everything next frame
 	SCR_DirtyScreen ();
 
 	re.DrawStretchPic (0, 0, viddef.width, viddef.height, "/pics/backround.tga");
-	Inv_DrawString (x, y, "hotkey ### item");
-	Inv_DrawString (x, y+8, "------ --- ----");
-	y += 16;
-	for (i=top ; i<num && i < top+DISPLAY_ITEMS ; i++)
+	Inv_DrawString (x, y, "hotkey ### item", inv_text_bright);
+	Inv_DrawString (x, y + INV_LINE_HEIGHT, "------ --- ----", inv_text_bright);
+	y += 2 * INV_LINE_HEIGHT;
+	for (i=top ; i<num && i < top+shown ; i++)
 	{
 		item = index[i];
 		// search for a binding
@@ -122,10 +122,8 @@ void CL_DrawInventory (void)
 
 		Com_sprintf (string, sizeof(string), "%6s %3i %s", bind, cl.inventory[item],
 			cl.configstrings[CS_ITEMS+item] );
-		if (item != selected)
-			SetStringHighBit (string);
-		Inv_DrawString (x, y, string);
-		y += 8;
+		Inv_DrawString (x, y, string, item == selected ? inv_text_bright : inv_text_grey);
+		y += INV_LINE_HEIGHT;
 	}
 
 	CL_DrawInventoryPlayerModel ();

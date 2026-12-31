@@ -688,17 +688,17 @@ def layout_1080(f: Callable[[], Scene], hudsize: int) -> Scene:
 
 @scene
 def layout_classic_1080() -> Scene:
-    """At 1920x1080 with hudsize -1 (classic), the layout and the inventory are drawn at the default HUD size's scale,
-    1080 / 840 (about 1.286), and placed in that scale's virtual screen of 1493x840 (xv counts from its centre). The
-    status bar is drawn as in the original game, at scale 1. In the null renderer's 2D section the scale is set before
-    the layout's characters and set back to 1 after the inventory."""
+    """At 1920x1080 with hudsize -1 (classic), the layout is drawn at the default HUD size's scale, 1080 / 840 (about
+    1.286), and placed in that scale's virtual screen of 1493x840 (xv counts from its centre); the inventory is drawn at
+    1080 / 600 (1.8), the community patch's size. The status bar is drawn as in the original game, at scale 1. In the
+    null renderer's 2D section the scale is set before each panel and set back to 1 after it."""
     return layout_1080(layout_classic_1080, -1)
 
 
 @scene
 def layout_hud_1080() -> Scene:
-    """At 1920x1080 with hudsize 5, the default, the layout and the inventory are drawn at the HUD's own scale
-    (1080 / 840), with the status bar."""
+    """At 1920x1080 with hudsize 5, the default, the layout is drawn at the HUD's own scale (1080 / 840), with the
+    status bar, and the inventory at 1080 / 600, as at any hudsize."""
     return layout_1080(layout_hud_1080, 5)
 
 

@@ -1335,13 +1335,22 @@ static float SCR_HudScale (void)
 	return SCR_HudScaleAt (hudsize->value);
 }
 
-/* the scale of the panels a game sends (the layout and the inventory): the HUD's scale, except in classic, where
-   they take the default hudsize's scale so that their text grows with the screen */
-static float SCR_PanelScale (void)
+/* the layout's scale: the HUD's, except in classic, where it takes the default hudsize's so that its text grows with
+   the screen */
+static float SCR_LayoutScale (void)
 {
 	if (!SCR_HudClassic () || viddef.height <= 600 || !re.Set2DScale)
 		return SCR_HudScale ();
 	return SCR_HudScaleAt (HUDSIZE_DEFAULT);
+}
+
+/* the inventory's scale: the screen's height / 600 at any hudsize, as in the community patch; 1 up to 600 pixels high
+   and with a renderer that cannot scale 2D */
+static float SCR_InventoryScale (void)
+{
+	if (viddef.height <= 600 || !re.Set2DScale)
+		return 1;
+	return SCR_Clamp2DScale (viddef.height / 600.0f);
 }
 
 /* menusize: 0 = automatic as the community patch (p12): screen height / 600, so the menu lines are 20 pixels apart at
@@ -2618,20 +2627,24 @@ static void SCR_DrawFPS (void)
 		SCR_DrawFPSText (text);
 }
 
-/* draws the panels a game sent, at the panels' scale: the layout while bit 0 of STAT_LAYOUTS is set, the inventory
+/* draws the panels a game sent, each at its own scale: the layout while bit 0 of STAT_LAYOUTS is set, the inventory
    while bit 1 is */
 static void SCR_DrawPanels (void)
 {
 	int		shown = cl.frame.playerstate.stats[STAT_LAYOUTS];
 
-	if (!(shown & 3))
-		return;
-	SCR_ScaleBegin (SCR_PanelScale ());
 	if (shown & 1)
+	{
+		SCR_ScaleBegin (SCR_LayoutScale ());
 		SCR_ExecuteLayoutString (cl.layout, (int)scr_hud->value);
+		SCR_HudEnd ();
+	}
 	if (shown & 2)
+	{
+		SCR_ScaleBegin (SCR_InventoryScale ());
 		CL_DrawInventory ();
-	SCR_HudEnd ();
+		SCR_HudEnd ();
+	}
 }
 
 /*
