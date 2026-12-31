@@ -18,7 +18,7 @@ See the GNU General Public License for more details.
  *   info:  move.stuck when a step ends in a solid, the module fails it, or the player asks to move and stays put for
  *          MOVEWATCH_BLOCKED_MSEC; move.free at the first step that gets out.
  *   debug: move.set (the position jumped), move.crash (a sudden stop), move.sample (once a second), and move.trail (the
- *          player's recent path) after each logged stuck, set and crash.
+ *          player's recent path) after each logged stuck, set and crash and after the player's mark.
  * Each watched step costs one position test. The players' documentation lists the events' keys (problem reports).
  *
  * Include qcommon.h before this header: it needs qcommon.h's types.
@@ -62,6 +62,9 @@ typedef struct
 	float			origin[3];		// where the step ended
 	float			speed;			// its speed, units a second
 	unsigned char	type, ground;	// its movement type, and whether it ended on the ground
+	float			yaw;			// the player's heading, in degrees
+	char			keys[4];		// the directions the command asked for: F or B, R or L, U or D; "-" for none
+	unsigned char	buttons;		// the command's buttons
 } movewatch_trail_t;
 
 // what the watch keeps of a player (client_t.movewatch): all zero with the slot
@@ -165,6 +168,11 @@ qboolean	Movewatch_Ends (movewatch_stuck_t open, movewatch_stuck_t why, qboolean
 
 // why's name in the log: "solid", "held" or "blocked"
 const char	*Movewatch_StuckName (movewatch_stuck_t why);
+
+// logs who's move.trail: an entry for each server frame of the last MOVEWATCH_TRAIL_MSEC up to who->frame; why names
+// the event it follows. The oldest entries are dropped if the text is too long (cut=1). Logs nothing before who's
+// first watched step of the level
+void		Movewatch_Trail (const movewatch_player_t *who, const char *why);
 
 // writes into buf the keys that start each of who's events, which match the event to the other logs' lines, and returns
 // buf; a buffer of MOVEWATCH_KEYS bytes is always large enough
