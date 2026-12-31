@@ -227,81 +227,6 @@ image_t *R_TextureAnimation (const mtexinfo_t *tex, const entity_t *ent)
 	return tex->image;
 }
 
-#if 0
-/*
-=================
-WaterWarpPolyVerts
-
-Mangles the x and y coordinates in a copy of the poly
-so that any drawing routine can be water warped
-=================
-*/
-glpoly_t *WaterWarpPolyVerts (glpoly_t *p)
-{
-	int		i;
-	float	*v, *nv;
-	static byte	buffer[1024];
-	glpoly_t *out;
-
-	out = (glpoly_t *)buffer;
-
-	out->numverts = p->numverts;
-	v = p->verts[0];
-	nv = out->verts[0];
-	for (i=0 ; i<p->numverts ; i++, v+= VERTEXSIZE, nv+=VERTEXSIZE)
-	{
-		nv[0] = v[0] + 4*sin(v[1]*0.05+r_newrefdef.time)*sin(v[2]*0.05+r_newrefdef.time);
-		nv[1] = v[1] + 4*sin(v[0]*0.05+r_newrefdef.time)*sin(v[2]*0.05+r_newrefdef.time);
-
-		nv[2] = v[2];
-		nv[3] = v[3];
-		nv[4] = v[4];
-		nv[5] = v[5];
-		nv[6] = v[6];
-	}
-
-	return out;
-}
-
-/*
-================
-DrawGLWaterPoly
-
-Warp the vertex coordinates
-================
-*/
-void DrawGLWaterPoly (glpoly_t *p)
-{
-	int		i;
-	float	*v;
-
-	p = WaterWarpPolyVerts (p);
-	qglBegin (GL_TRIANGLE_FAN);
-	v = p->verts[0];
-	for (i=0 ; i<p->numverts ; i++, v+= VERTEXSIZE)
-	{
-		qglTexCoord2f (v[3], v[4]);
-		qglVertex3fv (v);
-	}
-	qglEnd ();
-}
-void DrawGLWaterPolyLightmap (glpoly_t *p)
-{
-	int		i;
-	float	*v;
-
-	p = WaterWarpPolyVerts (p);
-	qglBegin (GL_TRIANGLE_FAN);
-	v = p->verts[0];
-	for (i=0 ; i<p->numverts ; i++, v+= VERTEXSIZE)
-	{
-		qglTexCoord2f (v[5], v[6]);
-		qglVertex3fv (v);
-	}
-	qglEnd ();
-}
-#endif
-
 /*
 ================
 DrawGLPoly
@@ -793,16 +718,8 @@ static void R_AlphaFace (const rm_wmat_t *mat, qboolean lit, float intensity, rw
 	}
 }
 
-// a translucent warped face, its texture on unit 0, in a bracket of its own
-static void R_DrawAlphaWarped (msurface_t *surf, const image_t *image, const rwface_t *face)
-{
-	GLV_LegacyBegin ("R_DrawAlphaWarped");
-	GL_MBind (GL_TEXTURE0_SGIS, image->texnum);
-	EmitWaterPolys (surf, face);
-	GLV_LegacyEnd ();
-}
-
-// one translucent face, drawn by the path its kind needs; intensity scales an unlit face's colour
+// one translucent face, drawn by the path its kind needs (an unlit one with its texture on unit 0, from the frame stream
+// when it is warped); intensity scales an unlit face's colour
 static void R_DrawAlphaSurface (msurface_t *surf, float intensity)
 {
 	const rm_wmat_t	*mat = surf->texinfo->wmat;
@@ -829,14 +746,15 @@ static void R_DrawAlphaSurface (msurface_t *surf, float intensity)
 	if (!lit)
 		c_brush_polys++;		// a lit face is counted with its lightmap (R_LightmapKind)
 
-	if (surf->flags & SURF_DRAWTURB)
-		R_DrawAlphaWarped (surf, image, &face);
-	else if (lit)
+	if (lit)
 		R_DrawAlphaPassLit (surf, image, &face);
 	else
 	{
 		GL_MBind (GL_TEXTURE0_SGIS, image->texnum);
-		RW_DrawFace (surf, &face);
+		if (surf->flags & SURF_DRAWTURB)
+			EmitWaterPolys (surf, &face);
+		else
+			RW_DrawFace (surf, &face);
 	}
 }
 
@@ -844,7 +762,7 @@ static void R_DrawAlphaSurface (msurface_t *surf, float intensity)
 ================
 DrawTextureChains
 
-The warped faces of the world, on their textures' chains
+The world's opaque warped faces from the frame stream, a texture's chain at a time
 ================
 */
 void DrawTextureChains (void)
@@ -953,12 +871,8 @@ void R_DrawInlineBModel (void)
 			}
 			else if (surf->flags & SURF_DRAWTURB)
 			{
-				// a warped face: fixed function, with unit 1 off and unit 0 active. A lit face drawn before it leaves unit 1
-				// active, and inside another bracket this one does not reset the unit
-				GLV_LegacyBegin ("R_DrawInlineBModel");
-				GL_EnableMultitexture (false);
+				// a warped face from the frame stream, its texture on unit 0
 				R_RenderBrushPoly (surf);
-				GLV_LegacyEnd ();
 			}
 			else if (surf->texinfo->flags & SURF_SKY)
 			{
@@ -1466,15 +1380,14 @@ void R_DrawWorld (void)
 	OVL_Draw ();
 	RW_Flush ();
 
-	// the relief and the warped faces in a legacy bracket, from a white colour and unit 0 GL_REPLACE
+	// the map overlay's relief is fixed function, from a white colour and unit 0 GL_REPLACE
 	GLV_LegacyBegin ("R_DrawWorld");
 	qglColor3f (1, 1, 1);
 	GL_TexEnv (GL_REPLACE);
-
 	OVL_DrawRelief ();
-	DrawTextureChains ();
 	GLV_LegacyEnd ();
 
+	DrawTextureChains ();
 	R_DrawSkyBox ();
 }
 
