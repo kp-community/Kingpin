@@ -39,7 +39,7 @@ void Cmd_AddCommand (char *cmd_name, xcommand_t function) { }
 void Cmd_RemoveCommand (char *cmd_name) { }
 int Cmd_Argc (void) { return 0; }
 char *Cmd_Argv (int arg) { return ""; }
-void Com_PageInMemory (byte *buffer, int size) { }
+void Com_DPrintfArea (int area, char *fmt, ...) { }
 cvar_t *Cvar_ForceSet (char *var_name, char *value) { return NULL; }
 char *FS_Gamedir (void) { return "."; }
 int FS_LoadFile (char *path, void **buffer) { return -1; }
@@ -71,6 +71,7 @@ void S_SetStopAll (void) { }
 void S_SetTrigger (vec3_t origin, int entnum, int entchannel, sfx_t *sfx, float fvol, float attenuation, float timeofs) { }
 void S_SetUpdate (void) { }
 void Z_Free (void *ptr) { }
+void (*snd_fatal) (const char *msg);
 
 static sfx_t	sfx;
 
