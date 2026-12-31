@@ -154,10 +154,7 @@ qboolean CL_PresentEffect (const clpresent_t *p, int i, cleffect_t *out)
 		&& (!CL_PresentSignal (p, &e->gate, &gate) || !(((uint32_t)(int32_t)gate >> e->gate_bit) & 1)))
 		return false;
 	if (!CL_PresentCurve (p, &e->rate, 0, &out->rate))
-	{
-		out->rate = 0;
 		return false;
-	}
 	out->effect = e->effect;
 	VectorCopy (e->point, out->point);
 	return true;

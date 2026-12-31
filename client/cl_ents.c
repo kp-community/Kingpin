@@ -3135,7 +3135,7 @@ void CL_AddEntities (void)
 	CL_AddDLights ();
 	CL_AddLightStyles ();
 	CL_CalcViewValues ();
-	CL_ModuleEffects (module_view.on ? &module_view.present : NULL);
+	CL_ModuleEffects (&module_view.present);
 }
 
 

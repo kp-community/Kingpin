@@ -221,16 +221,17 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  * to shake units on each axis about shake_hz times a second. A trace from the pivot keeps the eye out of the map's
  * walls. The motion is the same at any frame rate.
  *
- * Effects (kpm_effect_t). Each is emitted at point (forward, left and up of the body, which turns with the heading and
- * with the view flags' pitch and roll) at rate emissions a second, while bit gate_bit of the integer signal gate is set
- * (KPM_SIGNAL_NONE: always). KPM_EFFECT_SMOKE is a puff of smoke that rises and fades; KPM_EFFECT_DUST a puff of dust
- * that falls back and fades. Emissions follow a fixed sequence (no random source); a fraction is carried to the next
- * frame while the effect emits, and a frame emits at most what the client's particles can hold.
+ * Effects (kpm_effect_t). Each is emitted at point: forward, left and up of the body, which turns with the heading and
+ * with the view flags' pitch and roll. It emits rate times a second while bit gate_bit of the integer signal gate is
+ * set; with no gate (KPM_SIGNAL_NONE), always. KPM_EFFECT_SMOKE is a puff of smoke that rises and fades;
+ * KPM_EFFECT_DUST a puff of dust that falls back and fades. Nothing about an emission is random: the puffs follow a
+ * fixed sequence. What is left of an emission at the end of a frame counts in the next while the effect goes on
+ * emitting, and a frame emits at most as many puffs as the client has particles.
  *
  * Refused at load, with the module, at the first check that fails; the engine's log names its KPM_PRESENT_* status (the
  * list below). The order is: the local words, the presentation table, then each entry in turn: its mode, its view, its
- * fov, its camera's span, the camera's fields in the order of kpm_camera_t, and its effects. A number "within" a limit
- * may equal it.
+ * fov, its camera's span, the camera's fields in the order of kpm_camera_t, its effects' span, and each effect's
+ * fields in the order of kpm_effect_t. A number "within" a limit may equal it.
  *
  * KP_DRAFT_MOVE_PRESENT_1 is one contract: the declaration of sizeof (kpm_decl_t) bytes and every table, entry size,
  * flag, status and range below. Until a release carries it, it is edited in place, and every entry size is this
@@ -307,8 +308,8 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 										// modes, or the tables together larger than the memory
 #define KPM_PRESENT_BAD_MODE	3		// an entry's mode is not declared, or is in an earlier entry
 #define KPM_PRESENT_BAD_VIEW	4		// a view bit not in KPM_VIEW_ALL, or one on a mode of the engine's
-#define KPM_PRESENT_BAD_SIGNAL	5		// an unknown source, an index outside its source, or not an integer word where one
-										// is needed (an effect's gate)
+#define KPM_PRESENT_BAD_SIGNAL	5		// an unknown source, an index outside its source, or a source that is not an
+										// integer word where one is needed (an effect's gate)
 #define KPM_PRESENT_BAD_CURVE	6		// a point not finite, an x that falls, a y outside the field's range, an input
 										// with fewer than two points or none with two or more, or no points where the
 										// field needs some

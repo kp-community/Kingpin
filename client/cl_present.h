@@ -17,10 +17,10 @@ See the GNU General Public License for more details.
  * module it predicts with (qcommon/kpmovecode.h's presentation).
  *
  * CL_ModulePresent is the one query: the scene (the player's model, the chase camera, the field of view, the effects)
- * reads the frame's presentation from it. It is true only while the module's step is predicted: cl_predict on, the level's
- * module selected (or the local server's), PMF_NO_PREDICTION clear, not a demo. The entry and its tables were checked
- * when the module was loaded; what is read each frame is a signal (CL_PresentCurve), and a signal that cannot be read
- * or is not finite turns off what reads it for the frame.
+ * reads the frame's presentation from it. It is true only while the module's step is predicted: cl_predict on, the
+ * level's module selected (or the local server's), PMF_NO_PREDICTION clear, not a demo. The entry and its tables were
+ * checked when the module was loaded; what is read each frame is a signal (CL_PresentCurve), and a signal that cannot
+ * be read or is not finite turns off what reads it for the frame.
  *
  * client.h comes first: this header needs its types.
  */
@@ -58,8 +58,8 @@ qboolean	CL_ModulePresent (clpresent_t *p);
 // signal. false, with *value fallback, when the signal cannot be read or is not finite
 qboolean	CL_PresentCurve (const clpresent_t *p, const kpm_curve_t *c, float fallback, float *value);
 
-// effect i of p's entry this frame into *out: false (out all 0) when its gate is clear or a signal it reads cannot be
-// read
+// effect i of p's entry at this frame's signals into *out. false, with *out all 0, when its gate's bit is clear or a
+// signal it reads cannot be read
 qboolean	CL_PresentEffect (const clpresent_t *p, int i, cleffect_t *out);
 
 // the value of the count points (x never falling) at x: the first y below the first x, the last y above the last x,

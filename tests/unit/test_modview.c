@@ -12,9 +12,10 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-// unit tests of the effects a movement module's presentation gives off each frame (client/cl_modview.c: CL_ModuleEffects
-// and CL_ModuleViewClear), over the frame's presentation of client/cl_present.c, with fake particle calls that record the
-// puffs and can run out, a fake movelevel for the local words, and a presentation the test builds in a small image
+// unit tests of the effects a movement module's presentation gives off each frame (client/cl_modview.c:
+// CL_ModuleEffects and CL_ModuleViewClear), over the frame's presentation of client/cl_present.c, with fake particle
+// calls that record the puffs and can run out, a fake movelevel for the local words, and a presentation the test builds
+// in a small image
 //
 // The frame time is a quarter of a second, so a rate of 6 is 1.5 emissions a frame, exactly.
 //
@@ -276,7 +277,7 @@ static void test_effects_sequence (void)
 	reset ();
 	TEST_CHECK (frame () == 1);
 	VectorSubtract (puffs[0].org, cl.pred.origin, first);
-	TEST_CHECK (near_vec (puffs[0].org, 112, 202, 299) && near_vec (puffs[0].vel, 6, -9, 12));	// (10, -5, 2) of body
+	TEST_CHECK (near_vec (puffs[0].org, 112, 202, 299) && near_vec (puffs[0].vel, 6, -9, 12));	// point + (2, -3, 1)
 	TEST_CHECK (frame () == 2);
 	TEST_CHECK (near_vec (puffs[1].org, 107, 207, 300) && near_vec (puffs[1].vel, -10, 5, 8));
 	TEST_CHECK (near_vec (puffs[2].org, 111, 209, 298) && near_vec (puffs[2].vel, 3, 11, 15));
@@ -435,14 +436,17 @@ static void test_effects_pool (void)
 	CL_ModuleViewClear ();
 }
 
-// no presentation (NULL), or one with no effects: nothing is emitted and no block is kept
+// no presentation (all 0, as CL_ModulePresent leaves it), or one with no effects: nothing is emitted and no block is
+// kept
 static void test_effects_none (void)
 {
-	int		blocks;
+	clpresent_t	none;
+	int			blocks;
 
 	reset ();
+	memset (&none, 0, sizeof(none));
 	blocks = fake_zone_blocks;
-	CL_ModuleEffects (NULL);
+	CL_ModuleEffects (&none);
 	pres.num_effects = 0;
 	pres.effects = NULL;
 	TEST_CHECK (frame () == 0 && numpuffs == 0);
@@ -454,7 +458,7 @@ static void test_effects_none (void)
 	// the block of a presentation that goes away is let go
 	pres.num_effects = 1;
 	TEST_CHECK (frame () == 1 && fake_zone_blocks == blocks + 1);
-	CL_ModuleEffects (NULL);
+	CL_ModuleEffects (&none);
 	TEST_CHECK (fake_zone_blocks == blocks && numpuffs == 1);
 	TEST_CHECK_ (frame () == 1, "the dropped half came back");
 	CL_ModuleViewClear ();

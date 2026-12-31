@@ -34,10 +34,10 @@ See the GNU General Public License for more details.
 //                     local words of another movement type, none, an index past the copy's counts      curve_local_unreadable
 //                     a record of another movement type, an index past the declared words              curve_record_unreadable
 //                     a signal that is not a number or infinite; an unknown source                     curve_not_finite
-//   CL_PresentEffect  no gate: always true, the kind and point copied, the rate from the curve     effect_no_gate
-//                     the gate's bit (0, 5, 31) set and clear, from a local and a record integer      effect_gate_bits
-//                     a gate that cannot be read: another movement type, none, an index past the
-//                     counts: false, the effect all 0                                                  effect_gate_unreadable
+//   CL_PresentEffect  no gate: always true, the kind and point copied, the rate from the curve         effect_no_gate
+//                     the gate's bit (0, 5, 31) set and clear, from a local and a record integer       effect_gate_bits
+//                     a gate that cannot be read (another movement type, no words, an index past the
+//                     counts): false, the effect all 0                                           effect_gate_unreadable
 //                     the rate: its curve over the signal, below, between and above the points,
 //                     none (0), a signal that cannot be read; the effect picked by its index           effect_rate
 #include <float.h>
@@ -646,7 +646,7 @@ static clpresent_t present_with (const kpm_effect_t *effects, int count)
 	return p;
 }
 
-// an effect of the fake's local words: 2 floats, then the integer word 0, which is bits
+// gives the fake local words: 2 floats, then integer word 0, which holds bits
 static void local_bits (int32_t bits)
 {
 	fake_has_local = true;
@@ -656,13 +656,13 @@ static void local_bits (int32_t bits)
 	fake_words[2] = bits;
 }
 
-// with no gate the effect is always there: its kind, point and rate are the effect's, the gate's bit is not looked at
 // whether every member of an effect is 0
-static qboolean Effect_Zero (const cleffect_t *e)
+static qboolean effect_zero (const cleffect_t *e)
 {
 	return !e->effect && !e->point[0] && !e->point[1] && !e->point[2] && !e->rate;
 }
 
+// with no gate the effect is always there: its kind, point and rate are the effect's, the gate's bit is not looked at
 static void test_effect_no_gate (void)
 {
 	static const kpm_point_t	one[] = { { 0, 12 } };
@@ -725,8 +725,7 @@ static void test_effect_gate_bits (void)
 				if (set)
 					TEST_CHECK (out.effect == KPM_EFFECT_SMOKE && out.rate == 5 && out.point[2] == 3);
 				else
-					TEST_CHECK (out.effect == 0 && out.rate == 0 && out.point[0] == 0 && out.point[1] == 0
-						&& out.point[2] == 0);
+					TEST_CHECK (effect_zero (&out));
 			}
 		}
 }
@@ -750,17 +749,17 @@ static void test_effect_gate_unreadable (void)
 
 	fake_local_mode = MODE + 1;											// the last step was another type's
 	memset (&out, 0xFF, sizeof(out));
-	TEST_CHECK (!CL_PresentEffect (&p, 0, &out) && Effect_Zero (&out));
+	TEST_CHECK (!CL_PresentEffect (&p, 0, &out) && effect_zero (&out));
 	fake_local_mode = MODE;
 
 	fake_has_local = false;												// none at all
 	memset (&out, 0xFF, sizeof(out));
-	TEST_CHECK (!CL_PresentEffect (&p, 0, &out) && Effect_Zero (&out));
+	TEST_CHECK (!CL_PresentEffect (&p, 0, &out) && effect_zero (&out));
 	local_bits (1);
 
 	e.gate.index = 1;													// the copy has one integer word
 	memset (&out, 0xFF, sizeof(out));
-	TEST_CHECK (!CL_PresentEffect (&p, 0, &out) && Effect_Zero (&out));
+	TEST_CHECK (!CL_PresentEffect (&p, 0, &out) && effect_zero (&out));
 	e.gate.index = 0;
 
 	e.gate.source = KPM_SIGNAL_RECORD_INT;
@@ -768,11 +767,11 @@ static void test_effect_gate_unreadable (void)
 	TEST_CHECK (CL_PresentEffect (&p, 0, &out) && out.rate == 5);
 	cl.pred.state.mode = MODE + 1;										// a record of another type
 	memset (&out, 0xFF, sizeof(out));
-	TEST_CHECK (!CL_PresentEffect (&p, 0, &out) && Effect_Zero (&out));
+	TEST_CHECK (!CL_PresentEffect (&p, 0, &out) && effect_zero (&out));
 	cl.pred.state.mode = MODE;
 	e.gate.index = 1;													// the record has one integer word
 	memset (&out, 0xFF, sizeof(out));
-	TEST_CHECK (!CL_PresentEffect (&p, 0, &out) && Effect_Zero (&out));
+	TEST_CHECK (!CL_PresentEffect (&p, 0, &out) && effect_zero (&out));
 }
 
 // the rate is the curve at the signal, held at the first and last y; a curve with a signal that cannot be read gives

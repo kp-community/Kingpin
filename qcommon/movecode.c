@@ -527,12 +527,11 @@ static const mcfield_t	movecode_camera[MCC_COUNT] =
 	[MCC_SHAKE_HZ] = { "shake_hz", offsetof (kpm_camera_t, shake_hz), MCF_NUMBER, 0, FLT_MAX, true, false, MCC_SHAKE },
 };
 
-static const mcfield_t	movecode_effect[] =
+static const mcfield_t	movecode_effect_point[] =
 {
 	{ "point[0]", offsetof (kpm_effect_t, point[0]), MCF_NUMBER, -KPM_MAX_EXTENT, KPM_MAX_EXTENT, false, false, -1 },
 	{ "point[1]", offsetof (kpm_effect_t, point[1]), MCF_NUMBER, -KPM_MAX_EXTENT, KPM_MAX_EXTENT, false, false, -1 },
 	{ "point[2]", offsetof (kpm_effect_t, point[2]), MCF_NUMBER, -KPM_MAX_EXTENT, KPM_MAX_EXTENT, false, false, -1 },
-	{ "rate", offsetof (kpm_effect_t, rate), MCF_CURVE, 0, FLT_MAX, false, true, -1 },
 };
 
 static qboolean MC_PresentFail (mcwalk_t *w, int status, const char *fmt, ...) KP_PRINTF (3, 4);
@@ -591,7 +590,8 @@ static qboolean MC_CheckSpan (mcwalk_t *w, const char *name, const kpm_span_t *s
 	return true;
 }
 
-// signal, named name: a known source, an index within it, and an integer word when integer is set (or none)
+// signal, named name: no source and no index, or a known source and an index within it. With integer set, a source
+// must be an integer word
 static qboolean MC_CheckSignal (mcwalk_t *w, const char *name, const kpm_signal_t *signal, qboolean integer)
 {
 	const kpm_decl_t	*d = &w->m->decl;
@@ -735,24 +735,29 @@ static qboolean MC_CheckMode (mcwalk_t *w, const kpm_present_t *entries, int i)
 	return true;
 }
 
-// effect e, named name: a known kind, its point and rate, and its gate an integer word with a bit 0 to 31 (none: bit 0)
+// effect e, named name, in the order of kpm_effect_t: a known kind, its point, its gate (none with bit 0, or an
+// integer word and a bit 0 to 31) and its rate
 static qboolean MC_CheckEffect (mcwalk_t *w, const char *name, const kpm_effect_t *e)
 {
-	char	field[2 * MC_NAME_MAX];
+	static const mcfield_t	rate = { "rate", 0, MCF_CURVE, 0, FLT_MAX, false, true, -1 };
+	char					field[2 * MC_NAME_MAX];
 
 	if (e->effect != KPM_EFFECT_SMOKE && e->effect != KPM_EFFECT_DUST)
-		return MC_PresentFail (w, KPM_PRESENT_BAD_EFFECT, "%s.effect is %d (%d or %d)", name, e->effect, KPM_EFFECT_SMOKE,
-			KPM_EFFECT_DUST);
-	if (!MC_CheckFields (w, name, movecode_effect, (int)(sizeof(movecode_effect) / sizeof(movecode_effect[0])),
-		(const byte *)e))
+		return MC_PresentFail (w, KPM_PRESENT_BAD_EFFECT, "%s.effect is %d (%d or %d)", name, e->effect,
+			KPM_EFFECT_SMOKE, KPM_EFFECT_DUST);
+	if (!MC_CheckFields (w, name, movecode_effect_point,
+		(int)(sizeof(movecode_effect_point) / sizeof(movecode_effect_point[0])), (const byte *)e))
 		return false;
+
 	snprintf (field, sizeof(field), "%s.gate", name);
-	if (!MC_CheckSignal (w, field, &e->gate, e->gate.source != KPM_SIGNAL_NONE))
+	if (!MC_CheckSignal (w, field, &e->gate, true))
 		return false;
 	if (e->gate_bit < 0 || e->gate_bit > 31 || (e->gate.source == KPM_SIGNAL_NONE && e->gate_bit))
 		return MC_PresentFail (w, KPM_PRESENT_BAD_EFFECT, "%s.gate_bit is %d (0 to 31; 0 without a gate)", name,
 			e->gate_bit);
-	return true;
+
+	snprintf (field, sizeof(field), "%s.rate", name);
+	return MC_CheckCurve (w, field, &rate, &e->rate);
 }
 
 // entry i's effects

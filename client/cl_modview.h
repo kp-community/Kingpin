@@ -14,8 +14,8 @@ See the GNU General Public License for more details.
 */
 /*
  * cl_modview.h: the scene's side of a movement module's presentation (cl_present.h): the mode's chase camera, its
- * field of view and its effects. The camera's motion is cl_camcore.c's; this is the shell around it, which evaluates the module's
- * curves at the frame's signals and traces the camera's eye against the map.
+ * field of view and its effects. The camera's motion is cl_camcore.c's; this is the shell around it, which evaluates
+ * the module's curves at the frame's signals and traces the camera's eye against the map.
  *
  * client.h and cl_present.h come first: this header needs their types.
  */
@@ -31,11 +31,11 @@ qboolean	CL_ModuleChase (const clpresent_t *p, const player_state_t *ps);
 // mode adds none
 float		CL_ModuleFov (const clpresent_t *p, float fov);
 
-// once a frame, from CL_AddEntities after the view is set: the effects of the frame's presentation p (NULL: none this
-// frame), each carrying its fraction of an emission to the next frame
+// once a frame, from CL_AddEntities: emits the effects of the frame's presentation p. What an effect is due beyond its
+// whole puffs counts in the next frame. A p with no effects (all 0 while no module presents) lets that go
 void		CL_ModuleEffects (const clpresent_t *p);
 
-// the level's state ends (CL_ClearState): the camera starts afresh and the effects' carried fractions are let go
+// when the level's state is cleared (CL_ClearState): the camera starts afresh and what the effects are due is let go
 void		CL_ModuleViewClear (void);
 
 #endif

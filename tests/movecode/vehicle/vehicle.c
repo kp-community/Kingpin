@@ -192,7 +192,7 @@ static kpm_trace_sphere_t	wheels[4], head;	// the wheels' sweeps and the bike ri
 static const float	body_mins[3] = { -HALF_WIDTH, -HALF_WIDTH, BOTTOM + CLEARANCE };
 static const float	body_maxs[3] = { HALF_WIDTH, HALF_WIDTH, TOP };
 
-// the local words the step leaves for the engine: floats, then the integer
+// the local words the step leaves for the engine: the floats, then one integer, the contact bits
 enum
 {
 	LW_YAW_RATE, LW_SLIP,
@@ -234,11 +234,12 @@ static const kpm_camera_t	car_camera[] =
 	}
 };
 
-// a wheel's emission, more the more it slips past 0.05: 40 a second at a slip 1 past it
+// a wheel's emissions a second over the slip: none up to 0.05, then 40 for each 1 of slip
 static const kpm_point_t	slip_rate[] = { { 0.05f, 0 }, { 1.05f, 40 } };
 
-// effect of kind at a wheel's point on the body's bottom, while wheel bit touches the ground
-#define WHEEL_EFFECT(kind, x, y, bit)	{ kind, { x, y, BOTTOM }, { KPM_SIGNAL_LOCAL_INT, 0 }, bit, 	CURVE (KPM_SIGNAL_LOCAL, LW_SLIP, slip_rate) }
+// an effect of kind at a wheel's point on the body's bottom, emitted while the wheel's contact bit is set
+#define WHEEL_EFFECT(kind, x, y, bit) \
+	{ kind, { x, y, BOTTOM }, { KPM_SIGNAL_LOCAL_INT, 0 }, bit, CURVE (KPM_SIGNAL_LOCAL, LW_SLIP, slip_rate) }
 
 static const kpm_effect_t	car_smoke[] =
 {
@@ -424,13 +425,14 @@ static void read_state (sim_t *s)
 	s->groundentity = s->wall = 0;
 }
 
-// an axle's sideways force (newtons) from its wheels' sideways and rolling speeds: by the slip angle, at most limit,
-// and never more than half of what stops the sideways speed in dt (mass: the axle's share)
+// an axle's slip angle (radians) from its wheels' sideways and rolling speeds; a rolling speed under 0.5 counts as 0.5
 static double slip_angle (double side, double roll)
 {
 	return v_atan2 (side, roll < -0.5 || roll > 0.5 ? (roll < 0 ? -roll : roll) : 0.5);
 }
 
+// an axle's sideways force (newtons) from its slip angle and its wheels' sideways speed: at most limit, and never more
+// than half of what stops the sideways speed in dt (mass: the axle's share)
 static double tyre (double slip, double side, double limit, double mass, double dt)
 {
 	double	stop = 0.5 * mass * (side < 0 ? -side : side) / dt;

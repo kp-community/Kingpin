@@ -24,21 +24,23 @@ See the GNU General Public License for more details.
 static camstate_t	modview_cam;			// the chase camera's state
 static int			modview_frame = -1;		// the cls.framecount the camera last moved in; -1: never
 
-// each effect's fraction of an emission carried to the next frame, for the entry the block was sized for
+// what the effects keep between frames: the emissions each effect of one table is due (less than one, between
+// frames), and how far the fixed sequence has run
 static struct
 {
-	const kpm_effect_t	*effects;	// the entry's effects table (NULL: none)
-	int					count;
-	double				*due;		// count fractions
-	unsigned			next;		// the next entry of modview_puffs
+	const kpm_effect_t	*effects;	// the table due was made for; NULL: none
+	int					count;		// the table's effects
+	double				*due;		// one for each effect
+	unsigned			next;		// the puffs so far: the next one takes modview_puffs[next modulo its length]
 } modview_carry;
 
-// a puff's place from the effect's point and its velocity, units and units a second: the effects' fixed sequence
+// where a puff starts, from its effect's point (units), and its velocity (units a second)
 typedef struct
 {
 	vec3_t	offset, vel;
 } modview_puff_t;
 
+// the fixed sequence: each puff takes the next entry in turn, so the same frames give the same puffs
 static const modview_puff_t	modview_puffs[] =
 {
 	{ { 2, -3, 1 }, { 6, -9, 12 } },
@@ -163,10 +165,11 @@ void CL_ModuleViewClear (void)
 		Z_Free (modview_carry.due);
 	memset (&modview_carry, 0, sizeof(modview_carry));
 	memset (&modview_cam, 0, sizeof(modview_cam));
-	modview_frame = 0;
+	modview_frame = -1;
 }
 
-// the carried fractions of the count effects of a table, all 0 when the block was sized for another (none: NULL)
+// what each of a table's count effects is due (NULL: the table has none). A table or count other than the last
+// frame's gets a new block, all 0, and the sequence starts again
 static double *CL_ModuleCarry (const kpm_effect_t *effects, int count)
 {
 	if (effects == modview_carry.effects && count == modview_carry.count)
@@ -180,13 +183,14 @@ static double *CL_ModuleCarry (const kpm_effect_t *effects, int count)
 	return modview_carry.due;
 }
 
-// effect e this frame at the point axis turns it to: rate times the frame's time added to its carried fraction, held
-// to the particles the client has, and one emission from the next entry of the fixed sequence for each whole one. The
-// fraction left is carried; a pool that runs out drops it
+// emits effect e this frame at its point, turned by axis. *due grows by the rate times the frame's time, held to the
+// particle pool's size; each whole emission is one puff, and what is left counts in the next frame. A pool that runs
+// out drops what is due
 static void CL_ModuleEmit (const cleffect_t *e, vec3_t axis[3], double *due)
 {
 	const modview_puff_t	*puff;
 	vec3_t					org, pos;
+	qboolean				emitted;
 	int						j, n;
 
 	*due += e->rate * (double)cls.frametime;
@@ -198,7 +202,8 @@ static void CL_ModuleEmit (const cleffect_t *e, vec3_t axis[3], double *due)
 	{
 		puff = &modview_puffs[modview_carry.next++ % (sizeof(modview_puffs) / sizeof(modview_puffs[0]))];
 		VectorAdd (org, puff->offset, pos);
-		if (!(e->effect == KPM_EFFECT_DUST ? CL_DustPuff (pos, puff->vel) : CL_SmokePuff (pos, puff->vel)))
+		emitted = e->effect == KPM_EFFECT_DUST ? CL_DustPuff (pos, puff->vel) : CL_SmokePuff (pos, puff->vel);
+		if (!emitted)
 		{
 			*due = 0;
 			return;
@@ -219,11 +224,6 @@ void CL_ModuleEffects (const clpresent_t *p)
 	double		*due;
 	int			i;
 
-	if (!p)
-	{
-		CL_ModuleCarry (NULL, 0);
-		return;
-	}
 	due = CL_ModuleCarry (p->effects, p->num_effects);
 	if (!due)
 		return;

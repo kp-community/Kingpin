@@ -67,8 +67,8 @@ See the GNU General Public License for more details.
 //                    modes, view bits, signals (source, index in each source's count), curves
 //                    (needed, input for the count, finite, x never falling, equal x), numbers
 //                    (roll, shake_hz with and without a shake), the effects (their span, kind,
-//                    each point's edge, rate curve, gate's source, index and integer word, gate_bit
-//                    with and without a gate), and the first of two faults
+//                    each point's edge, gate's source, index and integer word, gate_bit with and
+//                    without a gate, rate curve), and the first of two faults
 //                    each curve's y at both ends of its range, one float outside it, not a number  present_ranges
 //                    the camera's roll and shake_hz at their edges                                 present_numbers
 //                    the tables added up (a table named twice twice): the memory's size and one   present_sum
@@ -3013,8 +3013,8 @@ static void test_present_refusals (void)
 		{ "rate input speed 2", { FXON, TI (IDX (FXB (1, rate)), 2) },
 			BS EF1 ".rate.input.index is 2 (0 to 1 for source 5)" },
 		{ "rate input a local float", { FXON, TI (SRC (FXB (1, rate)), KPM_SIGNAL_LOCAL) }, NULL },
-		{ "rate input a local float 2", { FXON, TI (SRC (FXB (1, rate)), KPM_SIGNAL_LOCAL), TI (IDX (FXB (1, rate)), 2) },
-			BS EF1 ".rate.input.index is 2 (0 to 1 for source 1)" },
+		{ "rate input a local float 2", { FXON, TI (SRC (FXB (1, rate)), KPM_SIGNAL_LOCAL),
+			TI (IDX (FXB (1, rate)), 2) }, BS EF1 ".rate.input.index is 2 (0 to 1 for source 1)" },
 
 		// an effect's gate: none, or an integer word with a bit 0 to 31
 		{ "no gate", { FXON, TI (FXB (0, gate.source), 0), TI (FXB (0, gate.index), 0), TI (FXB (0, gate_bit), 0) },
@@ -3023,14 +3023,17 @@ static void test_present_refusals (void)
 		{ "local integer 0, bit 0", { FXON, TI (FXB (0, gate.index), 0), TI (FXB (0, gate_bit), 0) }, NULL },
 		{ "record integer 0, bit 7", { FXON, TI (FXB (0, gate.source), KPM_SIGNAL_RECORD_INT),
 			TI (FXB (0, gate.index), 0), TI (FXB (0, gate_bit), 7) }, NULL },
-		{ "the second's gate", { FXON, TI (FXB (1, gate.source), KPM_SIGNAL_LOCAL_INT), TI (FXB (1, gate_bit), 9) }, NULL },
+		{ "the second's gate", { FXON, TI (FXB (1, gate.source), KPM_SIGNAL_LOCAL_INT), TI (FXB (1, gate_bit), 9) },
+			NULL },
 		{ "the second's gate source 7", { FXON, TI (FXB (1, gate.source), 7) }, BS EF1 ".gate.source is 7 (0 to 6)" },
 		{ "gate_bit 32", { FXON, TI (FXB (0, gate_bit), 32) }, BE EF0 ".gate_bit is 32 (0 to 31; 0 without a gate)" },
 		{ "gate_bit -1", { FXON, TI (FXB (0, gate_bit), -1) }, BE EF0 ".gate_bit is -1 (0 to 31; 0 without a gate)" },
-		{ "gate_bit INT32_MIN", { FXON, TI (FXB (0, gate_bit), INT32_MIN) }, BE EF0 ".gate_bit is -2147483648 (0 to 31" },
-		{ "gate_bit INT32_MAX", { FXON, TI (FXB (0, gate_bit), INT32_MAX) }, BE EF0 ".gate_bit is 2147483647 (0 to 31" },
-		{ "no gate, bit 1", { FXON, TI (FXB (0, gate.source), 0), TI (FXB (0, gate.index), 0), TI (FXB (0, gate_bit), 1) },
-			BE EF0 ".gate_bit is 1 (0 to 31; 0 without a gate)" },
+		{ "gate_bit INT32_MIN", { FXON, TI (FXB (0, gate_bit), INT32_MIN) },
+			BE EF0 ".gate_bit is -2147483648 (0 to 31" },
+		{ "gate_bit INT32_MAX", { FXON, TI (FXB (0, gate_bit), INT32_MAX) },
+			BE EF0 ".gate_bit is 2147483647 (0 to 31" },
+		{ "no gate, bit 1", { FXON, TI (FXB (0, gate.source), 0), TI (FXB (0, gate.index), 0),
+			TI (FXB (0, gate_bit), 1) }, BE EF0 ".gate_bit is 1 (0 to 31; 0 without a gate)" },
 		{ "no gate, bit 31", { FXON, TI (FXB (0, gate.source), 0), TI (FXB (0, gate.index), 0),
 			TI (FXB (0, gate_bit), 31) }, BE EF0 ".gate_bit is 31 (0 to 31; 0 without a gate)" },
 		{ "no gate, an index", { FXON, TI (FXB (0, gate.source), 0), TI (FXB (0, gate.index), 1),
@@ -3043,8 +3046,8 @@ static void test_present_refusals (void)
 			BS EF0 ".gate.index is 3 (0 to 2 for source 2)" },
 		{ "gate local integer -1", { FXON, TI (FXB (0, gate.index), -1) },
 			BS EF0 ".gate.index is -1 (0 to 2 for source 2)" },
-		{ "gate record integer 1", { FXON, TI (FXB (0, gate.source), KPM_SIGNAL_RECORD_INT), TI (FXB (0, gate.index), 1) },
-			BS EF0 ".gate.index is 1 (0 to 0 for source 4)" },
+		{ "gate record integer 1", { FXON, TI (FXB (0, gate.source), KPM_SIGNAL_RECORD_INT),
+			TI (FXB (0, gate.index), 1) }, BS EF0 ".gate.index is 1 (0 to 0 for source 4)" },
 		{ "no local integers, gate local integer 1", { FXON, DK (local_ints, 0) },
 			BS EF0 ".gate.index is 1 (0 to -1 for source 2)" },
 		{ "gate a local float", { FXON, TI (FXB (0, gate.source), KPM_SIGNAL_LOCAL), TI (FXB (0, gate.index), 0) },
@@ -3082,14 +3085,16 @@ static void test_present_refusals (void)
 			BE EF0 ".effect is 3" },
 		{ "a point's components in order", { FXON, TF (FXB (0, point[2]), 5000), TF (FXB (0, point[0]), 5000) },
 			BN EF0 ".point[0] is 5000" },
-		{ "a point before the rate", { FXON, TF (FXB (0, point[1]), 5000), TI (PCNT (FXB (0, rate)), 0) },
+		{ "a point before the gate", { FXON, TF (FXB (0, point[1]), 5000), TI (FXB (0, gate.source), 7) },
 			BN EF0 ".point[1] is 5000" },
-		{ "the rate before the gate", { FXON, TI (PCNT (FXB (0, rate)), 0), TI (FXB (0, gate.source), 7) },
-			BC EF0 ".rate has no points" },
-		{ "the rate's input before the gate", { FXON, TI (SRC (FXB (0, rate)), 7), TI (FXB (0, gate.source), 7) },
-			BC EF0 ".rate has 1 points and an input (source 7" },
 		{ "the gate before gate_bit", { FXON, TI (FXB (0, gate.source), 7), TI (FXB (0, gate_bit), 99) },
 			BS EF0 ".gate.source is 7" },
+		{ "the gate before the rate", { FXON, TI (FXB (0, gate.source), 7), TI (PCNT (FXB (0, rate)), 0) },
+			BS EF0 ".gate.source is 7" },
+		{ "gate_bit before the rate", { FXON, TI (FXB (0, gate_bit), 99), TI (PCNT (FXB (0, rate)), 0) },
+			BE EF0 ".gate_bit is 99" },
+		{ "gate_bit before the rate's input", { FXON, TI (FXB (0, gate_bit), 99), TI (SRC (FXB (0, rate)), 7) },
+			BE EF0 ".gate_bit is 99" },
 		{ "effect 0 before effect 1", { FXON, TI (FXB (1, effect), 0), TI (FXB (0, gate_bit), 99) },
 			BE EF0 ".gate_bit is 99" },
 		{ "the camera's numbers before the effects", { FXON, TF (CAMC (roll), 2), TI (FXB (0, effect), 0) },
@@ -3322,7 +3327,7 @@ static void test_present_effects_sum (void)
 	{
 		Pres_Base (&pres);
 		Pres_Span (&Pres_Entry (&pres, T_E0)->effects, 0, room + i, sizeof(kpm_effect_t));
-		Pres_Entry (&pres, T_E0)->effects.offset = 0;
+		Pres_Entry (&pres, T_E0)->effects.offset = 0;	// from the memory's start, where that many fit
 		why[0] = 0;
 		m = Pres_Open (&pres, why, sizeof(why));
 		TEST_CASE_ ("%d effects", room + i);
@@ -3561,7 +3566,8 @@ static void test_present_effects_view (void)
 	TEST_ASSERT (view.present->effects.count == 2 && view.present->effects.size == (int)sizeof(kpm_effect_t));
 	fx = (const kpm_effect_t *)(view.image + view.present->effects.offset);
 	TEST_CHECK (fx == (const kpm_effect_t *)(view.image + PT (T_FX)));
-	TEST_CHECK (fx[0].effect == KPM_EFFECT_SMOKE && fx[0].point[0] == 10 && fx[0].point[1] == -5 && fx[0].point[2] == 2);
+	TEST_CHECK (fx[0].effect == KPM_EFFECT_SMOKE);
+	TEST_CHECK (fx[0].point[0] == 10 && fx[0].point[1] == -5 && fx[0].point[2] == 2);
 	TEST_CHECK (fx[0].gate.source == KPM_SIGNAL_LOCAL_INT && fx[0].gate.index == 1 && fx[0].gate_bit == 5);
 	rate = (const kpm_point_t *)(view.image + fx[0].rate.points.offset);
 	TEST_CHECK (fx[0].rate.points.count == 1 && rate[0].y == 10);
