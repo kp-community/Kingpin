@@ -1631,7 +1631,7 @@ qboolean V_RenderView( float stereo_separation, int eye )
 }
 
 
-// while a module's chase camera marks the aim, where the crosshair is: viewpos's second line
+// viewpos's second line, printed while a module's chase camera marks the aim: where the crosshair is drawn, or off
 static void V_ViewposAim (void)
 {
 	int		x, y;

@@ -96,11 +96,11 @@ static float Cam_Lerp (float a, float b, float u)
 	return a + Cam_Diff (a, b) * u;
 }
 
-// how much of the frame's dt the yaw follows the aim, and moves idle on: all of it when the player aimed, else what is
-// left of the wait; none without CAM_AIM (idle then stays at the wait)
+// the seconds of this frame's dt the yaw follows the aim: all of them when the player aimed, else what is left of the
+// wait, and none without CAM_AIM. It also counts idle on, or holds it at the wait without CAM_AIM
 static float Cam_AimTime (camstate_t *s, const camrules_t *r, const camin_t *in, float dt)
 {
-	float	ta;
+	float	aim_dt;
 
 	if (!(r->on & CAM_AIM))
 	{
@@ -112,19 +112,19 @@ static float Cam_AimTime (camstate_t *s, const camrules_t *r, const camin_t *in,
 		s->idle = 0;
 		return dt;
 	}
-	ta = fminf (fmaxf (r->recenter_wait - s->idle, 0), dt);
+	aim_dt = fminf (fmaxf (r->recenter_wait - s->idle, 0), dt);
 	s->idle = fminf (s->idle + dt, r->recenter_wait);
-	return ta;
+	return aim_dt;
 }
 
-// moves the yaw toward y (the yaw the camera wants) at rate, or toward the aim at aim_rate for the part of the frame the
-// player aims; each follower starts from where its target was at the split. A restart puts the yaw on y (on the aim
-// with CAM_AIM and hold_aim); dt 0 changes nothing
+// moves the yaw toward the aim at aim_rate for the part of the frame the player aims, then toward y (the yaw the camera
+// wants) at rate for the rest. Each part's target runs from where it was at the split. A restart puts the yaw on y (on
+// the aim with CAM_AIM and hold_aim); dt 0 changes nothing
 static void Cam_Yaw (camstate_t *s, const camin_t *in, float y, float rate, qboolean restart)
 {
 	const camrules_t	*r = in->rules;
 	qboolean	on_aim = (r->on & CAM_AIM) && in->hold_aim;
-	float		dt = in->dt, ta, u;
+	float		dt = in->dt, aim_dt, split;
 
 	if (!restart && !(dt > 0))
 		return;
@@ -135,12 +135,12 @@ static void Cam_Yaw (camstate_t *s, const camin_t *in, float y, float rate, qboo
 	}
 	else
 	{
-		ta = Cam_AimTime (s, r, in, dt);
-		u = ta / dt;
-		if (ta > 0)
-			Cam_Follow (s, r->aim_rate, s->aim, Cam_Lerp (s->aim, in->aim, u), ta);
-		if (ta < dt)
-			Cam_Follow (s, rate, ta > 0 ? Cam_Lerp (s->target, y, u) : s->target, y, dt - ta);
+		aim_dt = Cam_AimTime (s, r, in, dt);
+		split = aim_dt / dt;		// the share of the frame before the split
+		if (aim_dt > 0)
+			Cam_Follow (s, r->aim_rate, s->aim, Cam_Lerp (s->aim, in->aim, split), aim_dt);
+		if (aim_dt < dt)
+			Cam_Follow (s, rate, aim_dt > 0 ? Cam_Lerp (s->target, y, split) : s->target, y, dt - aim_dt);
 	}
 	s->look[0] = in->look[0];
 	s->look[1] = in->look[1];

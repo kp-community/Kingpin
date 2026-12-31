@@ -25,7 +25,8 @@ See the GNU General Public License for more details.
 static camstate_t	modview_cam;			// the chase camera's state
 static int			modview_frame = -1;		// the cls.framecount the camera last moved in; -1: never
 
-static float		modview_drawn[MAX_PARSE_ENTITIES][3];	// where the scene draws the frame's entities, in its order
+// where the scene draws each entity of the frame, in the frame's order
+static float		modview_drawn[MAX_PARSE_ENTITIES][3];
 static vec3_t		modview_aim_end;	// where the aim line stops
 static vec3_t		modview_aim_dir;	// the aim line's direction
 static int			modview_aim_frame = -1;	// the cls.framecount the aim line was last traced in; -1: never
@@ -59,9 +60,9 @@ static const modview_puff_t	modview_puffs[] =
 	{ { -4, 0, 1 }, { -12, -1, 11 } },
 };
 
-// the camera's numbers at this frame's signals into r: false when one it needs (the distance, height or a rate) cannot
-// be read. The course, look-ahead and shake are each left out for the frame when their signal cannot be read. The turn
-// to the aim is on when the camera has an aim_rate and cam_aim is 1 or above
+// the camera's numbers at this frame's signals into r: false when the distance, the height or a rate cannot be read.
+// A course, look-ahead or shake whose signal cannot be read is left out for the frame. The turn to the aim is on when
+// the camera has an aim_rate and cam_aim is 1 or above
 static qboolean CL_ModuleCamRules (const clpresent_t *p, camrules_t *r)
 {
 	const kpm_camera_t	*c = p->camera;
@@ -119,9 +120,9 @@ static void CL_ModuleCamIn (const clpresent_t *p, const player_state_t *ps, cons
 	in->hold_aim = cam_aim->value >= 2 || (cl.cmd.buttons & BUTTON_ATTACK);
 }
 
-// the aim line: from the eye along the predicted view's angles (where the game library shoots; the kick is left out)
-// to the first point of the map or of a solid entity other than the player that stops a shot, through what the weapon
-// effects see through, with each entity where the scene draws it; at most MODVIEW_AIM_RANGE long
+// traces the aim line, MODVIEW_AIM_RANGE long, from the eye along the predicted view's angles, which the game shoots
+// along before the weapon's kick. It stops at the map or at a solid entity other than the player, each placed where
+// the scene draws it, and passes through what the weapon effects see through
 static void CL_ModuleAimLine (vec3_t eye)
 {
 	cl_world_t				world;
@@ -166,6 +167,7 @@ qboolean CL_ModuleChase (const clpresent_t *p, const player_state_t *ps)
 	if (!p->camera || !CL_ModuleCamRules (p, &rules))
 		return false;
 	CL_ModuleCamIn (p, ps, &rules, &in);
+	// the dead and the frozen do not aim: their crosshair stays at the view's centre
 	if (ps->pmove.pm_type < PM_DEAD || ps->pmove.pm_type > PM_FREEZE)
 		CL_ModuleAimLine (cl.refdef.vieworg);
 	CL_CamStep (&modview_cam, &in, &out);

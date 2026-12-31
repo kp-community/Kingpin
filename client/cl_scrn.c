@@ -2679,10 +2679,10 @@ static int SCR_SkinTeamChar (int client)
 ==================
 SCR_DrawCrosshairName
 
-Kingpin addition: finds the player entity nearest the crosshair
-(within 2048 units, in the view cone, not hidden behind a wall) and prints its
-name as "( name )" at the bottom centre, in red for an enemy, green for a team
-mate (team compared by the skin string), grey when teams are not in use.
+Kingpin addition: finds the nearest player in a cone about the view's direction, or about the aim while a module's
+chase camera marks it (within 2048 units, not hidden behind a wall), and prints its name as "( name )" where
+crosshairnames says, in red for an enemy, green for a team mate (team compared by the skin string), grey when teams
+are not in use.
 ==================
 */
 void SCR_DrawCrosshairName (void)

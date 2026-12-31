@@ -136,7 +136,7 @@ typedef struct
 	qboolean	visible;	// with marked: the aim point is in front of the view and inside it
 	float		mark[2];	// with visible: the aim point on the screen, pixels
 	vec3_t		forward;	// with marked: the aim's direction
-} claim_t;
+} cl_aim_t;
 
 //
 // the client_state_t structure is wiped completely at every
@@ -184,7 +184,7 @@ typedef struct
 	refdef_t	refdef;
 
 	vec3_t		v_forward, v_right, v_up;	// set when refdef.angles is set
-	claim_t		aim;		// the frame's aim, set by the scene when it rebuilds the view (cl_modview.c); read by
+	cl_aim_t	aim;		// the frame's aim, set by the scene when it rebuilds the view (cl_modview.c); read by
 							// the crosshair
 
 	//

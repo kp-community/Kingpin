@@ -39,8 +39,8 @@ void		CL_ModuleEffects (const clpresent_t *p, const vec3_t origin);
 // when the level's state is cleared (CL_ClearState): the camera starts afresh and what the effects are due is let go
 void		CL_ModuleViewClear (void);
 
-// from V_RenderView when it rebuilds the view, after V_AdjustFov: cl.aim, the crosshair's place while the module's
-// chase camera draws (marked false otherwise). A paused frame keeps the last one, as it keeps the view
+// sets cl.aim, the crosshair's place while the module's chase camera draws (marked false otherwise). V_RenderView
+// calls it after V_AdjustFov when it rebuilds the view; a paused frame keeps the last one, as it keeps the view
 void		CL_ModuleAimMark (void);
 
 #endif
