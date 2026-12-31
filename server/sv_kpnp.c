@@ -33,6 +33,7 @@ sv_kpnp_null.c stands in for this file in a build without libkpnp.
 #include "../qcommon/movecode.h"
 #include "../qcommon/movelevel.h"
 #include "../qcommon/kpmovecode.h"
+#include "../qcommon/sha256.h"
 #include "kpnp/codec/negotiate.h"
 
 #define	SVK_HELLO_MS		10000				// an accepted client whose HELLO has not arrived by then is closed
@@ -1169,9 +1170,8 @@ static int SVK_ManifestEntries (int n)
 	return left_out;
 }
 
-// the level's kpnp.manifest event: what it declares, what it left out (a path a client refuses; a path too long, no
-// room, a file that cannot be read), the time the list took to make, its files' hashes included, and whether other
-// machines may join (remote=0: no list is made)
+// the level's kpnp.manifest event: what the list declares and leaves out, the time it took to make (its files' hashes
+// included), the method this CPU hashes with, and whether other machines may join (remote=0: no list is made)
 static void SVK_LogManifest (int left_path, int left_out, double seconds)
 {
 	uint64_t	bytes = 0;
@@ -1185,8 +1185,8 @@ static void SVK_LogManifest (int left_path, int left_out, double seconds)
 		in_band += (svk_entries[i].flags & KPNP_MANIFEST_IN_BAND) != 0;
 	}
 	KPLOG (LA_NET, LL_INFO, "kpnp.manifest", "map=%s entries=%d bytes=%llu in_band=%d left_out_path=%d left_out=%d "
-		"hash_ms=%d remote=%d", KPLog_Q (svk_decl.map), svk_num_entries, (unsigned long long)bytes, in_band, left_path,
-		left_out, (int)(seconds * 1000.0 + 0.5), svk_remote ? 1 : 0);
+		"hash_ms=%d hash_method=%s remote=%d", KPLog_Q (svk_decl.map), svk_num_entries, (unsigned long long)bytes, in_band,
+		left_path, left_out, (int)(seconds * 1000.0 + 0.5), SHA256_MethodName (SHA256_BestMethod ()), svk_remote ? 1 : 0);
 }
 
 // the server's movement module as an entry of its own, declared after the level's list and numbered on from it: under the
