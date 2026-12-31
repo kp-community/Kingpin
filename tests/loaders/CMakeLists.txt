@@ -101,6 +101,9 @@ set_tests_properties(loader.cases PROPERTIES LABELS "loader;generated" FIXTURES_
 set_tests_properties(loader.selftest loader.coverage PROPERTIES LABELS "loader;generated;selftest"
 	FIXTURES_REQUIRED loader_cases)
 set_tests_properties(loader.selftest PROPERTIES RESOURCE_LOCK loader_cmap_cache COST 30)
+# a WorkerPool's worker (pool.py, the self-test's pool) stops when the program that started it is killed
+add_test(NAME loader.pool COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/test_pool.py")
+set_tests_properties(loader.pool PROPERTIES LABELS "loader;selftest" TIMEOUT 60)
 
 # the header and lump facts of every map case, in both layouts, and of its QBSP twin (run.py bspfacts); the sanitizers stop on
 # undefined behaviour here as in unit.bsplump
