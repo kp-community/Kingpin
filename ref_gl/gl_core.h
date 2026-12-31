@@ -230,6 +230,7 @@ extern void   (APIENTRY *qglDisableVertexAttribArray) (GLuint index);
 extern void   (APIENTRY *qglVertexAttribPointer) (GLuint index, GLint size, GLenum type, GLboolean normalized, GLsizei stride, const void *pointer);
 extern void   (APIENTRY *qglGetVertexAttribiv) (GLuint index, GLenum pname, GLint *params);
 extern void   (APIENTRY *qglMultiDrawElements) (GLenum mode, const GLsizei *count, GLenum type, const void *const *indices, GLsizei drawcount);
+extern void   (APIENTRY *qglMultiDrawArrays) (GLenum mode, const GLint *first, const GLsizei *count, GLsizei drawcount);
 
 extern void   (APIENTRY *qglActiveTexture) (GLenum);
 extern void   (APIENTRY *qglGetIntegeri_v) (GLenum, GLuint, GLint *);	// the audit's read of indexed bindings
@@ -453,15 +454,16 @@ void GLV_Draw       (GLenum mode, int count, GLenum index_type, const glbuf_t *i
 																			// draws (ibo NULL: glDrawArrays from index_offset) from the layer's
 																			// vertex array or, inside a bracket, vertex array 0; a GLSL 3.30
 																			// program gets the frame block and kp_Model committed first
-// several runs of one index buffer, for GLV_MultiDraw
+// several runs of one buffer, for GLV_MultiDraw
 typedef struct {
-	const GLsizei		*counts;	// indices in each run
-	const void *const	*offsets;	// each run's first index, a byte offset into the index buffer
+	const GLsizei		*counts;	// indices in each run, or vertices without an index buffer
+	const void *const	*offsets;	// with an index buffer: each run's first index, a byte offset into it
+	const GLint			*firsts;	// without one: each run's first vertex
 	int					num_runs;
 } glvruns_t;
 void GLV_MultiDraw  (GLenum mode, GLenum index_type, const glbuf_t *ibo, const glvruns_t *runs);
-																			// draws the runs of ibo in one call, set up and checked
-																			// as GLV_Draw's draw
+																			// draws the runs in one call (ibo NULL: glMultiDrawArrays),
+																			// set up and checked as GLV_Draw's draw
 void GLV_Reset      (void);													// no program; in a compatibility context also vertex array 0
 																			// with no arrays and no buffers bound
 void GLV_Shutdown   (void);													// GLC_Shutdown, after GLV_Reset: deletes the layer's vertex array

@@ -404,7 +404,7 @@ typedef enum {
 typedef struct
 {
 	rwfacekind_t	kind;
-	float			colour[4];		// RW_DrawFace clamps each part to 0..1; not a number gives 0
+	float			colour[4];		// each part clamped to 0..1 when drawn; not a number gives 0
 	GLenum			alpha_func;		// GL_GREATER or GL_GEQUAL; 0: no alpha test
 	float			alpha_ref;		// what alpha_func compares the face's alpha with
 } rwface_t;
@@ -412,10 +412,24 @@ void RW_DrawFace (const msurface_t *surf, const rwface_t *face);
 		// draws surf from the world's buffers as face says. The caller binds its texture on unit 0 and, for
 		// RW_FACE_LIT, its lightmap page on unit 1. Draws nothing for a surface the buffers do not hold
 void RW_AlphaTest (GLenum func, float ref);	// the alpha test of the faces drawn or deferred next (a fence's); func 0: none
-qboolean RW_DrawReflection (const msurface_t *surf, const float *st, float strength);
-		// the sky's window reflection over surf, which the world program drew: surf's polygons again in rw_polys'
-		// order, st two coordinates a vertex. The texture and blending are the caller's. False when the world's buffers
-		// do not hold surf (a warped face) or have no room for the draw: the caller draws it
+// a vertex of the world's frame stream: a warped face's or the sky box's
+typedef struct
+{
+	vec3_t	xyz;
+	float	st[2];				// the texture's coordinates
+} rwframevertex_t;
+rwframevertex_t *RW_FrameVertices (int count, int *offset);
+		// room for count vertices in the frame stream, or NULL when it cannot hold them (logged once a map). Fill them
+		// all before the first draw from the room; *offset is its byte offset, which the draws take
+int RW_WarpedVertices (const msurface_t *surf);		// how many vertices all of a warped surface's pieces have
+void RW_DrawWarped (const msurface_t *surf, int offset, const rwface_t *face);
+		// a warped surface's pieces, offset bytes into the frame stream, one fan each, with face's colour and
+		// alpha test
+void RW_DrawSkyFace (int offset);	// one face of the sky box: four vertices offset bytes into the frame stream, the
+									// texture on unit 0 alone, unfogged
+void RW_DrawReflection (const msurface_t *surf, const float *st, float strength);
+		// the sky's window reflection over surf, st two coordinates a vertex as REFL_SurfaceCoords gives them, in the
+		// position form of the draw under it. The texture and blending are the caller's
 qboolean RW_DrawnByStyles (const msurface_t *surf);
 		// true when the style programs drew surf this frame: a pass over it then uses kp_Transform, else
 		// kp_FixedTransform. A brush model drawn by several entities counts as drawn if any of them was
@@ -490,7 +504,6 @@ int OVL_DripsOn (void);						// gl_rovl.c: the overlay's emitters are drawn (its
 float OVL_SolidFrac (model_t *mod, const float *p1, const float *p2);	// gl_rovl.c: first solid fraction of the segment in the world BSP, > 1 none
 int OVL_DownHit (const float *p, float maxdown, float *z, int *water, int *surf, char *what, int wsize);	// gl_rovl.c: the highest overlay surface below p
 int OVL_SurfaceLight (int idx, const float *p, float *color);	// gl_rovl.c: the light of overlay surface idx at p (as RecursiveLightPoint)
-qboolean R_FogOn (void);					// gl_rmain.c: gl_fog on and the map overlay does not turn fog off
 void R_DrawOverlaySurface (msurface_t *surf);
 void LM_PageImage (int page, int w, int h, const byte *bgra);	// gl_rsurf.c: a lightmap page's texture in the pages' format (bgra NULL: texels undefined)
 // the surface drawing, lightmap and light paint code (gl_rsurf.c, gl_light.c, gl_lpaint.c)
@@ -671,9 +684,8 @@ qboolean R_CullBox (vec3_t mins, vec3_t maxs);
 void R_RotateForEntity (entity_t *e);
 void R_MarkLeaves (void);
 
-glpoly_t *WaterWarpPolyVerts (glpoly_t *p);
 extern float	r_turbsin[256];		// the water warp table (gl_warp.c)
-void EmitWaterPolys (msurface_t *fa);
+void EmitWaterPolys (msurface_t *fa, const rwface_t *face);
 void R_AddSkySurface (msurface_t *fa);
 void R_ClearSkyBox (void);
 void R_DrawSkyBox (void);

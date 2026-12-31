@@ -188,12 +188,6 @@ float	framerate;			// frames per second
 image_t		*fire_overlay_image;						// screen fire overlay (sprites/firescreen.tga)
 static qboolean	r_picture_finished = true;	// R_FinishPicture has run for this frame; true between frames too
 
-// gl_fog (the user's switch) and the map overlay's fog key ("off" turns the fog off while that map is loaded)
-qboolean R_FogOn (void)
-{
-	return gl_fog->value && OVL_Fog (NULL, NULL) != 2;
-}
-
 /*
 =================
 R_SetupFog

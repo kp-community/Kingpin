@@ -47,18 +47,18 @@ static const int record_size[2][HEADER_LUMPS] =
 	}
 };
 
-// the most of each lump the clients that join with protocol 32 can load: records, or bytes for the lumps of bytes. No
+// the most of each lump a client that joins with protocol 32 can load: records, or bytes for the lumps of bytes; no
 // limit on the lump no loader reads. The collision loader adds the box hull (CM_InitBoxHull) after the map's own records
-// and drops a map that leaves it no room: 12 planes, 6 nodes, 1 leaf, 1 leaf brush, 1 brush and 6 brush sides. The models
-// are numbered in a byte (MAX_MODELS) and the world is model 1; the area portals are refused past MAX_MAP_AREAS; the
-// clients read a leaf's face number as a signed 16-bit value, so at most 32768 faces; they take 4 * MAX_MAP_LIGHTING
-// bytes of lighting
+// and drops a map that leaves it no room: 6 nodes, 1 leaf, 1 leaf brush, 1 brush and 6 brush sides. The models are
+// numbered in a byte (MAX_MODELS) and the world is model 1. The clients read a leaf's face number as a signed 16-bit
+// value, so at most 32768 faces; Kingpin 1.21's renderer reads leaf-face and plane numbers as signed 16-bit values too,
+// so at most 32767 of each. The lighting is at most 4 * MAX_MAP_LIGHTING bytes, the area portals at most MAX_MAP_AREAS.
 static const int original_limit[HEADER_LUMPS] =
 {
-	[LUMP_ENTITIES] = MAX_MAP_ENTSTRING, [LUMP_PLANES] = MAX_MAP_PLANES - 12, [LUMP_VERTEXES] = MAX_MAP_VERTS,
+	[LUMP_ENTITIES] = MAX_MAP_ENTSTRING, [LUMP_PLANES] = 32767, [LUMP_VERTEXES] = MAX_MAP_VERTS,
 	[LUMP_VISIBILITY] = MAX_MAP_VISIBILITY, [LUMP_NODES] = MAX_MAP_NODES - 6, [LUMP_TEXINFO] = MAX_MAP_TEXINFO,
 	[LUMP_FACES] = 32768, [LUMP_LIGHTING] = 4 * MAX_MAP_LIGHTING, [LUMP_LEAFS] = MAX_MAP_LEAFS - 1,
-	[LUMP_LEAFFACES] = MAX_MAP_LEAFFACES, [LUMP_LEAFBRUSHES] = MAX_MAP_LEAFBRUSHES - 1, [LUMP_EDGES] = MAX_MAP_EDGES,
+	[LUMP_LEAFFACES] = 32767, [LUMP_LEAFBRUSHES] = MAX_MAP_LEAFBRUSHES - 1, [LUMP_EDGES] = MAX_MAP_EDGES,
 	[LUMP_SURFEDGES] = MAX_MAP_SURFEDGES - 1, [LUMP_MODELS] = MAX_MODELS - 1, [LUMP_BRUSHES] = MAX_MAP_BRUSHES - 1,
 	[LUMP_BRUSHSIDES] = MAX_MAP_BRUSHSIDES - 6, [LUMP_POP] = INT_MAX, [LUMP_AREAS] = MAX_MAP_AREAS,
 	[LUMP_AREAPORTALS] = MAX_MAP_AREAS
