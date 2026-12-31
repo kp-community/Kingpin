@@ -4839,14 +4839,14 @@ def part_layout() -> Scenario:
     """A KPNP client plays five levels. On the first the stub game has not looked up the entity extension: the entity
     class has no field under the project's prefix, and its partlayout, elayout and layoutprobe lines print that there is
     no table. The second level's game looks the table up as the map spawns and defines no layout: the entity class ends
-    with the extension's fields, KP_part_layout last, no KP_part_layouts table is declared, every check of the probe
-    answers as the extension's rules say (BAD_TIME from a later frame), and the client is sent a number the game gives
-    an entity though no layout is defined. On the third the game defines layouts 1 (two groups) and 3 as the map spawns:
-    the client is sent the table with 4 entries and the two layouts' entries, bit for bit, and each number the game
-    gives, changes and takes away, the number of a layout the table leaves empty, and none for an entity the game frees
-    and spawns again. The fourth level defines no layout: no table, no entity keeps its number, and a number the game
-    gives is sent. On the fifth the game declares wide tables at the bound: LayoutDefine answers NO_ROOM (the probe's
-    room checks too), and no table is declared."""
+    with the extension's fields, KP_part_layout then KP_light, no KP_part_layouts table is declared, every check of the
+    probe answers as the extension's rules say (BAD_TIME from a later frame), and the client is sent a number the game
+    gives an entity though no layout is defined. On the third the game defines layouts 1 (two groups) and 3 as the map
+    spawns: the client is sent the table with 4 entries and the two layouts' entries, bit for bit, and each number the
+    game gives, changes and takes away, the number of a layout the table leaves empty, and none for an entity the game
+    frees and spawns again. The fourth level defines no layout: no table, no entity keeps its number, and a number the
+    game gives is sent. On the fifth the game declares wide tables at the bound: LayoutDefine answers NO_ROOM (the
+    probe's room checks too), and no table is declared."""
     s = new(part_layout, 17000)
     part_layout_play(s)
     for verb in ("partlayout", "elayout", "layoutprobe"):
@@ -4932,11 +4932,11 @@ def part_layout_tables() -> Scenario:
 
 @scenario
 def part_layout_load() -> Scenario:
-    """A coop game (a dedicated server saves only one) on a level whose game defines layouts 1 and 3 and gives two
-    entities numbers: KPNP client 1 is sent them and leaves; the operator saves, and the game loads the save (load). The
-    loaded level starts with no layout and no number: its SpawnEntities defines layout 2 alone, and the game gives an
-    entity layout 2 after it has read the level. KPNP client 2, which joins the loaded level, is sent the field, the
-    table of 3 entries with layout 2's entry alone, and the number."""
+    """A coop game (a dedicated server saves only one) on a level whose game defines layouts 1 and 3 and light number 1,
+    and gives entities numbers: KPNP client 1 is sent them and leaves; the operator saves, and the game loads the save
+    (load). The loaded level starts with no layout, no light and no number: its SpawnEntities defines layout 2 and light
+    number 2 alone, and the game gives one entity layout 2 and another light 2 after it has read the level. KPNP client
+    2, which joins the loaded level, is sent the fields, each table of 3 entries with entry 2 alone, and the numbers."""
     s = new(part_layout_load, 9000)
     s.set("sv_kpnp", "1")
     s.set("coop", "1")
@@ -4948,6 +4948,8 @@ def part_layout_load() -> Scenario:
     define_layout(s.sv, 0, 3, LAYOUT_3)
     s.sv(0, "elayout", LA, 1)
     s.sv(0, "elayout", LB, 3)
+    define_light(s.sv, 0, 1, LIGHT_1)
+    s.sv(0, "lightset", LA, 1)
     s.op(3000, "save pl1")
     s.sv(45, "load", "pl1")
 
@@ -4958,6 +4960,8 @@ def part_layout_load() -> Scenario:
     layout_world(next_line, 0)
     define_layout(next_line, 0, 2, LAYOUT_2)
     next_line(5, "elayout", LA, 2)
+    define_light(next_line, 0, 2, LIGHT_3)
+    next_line(5, "lightset", LB, 2)
     s.expect_con("Saving game...")
     s.expect_con("Loading game...")
     s.expect_kpnp_order(1, LAYOUT_TABLE + "4", layouts_line(1, LAYOUT_1), layouts_line(3, LAYOUT_3))
@@ -4967,6 +4971,10 @@ def part_layout_load() -> Scenario:
     s.expect_kpnp_count(2, "layouts ", 1)
     s.expect_kpnp_count(2, "layout e=", 1)
     s.expect_kpnp(2, layout_line(LA, 2))
+    s.expect_kpnp_order(2, LIGHT_TABLE + "3", lights_line(2, LIGHT_3))
+    s.expect_kpnp_count(2, "lights ", 1)
+    s.expect_kpnp_count(2, "light e=", 1)
+    s.expect_kpnp(2, light_line(LB, 2))
     s.expect_left(1)
     s.expect_left(2)
     s.expect(1, "spawned", 2500)

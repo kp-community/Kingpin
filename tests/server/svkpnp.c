@@ -609,7 +609,7 @@ static void HoldEntry (skc_t *k, const msgk_table_t *table, unsigned index)
 }
 
 // the line of an entry of KP_lights: its length and as much of its text as the line holds
-static void LightsLine (skc_t *k, unsigned index, const kpnp_span *value)
+static void LightsEntryLine (skc_t *k, unsigned index, const kpnp_span *value)
 {
 	static char	text[SK_LINE - 64];
 
@@ -632,7 +632,7 @@ static void TableSetEvent (skc_t *k, const kpnp_client_event *ev)
 	}
 	if (table && table->table == MSGK_T_LIGHTS)
 	{
-		LightsLine (k, index, &ev->u.table_set.value);
+		LightsEntryLine (k, index, &ev->u.table_set.value);
 		return;
 	}
 	Show (value, sizeof(value), ev->u.table_set.value.p, ev->u.table_set.value.n);

@@ -158,7 +158,7 @@ int SV_PartLayoutEntries (void)
 	return (int)entries;
 }
 
-// 0 also outside the level the layouts were set for (SPL_ThisLevel)
+// 0 outside the level the layouts were defined for
 int64_t SV_PartLayoutTableBytes (void)
 {
 	int64_t	entries, bytes;

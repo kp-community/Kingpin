@@ -60,7 +60,7 @@ static qboolean SVK_FirstTime (unsigned what)
 }
 
 // says once a level that who (an entity, a player) named a model or a sound outside the level's tables
-static void SVK_IndexStaged (const char *who)
+static void SVK_TellIndex (const char *who)
 {
 	if (SVK_FirstTime (SVK_TOLD_INDEX))
 		Com_Printf ("KPNP: %s names a model or a sound outside the level's tables: KPNP clients are sent none in its "
@@ -186,7 +186,8 @@ static void SVK_DeclareLights (kpnp_server *svk, int *count)
 	const msgk_table_t	*table = MSG_KpnpTableNamed ("KP_lights");
 	const kplight_t		*lights;
 	char				*text;
-	int					light, n, length, size = SV_EntityLightLongest () + 1, entries = SV_EntityLightEntries ();
+	int					light, n, length;
+	int					size = SV_EntityLightLongest () + 1, entries = SV_EntityLightEntries ();
 	kpnp_result			r;
 
 	if (!entries)
@@ -227,7 +228,7 @@ static kpnp_result SVK_DeclareBaselines (kpnp_server *svk, int *count)
 		if (!SVK_HasBaseline (&sv.baselines[e]))
 			continue;
 		if (MSG_KpnpEntityRow (&row, &sv.baselines[e], svk_sizes))
-			SVK_IndexStaged (va ("entity %d", e));
+			SVK_TellIndex (va ("entity %d", e));
 		r = kpnp_server_baseline (svk, kpnp_entity_of ((uint32_t)e), kpnp_class_id_of (MSGK_ENTITY), &row);
 		if (r != KPNP_OK)
 			return r;
@@ -263,9 +264,10 @@ static void SVK_TableSizes (int sizes[RT_NUM])
 		sizes[t] = SV_TableSize ((restable_t)t);
 }
 
-// what the level's classes declare beyond protocol 32's fields, as MSGK_DECLARE_* flags, kept for the level's rows:
-// parts.wide for a model table past protocol 32's, every group of the entity extension's fields once the game
-// library has looked it up, and kp.sound's KP_sound fields once it has looked KP_DRAFT_SOUND_1 up
+// what the level's classes declare beyond protocol 32's fields, as MSGK_DECLARE_* flags: parts.wide for a model
+// table past protocol 32's, every group of the entity extension's fields once the game library has looked it up, and
+// kp.sound's KP_sound fields once it has looked KP_DRAFT_SOUND_1 up. Whether it has looked the entity extension up is
+// kept for the level's rows
 static int SVK_DeclareFlags (const int sizes[RT_NUM])
 {
 	svk_entity_fields = SV_EntityUsed ();
@@ -354,7 +356,7 @@ static void SVK_StageEntity (int e, const edict_t *ent)
 	qboolean	set;
 
 	if (MSG_KpnpEntityRow (&svk_world[e], &ent->s, svk_sizes))
-		SVK_IndexStaged (va ("entity %d", e));
+		SVK_TellIndex (va ("entity %d", e));
 	if (!svk_entity_fields)
 		return;
 	set = SV_EntityDirection (e, angles);
@@ -469,7 +471,7 @@ static void SVK_SnapshotResult (kpnp_result r, const client_t *cl)
 static void SVK_PlayerRow (const client_t *cl, const client_frame_t *frame, msgk_player_t *player)
 {
 	if (MSG_KpnpPlayerRow (player, &frame->ps, &frame->pmw, svk_sizes))
-		SVK_IndexStaged (va ("the player %s", cl->name));
+		SVK_TellIndex (va ("the player %s", cl->name));
 	memcpy (player->movevalues, cl->movevalues, sizeof(player->movevalues));
 	Movelevel_StateWords (&cl->movestate, frame->ps.pmove.pm_type, player->movestate);
 }

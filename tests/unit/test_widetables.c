@@ -29,6 +29,7 @@ extern char			fake_sent_value[MAX_QPATH];
 extern int			fake_kpnp_count, fake_kpnp_table, fake_kpnp_index;
 extern int			fake_alloc_pass;
 extern int			fake_layout_entries;
+extern int			fake_light_entries;
 
 static const kp_tables_draft1_t	*ext;
 
@@ -65,6 +66,7 @@ static void Setup (void)
 {
 	fake_alloc_pass = -1;
 	fake_layout_entries = 0;
+	fake_light_entries = 0;
 	SV_WideTablesRegister ();
 	ext = fake_ext_table;
 	fake_kpnp_count = 0;
@@ -579,6 +581,40 @@ static void test_declare_with_layouts (void)
 	SV_WideTablesShutdown ();
 }
 
+// the level's lights take entries as its part layouts do: alone, and with the layouts, a trailer that fit without
+// them is refused once their sum passes the room
+static void test_declare_with_lights (void)
+{
+	const int	room = KPNP_TABLE_ENTRIES - (int)RT_LevelEntries ((int[RT_NUM]){ 0, 300, 500, 300, 300 });
+	FILE		*f;
+
+	Setup ();
+	TEST_ASSERT (Level (10, true));
+	TEST_ASSERT (ext->SizesDeclare (300, 500, 300) == KP_TABLES_OK);
+	f = Trailer (NULL);
+	SV_WideTablesWrite (f);
+	TEST_ASSERT (Level (10, true));
+	TEST_ASSERT (ext->SizesDeclare (256, 384, 256) == KP_TABLES_OK);
+	fake_light_entries = room + 1;
+	fseek (f, 0, SEEK_SET);
+	TEST_CHECK (!SV_WideTablesRead (f));
+	fake_light_entries = room;
+	fseek (f, 0, SEEK_SET);
+	TEST_CHECK (SV_WideTablesRead (f) && SV_TableSize (RT_SOUNDS) == 500);
+	TEST_ASSERT (Level (10, true));
+	TEST_ASSERT (ext->SizesDeclare (256, 384, 256) == KP_TABLES_OK);
+	fake_light_entries = room / 2;
+	fake_layout_entries = room - room / 2 + 1;		// each fits alone, their sum does not
+	fseek (f, 0, SEEK_SET);
+	TEST_CHECK (!SV_WideTablesRead (f));
+	fake_layout_entries = room - room / 2;
+	fseek (f, 0, SEEK_SET);
+	TEST_CHECK (SV_WideTablesRead (f) && SV_TableSize (RT_SOUNDS) == 500);
+	fclose (f);
+	fake_layout_entries = fake_light_entries = 0;
+	SV_WideTablesShutdown ();
+}
+
 // memory that cannot be had: a declaration is UNAVAILABLE, a level cannot begin, a trailer is refused, and nothing changed
 static void test_no_memory (void)
 {
@@ -641,6 +677,7 @@ TEST_LIST = {
 	{"declare_sum", test_declare_sum},
 	{"tables_fit", test_tables_fit},
 	{"declare_with_layouts", test_declare_with_layouts},
+	{"declare_with_lights", test_declare_with_lights},
 	{"declare_unavailable", test_declare_unavailable},
 	{"get_tables", test_get_tables},
 	{"brush_held", test_brush_held},

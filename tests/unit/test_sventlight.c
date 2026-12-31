@@ -607,12 +607,16 @@ static void test_game_text_same (void)
 	char	none[] = "{ classname worldspawn }\n{ classname light origin \"0 0 0\" targetname kp_light }";
 	char	unclosed[] = "{ classname worldspawn }\n{ classname kp_light";
 	char	outside[] = "classname kp_light { }";
+	char	missing[] = "{ classname kp_light origin }";
+	char	brace[] = "{ classname kp_light \"}\" }";
 	char	empty[] = "";
 
 	Start (TEST_EDICTS);
 	TEST_CHECK (SV_EntityLightGameText (none) == none);
 	TEST_CHECK (SV_EntityLightGameText (unclosed) == unclosed);
 	TEST_CHECK (SV_EntityLightGameText (outside) == outside);
+	TEST_CHECK (SV_EntityLightGameText (missing) == missing);
+	TEST_CHECK (SV_EntityLightGameText (brace) == brace);
 	TEST_CHECK (SV_EntityLightGameText (empty) == empty);
 	TEST_CHECK (SV_EntityLightGameText (NULL) == NULL);
 	TEST_CHECK (fake_zone_blocks == 0);
@@ -650,9 +654,15 @@ static void Map (const piece_t *pieces, int count, char **text, char **expect)
 	(*text)[at] = (*expect)[at] = 0;
 }
 
+// a quoted string of '}' and 130 more characters: COM_Parse cuts it, and its first character still ends a block
+#define	TEST_X10		"xxxxxxxxxx"
+#define	TEST_CUT_BRACE	"\"}" TEST_X10 TEST_X10 TEST_X10 TEST_X10 TEST_X10 TEST_X10 TEST_X10 TEST_X10 TEST_X10 TEST_X10 \
+	TEST_X10 TEST_X10 TEST_X10 "\""
+
 // a map's kp_light blocks are blanked in a copy, with what came before each since the last block: first, between
-// others, quoted, after a comment, of more than KL_MAX_PAIRS pairs, last; every other byte is kept. The copy is kept
-// until the next call or the next Begin
+// others, quoted, after a comment, of more than KL_MAX_PAIRS pairs, with a word too long, ended or opened by a token
+// that only starts with a brace, with two classnames (the last counts), last; every other byte is kept. The copy is
+// kept until the next call or the next Begin
 static void test_game_text_lights (void)
 {
 	static const piece_t	pieces[] =
@@ -666,11 +676,22 @@ static void test_game_text_lights (void)
 			"k25 v k26 v k27 v k28 v k29 v k2a v k2b v k2c v k2d v k2e v k2f v k30 v k31 v k32 v k33 v k34 v k35 v "
 			"k36 v k37 v k38 v k39 v k3a v k3b v k3c v k3d v k3e v k3f v classname kp_light }", true },
 		{ "\n{ classname KP_LIGHT }", false },
+		{ "\n{ classname kp_light }x", true },
+		{ "\n{ classname info_player_start }", false },
+		{ "\n{x classname kp_light }", true },
+		{ "\n{ classname kp_light " TEST_CUT_BRACE, true },
+		{ "\n{ classname info_null }", false },
+		{ "\n{ classname kp_light classname func_wall }", false },
+		{ "\n{ classname func_wall classname kp_light }", true },
+		{ "\n{ targetname classname kp_light x }", false },
+		{ "\n{ classname kp_light k " TEST_X10 TEST_X10 TEST_X10 TEST_X10 TEST_X10 TEST_X10 TEST_X10 TEST_X10 TEST_X10
+			TEST_X10 TEST_X10 TEST_X10 "xxxxxxxx }", true },
 		{ "\n{ classname kp_light \"}\"", true },
 		{ "\n", false }
 	};
 	char	*text, *expect, *given, *text2, *expect2;
 	char	world[] = "{ classname worldspawn }";
+	char	lights_only[] = "{ classname kp_light }\n{ classname kp_light range 10 }";
 	int		count = (int)(sizeof(pieces) / sizeof(pieces[0]));
 
 	Start (TEST_EDICTS);
@@ -678,7 +699,10 @@ static void test_game_text_lights (void)
 	given = SV_EntityLightGameText (text);
 	TEST_CHECK (given != text && fake_zone_blocks == 1);
 	TEST_CHECK_ (!strcmp (given, expect), "%s", given);
-	TEST_CHECK (KL_ParseBlocks (given, NULL, NULL) == 3);
+	TEST_CHECK (KL_ParseBlocks (given, NULL, NULL) == 7);
+	given = SV_EntityLightGameText (lights_only);
+	TEST_CHECK (given != lights_only && strspn (given, " ") == strlen (lights_only));
+	TEST_CHECK (KL_ParseBlocks (given, NULL, NULL) == 0);
 	Map (pieces + 1, 2, &text2, &expect2);
 	TEST_CHECK (!strcmp (SV_EntityLightGameText (text2), expect2));		// the first copy freed
 	TEST_CHECK (fake_zone_blocks == 1);

@@ -2358,14 +2358,15 @@ static const struct
 	{ "outside", "kind spot" }
 };
 
-// count lights of LightDefine's defaults ("{}" blocks) into text, which holds 2 * count + 1 bytes
+// count lights of LightDefine's defaults ("{ } " blocks: COM_Parse reads "{}" or "}{" as one word) into text, which
+// holds 4 * count + 1 bytes
 static const char *Lightprobe_Blocks (char *text, int count)
 {
 	int		i;
 
 	for (i = 0; i < count; i++)
-		memcpy (text + 2 * i, "{}", 2);
-	text[2 * count] = 0;
+		memcpy (text + 4 * i, "{ } ", 4);
+	text[4 * count] = 0;
 	return text;
 }
 
@@ -2374,7 +2375,7 @@ static const char *Lightprobe_Blocks (char *text, int count)
 // number 1 (256 lights of 256 bytes each, where 255 fit). Both numbers end with no lights
 static void Lightprobe_Values (int room)
 {
-	static char	blocks[2 * 256 + 1];
+	static char	blocks[4 * 256 + 1];
 	size_t		i;
 
 	Lightprobe_Line ("text_null", entity_table->LightDefine (KP_ENTITY_LIGHT_MAX, NULL), KP_ENTITY_BAD_VALUE);
@@ -2408,7 +2409,7 @@ static void Lightprobe_Late (int ent)
 {
 	int		set;
 
-	Lightprobe_Line ("late", entity_table->LightDefine (1, "{}"), KP_ENTITY_BAD_TIME);
+	Lightprobe_Line ("late", entity_table->LightDefine (1, "{ }"), KP_ENTITY_BAD_TIME);
 	Lightprobe_Line ("late_first", entity_table->LightDefine (0, NULL), KP_ENTITY_BAD_TIME);
 	set = entity_table->LightSet (ent, 1);
 	Probe_Result ("lightprobe", "entity_late", set,
@@ -2433,15 +2434,15 @@ static void Scene_LightProbe (int argc, char **argv)
 		return;
 	}
 	room = Layoutprobe_Room ();
-	Lightprobe_Line ("light_zero", entity_table->LightDefine (0, "{}"), KP_ENTITY_BAD_LIGHT);
-	Lightprobe_Line ("light_past", entity_table->LightDefine (KP_ENTITY_LIGHT_MAX + 1, "{}"), KP_ENTITY_BAD_LIGHT);
-	Lightprobe_Line ("light_negative", entity_table->LightDefine (-1, "{}"), KP_ENTITY_BAD_LIGHT);
+	Lightprobe_Line ("light_zero", entity_table->LightDefine (0, "{ }"), KP_ENTITY_BAD_LIGHT);
+	Lightprobe_Line ("light_past", entity_table->LightDefine (KP_ENTITY_LIGHT_MAX + 1, "{ }"), KP_ENTITY_BAD_LIGHT);
+	Lightprobe_Line ("light_negative", entity_table->LightDefine (-1, "{ }"), KP_ENTITY_BAD_LIGHT);
 	Lightprobe_Line ("light_first", entity_table->LightDefine (0, NULL), KP_ENTITY_BAD_LIGHT);
 	Lightprobe_Values (room);
-	Lightprobe_Line ("room", entity_table->LightDefine (KP_ENTITY_LIGHT_MAX, "{}"),
+	Lightprobe_Line ("room", entity_table->LightDefine (KP_ENTITY_LIGHT_MAX, "{ }"),
 		room > KP_ENTITY_LIGHT_MAX ? KP_ENTITY_OK : KP_ENTITY_NO_ROOM);
 	Lightprobe_Line ("empty", entity_table->LightDefine (KP_ENTITY_LIGHT_MAX, ""), KP_ENTITY_OK);
-	Lightprobe_Line ("set_ok", entity_table->LightDefine (1, "{}"), room > 1 ? KP_ENTITY_OK : KP_ENTITY_NO_ROOM);
+	Lightprobe_Line ("set_ok", entity_table->LightDefine (1, "{ }"), room > 1 ? KP_ENTITY_OK : KP_ENTITY_NO_ROOM);
 	Lightprobe_Line ("clear_ok", entity_table->LightDefine (1, ""), KP_ENTITY_OK);
 	Lightprobe_Entity (ent, Scene_UnusedEntity (argv[2]));
 }

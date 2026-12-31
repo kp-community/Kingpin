@@ -23,6 +23,7 @@ See the GNU General Public License for more details.
 
 _Static_assert (KL_MAX_NUMBER == KP_ENTITY_LIGHT_MAX, "the engine's light numbers are the extension's");
 _Static_assert (KL_ENTRY_MAX == KP_ENTITY_LIGHT_ENTRY_MAX, "the engine's longest entry is the extension's");
+_Static_assert (sizeof(((kplight_t *)0)->cookie) == MAX_QPATH, "SEL_ReadBlock's text holds a light with any cookie");
 
 // a light number's lights: Z_Malloc'ed, as many as the number's text had blocks; length is their wire text's bytes
 typedef struct
@@ -38,7 +39,8 @@ static int			sel_level;						// the serial (sv.lev) of the level they are kept f
 static qboolean		sel_spawning;					// LightDefine's window: the level's SpawnEntities
 static char			*sel_gametext;					// the map's entities without its lights, when it had any
 
-// whether the lights kept are the running level's, as SPL_ThisLevel says of the layouts
+// whether the lights kept are the running level's. A new level's server clears sv.lev before its Begin, so its tables,
+// sized before then, see none of the last level's lights
 static qboolean SEL_ThisLevel (void)
 {
 	return sel_level == sv.lev;
@@ -61,7 +63,7 @@ static void SEL_TableNeed (int light, int length, int64_t *entries, int64_t *byt
 	}
 }
 
-// light number light holds no lights
+// empties light number light and frees its lights
 static void SEL_Empty (int light)
 {
 	if (sel_lights[light].lights)
@@ -69,7 +71,14 @@ static void SEL_Empty (int light)
 	memset (&sel_lights[light], 0, sizeof(sel_lights[light]));
 }
 
-// every light number empty, no entity's number, and no copy of the map's entities
+static void SEL_FreeGameText (void)
+{
+	if (sel_gametext)
+		Z_Free (sel_gametext);
+	sel_gametext = NULL;
+}
+
+// empties every light number, clears every entity's number and frees the copy of the map's entities
 static void SEL_Clear (void)
 {
 	int		l;
@@ -77,9 +86,7 @@ static void SEL_Clear (void)
 	for (l = 1; l <= KL_MAX_NUMBER; l++)
 		SEL_Empty (l);
 	memset (sel_entity, 0, sizeof(sel_entity));
-	if (sel_gametext)
-		Z_Free (sel_gametext);
-	sel_gametext = NULL;
+	SEL_FreeGameText ();
 }
 
 // what a reading of LightDefine's text found: each light is stored while there is room for it
@@ -87,7 +94,7 @@ typedef struct
 {
 	int			light;			// the light number, for the developer line
 	kplight_t	*lights;		// NULL: count and check only
-	int			max;
+	int			max;			// the lights there is room for at lights
 	int			count;			// the blocks read
 	int64_t		length;			// the bytes of their wire text
 	qboolean	refused;		// a block was refused; the blocks after it are not read
@@ -101,9 +108,9 @@ static const char *SEL_Refusal (int count, const char *bad)
 	return bad ? va ("%s is refused", bad) : "a key named twice";
 }
 
-// one block of LightDefine's text: a light, checked by the rule. The first refusal is printed here, while the key it
-// names still exists. The answer is 0: KL_ParseBlocks does not read it
-static int SEL_ReadBlock (const char *const (*pairs)[2], int count, void *user)
+// one block of LightDefine's text: counts it, checks it as a light, and stores it when read has room. The first
+// refusal is printed here, because the key it names is gone when KL_ParseBlocks returns
+static void SEL_ReadBlock (const char *const (*pairs)[2], int count, void *user)
 {
 	selread_t	*read = user;
 	kplight_t	light;
@@ -112,17 +119,16 @@ static int SEL_ReadBlock (const char *const (*pairs)[2], int count, void *user)
 
 	read->count++;
 	if (read->refused)
-		return 0;
+		return;
 	if (count < 0 || !KL_FromPairs (pairs, count, false, &light, &bad) || !KL_Valid (&light, false, &bad))
 	{
 		read->refused = true;
 		Com_DPrintf ("LightDefine: light %d, block %d: %s\n", read->light, read->count, SEL_Refusal (count, bad));
-		return 0;
+		return;
 	}
 	read->length += KL_Text (&light, 1, text, sizeof(text));
 	if (read->lights && read->count <= read->max)
 		read->lights[read->count - 1] = light;
-	return 0;
 }
 
 // reads light's text into read, storing up to max lights at lights (NULL: none); false, after a developer line, for a
@@ -208,7 +214,7 @@ void SV_EntityLightDrop (int number)
 }
 
 // steps *cursor over the next block of a text KL_ParseBlocks has read as blocks: true when it is a kp_light, a block
-// whose classname is kp_light
+// whose classname is kp_light. The block ends, and its last classname counts, as in the game library's reader
 static qboolean SEL_MapBlock (char **cursor)
 {
 	const char	*token;
@@ -218,24 +224,24 @@ static qboolean SEL_MapBlock (char **cursor)
 	for (;;)
 	{
 		token = COM_Parse (cursor);
-		if (!*cursor || !strcmp (token, "}"))
+		if (!*cursor || token[0] == '}')
 			return light;
 		classname = !strcmp (token, "classname");
 		token = COM_Parse (cursor);
-		light |= classname && !strcmp (token, "kp_light");
+		if (classname)
+			light = !strcmp (token, "kp_light");
 	}
 }
 
-// the map's lights are blanked out of a copy of the text, so every other block keeps its place
+// the map's entities as the game library is given them: entities itself for a map with no kp_light, else a copy,
+// kept until the next level, with each kp_light block overwritten by spaces
 char *SV_EntityLightGameText (char *entities)
 {
 	char	*cursor = entities, *start;
 	int		blocks, b;
 	size_t	length = 0;
 
-	if (sel_gametext)
-		Z_Free (sel_gametext);
-	sel_gametext = NULL;
+	SEL_FreeGameText ();
 	blocks = KL_ParseBlocks (entities, NULL, NULL);
 	for (b = 0; b < blocks && cursor; b++)
 	{
