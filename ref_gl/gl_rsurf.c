@@ -152,7 +152,7 @@ void LM_Shutdown (void)
 */
 
 static void GL_RenderLightmappedPoly( msurface_t *surf );
-static void R_DrawAlphaPassLit (msurface_t *surf, image_t *image);
+static void R_DrawAlphaPassLit (msurface_t *surf, image_t *image, const rwface_t *face);
 
 // the picture of the texture's animation for the frame of the entity it is drawn on
 image_t *R_TextureAnimation (const mtexinfo_t *tex, const entity_t *ent)
@@ -423,11 +423,11 @@ static GLenum R_AlphaTestFunc (const rm_wmat_t *mat)
 	return (mat->differs & RMW_D_ALPHA) ? GL_GEQUAL : GL_GREATER;
 }
 
-// the alpha pass's alpha test of a masked surface
-static void R_AlphaTestOn (const rm_wmat_t *mat)
+// fixed function's alpha test of a face the alpha pass draws warped
+static void R_AlphaTestOn (const rwface_t *face)
 {
 	qglEnable (GL_ALPHA_TEST);
-	qglAlphaFunc (R_AlphaTestFunc (mat), mat->alpha_value);
+	qglAlphaFunc (face->alpha_func, face->alpha_ref);
 }
 
 // the alpha test off, with the engine's default test (GL_GREATER 0.666) set again
@@ -569,40 +569,10 @@ static void R_SortAlphaSurfaces (void)
 	}
 }
 
-// the second texture unit (the lightmap) is on while lit translucent surfaces are drawn
-static qboolean	alpha_multitexture;
-
 // a translucent face with a lightmap is drawn lit, its lightmap in the same pass; with r_fullbright it is drawn unlit
 static qboolean R_AlphaSurfaceIsLit (const msurface_t *surf)
 {
-	return qglMTexCoord2fSGIS && !r_fullbright->value && !(surf->flags & SURF_OVERLAY) && R_SurfaceHasLightmap (surf);
-}
-
-// how the second texture unit combines the lightmap with a lit face's texture: gl_lightmap shows the lightmap alone,
-// gl_saturatelighting adds it, otherwise it multiplies the texture
-static GLenum R_LightmapTexEnv (void)
-{
-	if (gl_lightmap->value)
-		return GL_REPLACE;
-	return gl_saturatelighting->value ? GL_ADD : GL_MODULATE;
-}
-
-// the texture units for a lit translucent surface (lit) or an unlit one
-static void R_AlphaMultitexture (qboolean lit)
-{
-	if (lit == alpha_multitexture)
-		return;
-	alpha_multitexture = lit;
-	GL_EnableMultitexture (lit);
-	// the first unit modulates the texture with the translucency in the vertex colour
-	GL_SelectTexture (GL_TEXTURE0_SGIS);
-	GL_TexEnv (GL_MODULATE);
-	if (lit)
-	{
-		GL_SelectTexture (GL_TEXTURE1_SGIS);
-		GL_TexEnv (R_LightmapTexEnv ());
-		GL_SelectTexture (GL_TEXTURE0_SGIS);
-	}
+	return !r_fullbright->value && !(surf->flags & SURF_OVERLAY) && R_SurfaceHasLightmap (surf);
 }
 
 static void R_AlphaState (void)
@@ -639,7 +609,7 @@ static void R_DrawAlphaEntity (r_transent_t *te, int depthmask, float intensity)
 	msurface_t	*chained = r_alpha_surfaces, *s;
 
 	R_AlphaSpace (NULL);
-	R_AlphaMultitexture (false);
+	GL_SelectTexture (GL_TEXTURE0_SGIS);		// a lit face leaves unit 1 active, and a model binds its skin on the active unit
 	qglDepthMask (0);
 	R_DrawTranslucentEntity (te->ent);
 	te->ent = NULL;
@@ -667,8 +637,6 @@ void R_DrawAlphaSurfaces (void)
 	msurface_t	*s, **group;
 	float		intens;
 	int			i, n;
-
-	alpha_multitexture = false;
 
 	// the world's matrix: the view alone
 	GLM_Identity (GLM_MODEL);
@@ -719,7 +687,7 @@ void R_DrawAlphaSurfaces (void)
 	R_AlphaSpace (NULL);
 	r_num_transents = 0;
 
-	R_AlphaMultitexture (false);
+	GL_SelectTexture (GL_TEXTURE0_SGIS);
 	GL_TexEnv( GL_REPLACE );
 	qglColor4f (1,1,1,1);
 	qglDisable (GL_BLEND);
@@ -745,76 +713,106 @@ static image_t *R_AlphaSurfaceImage (const msurface_t *surf)
 	return R_TextureAnimation (ti, surf->alpha_entity ? surf->alpha_entity : &r_world_entity);
 }
 
+// the map overlay's own draw of its water, lit, in a bracket; false when the overlay leaves the face to the alpha pass
+static qboolean R_DrawAlphaOverlay (msurface_t *surf)
+{
+	int		drawn;
+
+	GLV_LegacyBegin ("R_DrawAlphaOverlay");
+	drawn = OVL_DrawAlpha (surf);
+	GLV_LegacyEnd ();
+	if (!drawn)
+		return false;
+	c_brush_polys++;
+	PROF_COUNT (PROFC_ALPHA_SURFS, 1);
+	return true;
+}
+
+// a brush entity's sky face: flat white at the alpha given, untextured and unlit
+static void R_DrawFlatSky (const msurface_t *surf, float alpha)
+{
+	rwface_t	face = { RW_FACE_FLAT, { 1, 1, 1, alpha }, 0, 0 };
+
+	RW_DrawFace (surf, &face);
+	c_brush_polys++;
+}
+
+// the colour and alpha test of a face the alpha pass draws with its texture: the material's colour, scaled back by
+// intensity when unlit (a lit face's lightmap holds that scale). A fence is alpha-tested at full opacity; any other face
+// takes the material's alpha
+static void R_AlphaFace (const rm_wmat_t *mat, qboolean lit, float intensity, rwface_t *face)
+{
+	float	scale = lit ? 1.0f : intensity;
+	int		i;
+
+	face->kind = lit ? RW_FACE_LIT : RW_FACE_UNLIT;
+	for (i = 0; i < 3; i++)
+		face->colour[i] = (mat->differs & RMW_D_RGB) ? scale * mat->rgb[i] : scale;
+	face->colour[3] = mat->alpha_value;
+	face->alpha_func = 0;
+	face->alpha_ref = 0;
+	if (mat->alpha == RMW_ALPHA_MASK)
+	{
+		face->colour[3] = 1;
+		face->alpha_func = R_AlphaTestFunc (mat);
+		face->alpha_ref = mat->alpha_value;
+	}
+}
+
+// a warped face with fixed function, in a bracket of its own. Unit 1 goes off and unit 0 is made active first: inside the
+// overlay group's bracket nothing else does that
+static void R_DrawAlphaWarped (msurface_t *surf, const image_t *image, const rwface_t *face)
+{
+	GLV_LegacyBegin ("R_DrawAlphaWarped");
+	GL_EnableMultitexture (false);
+	GL_Bind (image->texnum);
+	GL_TexEnv (GL_MODULATE);
+	qglColor4fv (face->colour);
+	if (face->alpha_func)
+		R_AlphaTestOn (face);
+	EmitWaterPolys (surf);
+	if (face->alpha_func)
+		R_AlphaTestOff ();
+	GLV_LegacyEnd ();
+}
+
+// one face of the translucent chain: the map overlay's water, a brush entity's sky face, a warped face, or a lit or
+// unlit face from the world's buffers
 static void R_DrawAlphaSurface (msurface_t *surf, float intensity)
 {
 	const rm_wmat_t	*mat = surf->texinfo->wmat;
 	image_t			*image;
-	float			red, green, blue;
-	qboolean		alpha_tested, lit;
+	rwface_t		face;
+	qboolean		lit;
 
-	// the map overlay draws its own water, lit
-	if ((surf->flags & SURF_OVERLAY) && OVL_DrawAlpha (surf))
-	{
-		c_brush_polys++;
-		PROF_COUNT (PROFC_ALPHA_SURFS, 1);
+	if ((surf->flags & SURF_OVERLAY) && R_DrawAlphaOverlay (surf))
 		return;
-	}
+	PROF_COUNT (PROFC_ALPHA_SURFS, 1);
 
-	// a translucent sky face (only a brush entity's reaches the alpha pass) is flat white, untextured and unlit, at the
-	// face's alpha, as R_DrawInlineBModel draws an opaque one
+	// only a brush entity's sky face reaches the alpha pass; it is drawn as R_DrawInlineBModel draws an opaque one
 	if (surf->texinfo->flags & SURF_SKY)
 	{
-		R_AlphaMultitexture (false);
-		qglDisable (GL_TEXTURE_2D);
-		qglColor4f (1, 1, 1, mat->alpha == RMW_ALPHA_MASK ? 1 : mat->alpha_value);
-		DrawGLPoly (surf->polys);
-		qglEnable (GL_TEXTURE_2D);
-		c_brush_polys++;
-		PROF_COUNT (PROFC_ALPHA_SURFS, 1);
+		R_DrawFlatSky (surf, mat->alpha == RMW_ALPHA_MASK ? 1 : mat->alpha_value);
 		return;
 	}
 
 	image = R_AlphaSurfaceImage (surf);
 	lit = R_AlphaSurfaceIsLit (surf);
-	R_AlphaMultitexture (lit);
+	R_AlphaFace (mat, lit, intensity, &face);
+	if (face.alpha_func)
+		R_AlphaState ();
 	if (!lit)
-	{
-		GL_Bind (image->texnum);
-		c_brush_polys++;
-	}
-	PROF_COUNT (PROFC_ALPHA_SURFS, 1);
-
-	// the brightness a lit surface's texture is scaled back by is in its lightmap
-	red = green = blue = lit ? 1.0f : intensity;
-	if (mat->differs & RMW_D_RGB)
-	{
-		red *= mat->rgb[0];
-		green *= mat->rgb[1];
-		blue *= mat->rgb[2];
-	}
-
-	// masked textures are alpha-tested at full opacity; the others blend with the texture's alpha
-	alpha_tested = (mat->alpha == RMW_ALPHA_MASK);
-	if (alpha_tested)
-	{
-		qglDisable (GL_BLEND);
-		qglBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-		qglEnable (GL_BLEND);
-		qglColor4f (red, green, blue, 1);
-		R_AlphaTestOn (mat);
-	}
-	else
-		qglColor4f (red, green, blue, mat->alpha_value);
+		c_brush_polys++;		// a lit face is counted with its lightmap (R_LightmapKind)
 
 	if (surf->flags & SURF_DRAWTURB)
-		EmitWaterPolys (surf);
+		R_DrawAlphaWarped (surf, image, &face);
 	else if (lit)
-		R_DrawAlphaPassLit (surf, image);
+		R_DrawAlphaPassLit (surf, image, &face);
 	else
-		DrawGLPoly (surf->polys);
-
-	if (alpha_tested)
-		R_AlphaTestOff ();
+	{
+		GL_MBind (GL_TEXTURE0_SGIS, image->texnum);
+		RW_DrawFace (surf, &face);
+	}
 }
 
 /*
@@ -1154,37 +1152,15 @@ static void GL_RenderLightmappedPoly( msurface_t *surf )
 	PROF_END (PROF_LMPOLY);
 }
 
-// the alpha pass's lit surface in immediate mode: the texture from floats 3-4, the lightmap from floats 5-6
-static void R_DrawAlphaPassPolys (const msurface_t *surf)
-{
-	int				vertnum;
-	const float		*vert;
-	const glpoly_t	*poly;
-
-	for (poly = surf->polys; poly; poly = poly->chain)
-	{
-		vert = poly->verts[0];
-		qglBegin (GL_POLYGON);
-		for (vertnum = 0; vertnum < poly->numverts; vertnum++, vert += VERTEXSIZE)
-		{
-			qglMTexCoord2fSGIS (GL_TEXTURE0_SGIS, vert[3], vert[4]);
-			qglMTexCoord2fSGIS (GL_TEXTURE1_SGIS, vert[5], vert[6]);
-			qglVertex3fv (vert);
-		}
-		qglEnd ();
-	}
-}
-
-// the alpha pass's lit surface with image: its lightmap rebuilt and uploaded as the world's, drawn at once with the
-// alpha pass's colour and texture environments
-static void R_DrawAlphaPassLit (msurface_t *surf, image_t *image)
+// the alpha pass's lit face with image: its lightmap rebuilt and uploaded as the world's, then drawn at once as face says
+static void R_DrawAlphaPassLit (msurface_t *surf, image_t *image, const rwface_t *face)
 {
 	rwdefer_t	kind;
 
 	if (!R_LightmapKind (surf, image, &kind))
 		return;
 	R_BindLitSurface (surf, image, R_RebuildForKind (surf, kind));
-	R_DrawAlphaPassPolys (surf);
+	RW_DrawFace (surf, face);
 	R_UnclampLitSurface (surf);
 }
 
