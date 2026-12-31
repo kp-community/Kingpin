@@ -460,9 +460,9 @@ static const char *const movecode_status[] =
 {
 	"KPM_PRESENT_OK", "KPM_PRESENT_BAD_LOCAL", "KPM_PRESENT_BAD_TABLE", "KPM_PRESENT_BAD_MODE", "KPM_PRESENT_BAD_VIEW",
 	"KPM_PRESENT_BAD_SIGNAL", "KPM_PRESENT_BAD_CURVE", "KPM_PRESENT_BAD_NUMBER", "KPM_PRESENT_NOT_ZERO",
-	"KPM_PRESENT_BAD_EFFECT", "KPM_PRESENT_BAD_SOUND"
+	"KPM_PRESENT_BAD_EFFECT", "KPM_PRESENT_BAD_SOUND", "KPM_PRESENT_BAD_AIM"
 };
-_Static_assert (sizeof(movecode_status) / sizeof(movecode_status[0]) == KPM_PRESENT_BAD_SOUND + 1,
+_Static_assert (sizeof(movecode_status) / sizeof(movecode_status[0]) == KPM_PRESENT_BAD_AIM + 1,
 	"a name for each KPM_PRESENT_* status");
 
 // the longest name of an entry's field in a refusal, with its terminator; a longer name built
@@ -509,6 +509,8 @@ enum
 	MCC_SHAKE,
 	MCC_ROLL,
 	MCC_SHAKE_HZ,
+	MCC_AIM_RATE,
+	MCC_RECENTER_WAIT,
 	MCC_COUNT
 };
 
@@ -526,6 +528,9 @@ static const mcfield_t	movecode_camera[MCC_COUNT] =
 	[MCC_SHAKE] = { "shake", offsetof (kpm_camera_t, shake), MCF_CURVE, 0, KPM_MAX_EXTENT, false, false, -1 },
 	[MCC_ROLL] = { "roll", offsetof (kpm_camera_t, roll), MCF_NUMBER, 0, 1, false, false, -1 },
 	[MCC_SHAKE_HZ] = { "shake_hz", offsetof (kpm_camera_t, shake_hz), MCF_NUMBER, 0, FLT_MAX, true, false, MCC_SHAKE },
+	[MCC_AIM_RATE] = { "aim_rate", offsetof (kpm_camera_t, aim_rate), MCF_NUMBER, 0, FLT_MAX, false, false, -1 },
+	[MCC_RECENTER_WAIT] = { "recenter_wait", offsetof (kpm_camera_t, recenter_wait), MCF_NUMBER, 0, FLT_MAX, true,
+		false, MCC_AIM_RATE },
 };
 
 static const mcfield_t	movecode_effect_point[] =
@@ -882,7 +887,14 @@ static qboolean MC_CheckLayers (mcwalk_t *w, const kpm_present_t *p, int i)
 	return true;
 }
 
-// entry i: its mode and view, its field of view, its camera, its effects and its layers
+// whether mode's view is one the client turns, holds or freezes itself, which a camera cannot turn to the aim: the
+// engine's vehicles (2 to 5), and the dead and the frozen (7 to 9)
+static qboolean MC_AimlessMode (int mode)
+{
+	return (mode >= PM_HOVERCAR && mode <= PM_CAR) || (mode >= PM_DEAD && mode <= PM_FREEZE);
+}
+
+// entry i: its mode and view, its field of view, its camera and the camera's aim, its effects and its layers
 static qboolean MC_CheckEntry (mcwalk_t *w, const kpm_present_t *entries, int i)
 {
 	static const mcfield_t	fov = { "fov", 0, MCF_CURVE, -180, 180, false, false, -1 };
@@ -901,6 +913,9 @@ static qboolean MC_CheckEntry (mcwalk_t *w, const kpm_present_t *entries, int i)
 	snprintf (name, sizeof(name), "present[%d].camera[0]", i);
 	if (camera && !MC_CheckFields (w, name, movecode_camera, MCC_COUNT, camera))
 		return false;
+	if (camera && ((const kpm_camera_t *)camera)->aim_rate > 0 && MC_AimlessMode (p->mode))
+		return MC_PresentFail (w, KPM_PRESENT_BAD_AIM, "%s.aim_rate is %g on mode %d, one of 2 to 5 or 7 to 9", name,
+			((const kpm_camera_t *)camera)->aim_rate, p->mode);
 	return MC_CheckEffects (w, p, i) && MC_CheckLayers (w, p, i);
 }
 

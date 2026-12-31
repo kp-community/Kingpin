@@ -222,6 +222,10 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  * look_ahead degrees to its yaw (a curve over the vehicle's yaw rate makes it look into a turn), and shakes the eye up
  * to shake units on each axis about shake_hz times a second. A trace from the pivot keeps the eye out of the map's
  * walls. The motion is the same at any frame rate.
+ *   The aim: with aim_rate above 0, while the player aims (the look moves, or attack is held) the camera turns to the
+ *   view's yaw at aim_rate a second, and turns back to the direction its course gives after recenter_wait seconds
+ *   without aiming. The player's cam_aim can keep it on that direction or on the aim. Refused on modes 2 to 5 (whose
+ *   view the client turns itself) and 7 to 9 (the dead and the frozen).
  *
  * Effects (kpm_effect_t). Each is emitted at point: forward, left and up of the body, which turns with the heading and
  * with the view flags' pitch and roll. It emits rate times a second while bit gate_bit of the integer signal gate is
@@ -250,9 +254,9 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  *
  * Refused at load, with the module, at the first check that fails; the engine's log names its KPM_PRESENT_* status (the
  * list below). The order is: the local words, the presentation table, then each entry in turn: its mode, its view, its
- * fov, its camera's span, the camera's fields in the order of kpm_camera_t, its effects' span, each effect's fields in
- * the order of kpm_effect_t, its layers' span, and each layer's fields in the order of kpm_layer_t. A number "within" a
- * limit may equal it.
+ * fov, its camera's span, the camera's fields in the order of kpm_camera_t, the camera's aim against the mode, its
+ * effects' span, each effect's fields in the order of kpm_effect_t, its layers' span, and each layer's fields in the
+ * order of kpm_layer_t. A number "within" a limit may equal it.
  *
  * KP_DRAFT_MOVE_PRESENT_1 is one contract: the declaration of sizeof (kpm_decl_t) bytes and every table, entry size,
  * flag, status and range below. Until a release carries it, it is edited in place, and every entry size is this
@@ -347,6 +351,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 										// KPM_SOUND_NAMES, or a name that is empty, not ended by 0 within
 										// KPM_MAX_SOUND_NAME bytes, has a byte outside 33 to 126 before its end or one
 										// that is not 0 after it
+#define KPM_PRESENT_BAD_AIM		11		// the aim (aim_rate above 0) on a mode of 2 to 5 or 7 to 9
 
 // the names the module imports from and exports
 #define KPM_IMPORT_MODULE			"env"
@@ -498,6 +503,8 @@ typedef struct
 	kpm_curve_t	shake;			// units the eye shakes on each axis: 0 to KPM_MAX_EXTENT; no points: none
 	float		roll;			// 0 to 1: the share of vehicle_vec[2] the camera rolls by
 	float		shake_hz;		// about how many times a second the eye shakes: above 0 with a shake; else 0
+	float		aim_rate;		// how fast it turns to the aim, per second: 0 (never) or above
+	float		recenter_wait;	// seconds without aiming before it turns back: above 0 with an aim_rate; else 0
 } kpm_camera_t;
 
 // an effect emitted at a point of the body (kpm_present_t.effects)
@@ -572,7 +579,7 @@ _Static_assert (sizeof (kpm_span_t) == 12, "kpm_span_t is 12 bytes");
 _Static_assert (sizeof (kpm_signal_t) == 8, "kpm_signal_t is 8 bytes");
 _Static_assert (sizeof (kpm_point_t) == 8, "kpm_point_t is 8 bytes");
 _Static_assert (sizeof (kpm_curve_t) == 20, "kpm_curve_t is 20 bytes");
-_Static_assert (sizeof (kpm_camera_t) == 148, "kpm_camera_t is 148 bytes");
+_Static_assert (sizeof (kpm_camera_t) == 156, "kpm_camera_t is 156 bytes");
 _Static_assert (sizeof (kpm_effect_t) == 48, "kpm_effect_t is 48 bytes");
 _Static_assert (sizeof (kpm_sound_t) == KPM_MAX_SOUND_NAME, "kpm_sound_t is one name");
 _Static_assert (sizeof (kpm_layer_t) == 108, "kpm_layer_t is 108 bytes");
