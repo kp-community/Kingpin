@@ -1413,7 +1413,7 @@ static void test_names_pick (void)
 static void test_names_pick_outside (void)
 {
 	static const int	picks[] = { -1, 3, 4, 100, INT_MIN, INT_MAX };
-	cllayer_tout;
+	cllayer_t			out;
 	kpm_layer_t			*ly;
 	clpresent_t			p;
 	int					i;
@@ -1442,7 +1442,7 @@ static void test_names_pick_outside (void)
 // a pick that cannot be read (another movement type's words or record, none, an index past the counts) is silent
 static void test_names_pick_unreadable (void)
 {
-	cllayer_tout;
+	cllayer_t		out;
 	kpm_layer_t		*ly;
 	clpresent_t		p;
 
@@ -1507,7 +1507,7 @@ static void test_names_found (void)
 static void test_names_missing (void)
 {
 	static const char	text[] = "layer sound gen/a.wav: the level has no such sound";
-	cllayer_tout;
+	cllayer_t			out;
 	kpm_layer_t			*ly;
 	clpresent_t			p;
 	int					i;
