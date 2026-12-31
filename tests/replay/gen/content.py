@@ -19,7 +19,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from gen import bsp, bspxlight, formats, kerb, kindwall, limits, overlay, ramp, tiles
+from gen import bsp, bspxlight, formats, glassroom, kerb, kindwall, limits, overlay, ramp, tiles
 from gen.formats import RGB
 
 ICON_RADIUS = 14
@@ -155,6 +155,7 @@ LIMIT_MAPS: dict[str, tuple[Callable[..., bytes], int, bool]] = {
 SCENE_MAPS: dict[str, Callable[..., bytes]] = {
     "gen_skydoor": bsp.sky_door_room,
     "gen_skydoor_t": partial(bsp.sky_door_room, translucent=True),
+    glassroom.MAP: glassroom.glass_map,
 }
 
 
@@ -181,6 +182,8 @@ def _world(root: Path) -> None:
     _images(root)
     _limits(root)
     for rel, data in kindwall.files().items():
+        write(root, rel, data)
+    for rel, data in glassroom.files().items():
         write(root, rel, data)
 
 

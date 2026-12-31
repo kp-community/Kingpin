@@ -19,7 +19,7 @@ the tests are pointed at a Kingpin 1.21 folder (see "The retail scenes").
 |---|---|
 | `replay/*.c`, `replay/*.h` | `kpreplay`, the host; `sys_win.c` is its Windows layer |
 | `replay/run.py` | generates the content and the scenes, plays them and checks each scene's expectation |
-| `replay/gen/` | the generated game folder (`content.py`) and the recording writer (`scene.py`); `tiles.py`, `limits.py` and `visgrid.py` make the maps of the `world` group |
+| `replay/gen/` | the generated game folder (`content.py`) and the recording writer (`scene.py`); `tiles.py`, `limits.py`, `visgrid.py` and `glassroom.py` make the maps of the `world` group |
 | `replay/test_bsp.py` | the generator's trigger models (`two_rooms(triggers=, entities=)`) read back from the file (CTest `replay.bsp`, label `selftest`) |
 | `replay/drawpaths_check.py`, `replay/refsource.py`, `replay/test_drawpaths.py` | the draw-path map's check against the renderer's sources, and its tests (see "The draw-path map") |
 | `replay/scenes/<group>/<scene>.py` | the scenes, one file each, in a folder per group |
@@ -310,15 +310,20 @@ shader. A picture scene only pins what it draws. A path that no scene reaches is
 change between two shots, but does not, can still be blessed. The draw-path map
 (`replay/gen/drawpaths.py`) names the paths and holds each one to an assertion:
 
-- `KINDS`: every surface kind, each a panel on a wall of 24 (`gen_kinds`, made by `gen/kindwall.py`), still or animated
-  through two pictures of different colours. A face's pictures follow the world's frame (twice the time) or its
-  entity's frame; Quake II's translucent faces keep their first picture, and `SURF_FLOWING` scrolls warped faces only.
+- `KINDS`: every surface kind, each a panel on a wall of 28 (7 x 4, `gen_kinds`, made by `gen/kindwall.py`), still or
+  animated through two pictures of different colours. A face's pictures follow the world's frame (twice the time) or
+  its entity's frame; Quake II's translucent faces keep their first picture, and `SURF_FLOWING` scrolls warped faces
+  only. Two kinds of the translucent chain reflect the sky (`trans33_reflect`, `fence_border_reflect`): the window
+  reflection is drawn first and the face over it at the same depth, so a face hidden by its own reflection fails the
+  lit panels' `differ` pairs. Their copies on the board draw no reflection: only the world walk lists the faces that
+  reflect.
 - `DRAWERS`: the world, the board (inline model `*1`, the same panels drawn as an entity: plain, `RF_TRANSLUCENT` and
   `RF2_SURF_ALPHA`) and four alias models (`ALIAS_MODELS`: opaque, translucent, alpha-tested, lerping) over a floor
   patch with light style 1.
-- `SETTINGS`: one factor against the defaults each (fog, `r_worldshader 1`, a map overlay, bloom), each with what
-  proves it acted in its scene: a log line, a frame-trace counter, or a toggle shot that must differ. A setting says
-  why it leaves out a drawer or the dynamic lights.
+- `SETTINGS`: one factor against the defaults each (fog, `r_worldshader 1`, a map overlay, bloom, lightmap pages of
+  one channel: `gl_monolightmap L`, set before a renderer restart, since the pages are made when the map loads), each
+  with what proves it acted in its scene: a log line, a frame-trace counter, or a toggle shot that must differ. A
+  setting says why it leaves out a drawer or the dynamic lights.
 - The scenes `drawpaths_<setting>` (`replay/scenes/drawpaths/`) play each drawer's shots: a warm-up, then one change at a
   time (the animation's frame, the time, light style 1, a dynamic light in front of each panel). `drawpaths.plan()`
   gives the shots and `drawpaths.assertions()` the `differ` and `same` of every panel between two shots: a panel must
@@ -460,6 +465,21 @@ an offset of -1, a sky face), the widest lightmap a page holds, a count of luxel
 32-unit luxels smaller than the 16-unit one (a reader left on the 16-unit size reads past it), `r_finelightmaps 0`, a
 light grid beside it, and a map overlay on the QBSP twin. kploader's map report has no field of its own for them: a
 face that takes its fine lightmap reports the fine lightmap's offset, `texturemins` and `extents`.
+
+## The translucent faces and the lightmap page formats
+
+`gen/glassroom.py` makes `gen_glass`, a room near the origin whose eye looks along +x at a row of lit faces of the
+translucent chain that reflect the sky (a trans33 and a trans66 pane, a blended face, a fence with a transparent border
+and one whose `.props` sets its cutoff), a row of opaque lit panels below them (four textures, a panel for a dynamic
+light and one with light style 32) and a sky window in the far wall; inline model `*1` is a glass box whose face
+towards the eye is a translucent sky face, `*2` a plain lit box. `world_alpha_reflect` draws the reflecting faces at
+the defaults and with one change each (a dynamic light, light style 32 off, `gl_lightmap 1`, `gl_saturatelighting 1`,
+`r_fullbright 1`, real fog; each pane must differ), with translucent models in front of and behind a pane and `*1`
+translucent and turned. `world_monolightmap_pages` draws the room with each `gl_monolightmap` format (`0`, `L`, `I`,
+`A`, `C`, the renderer restarted for each) and `*2` translucent in front of the sky window: as it is, with a dynamic
+light, with light style 32 off and with `gl_lightmap 1` (`*2` left out); format `A`, whose pages read black, also with
+`gl_lightmap 1` and `*2`. `retail_gun_dlight` lights kpdm1's view weapon (the tommy gun, `RF2_DIR_LIGHTS`,
+`r_directional_lighting 1`) with a warm dynamic light on its right, then on its left.
 
 ## The headless test host
 
