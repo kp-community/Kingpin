@@ -85,16 +85,16 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  *   4       (integer) the wheels that touch the ground, as record word 17's low bits
  *
  * The presentation (its tables are at the end of the declarations): the car's chase camera, which turns a little toward
- * its direction of travel, looks into a turn and shakes on a landing, with its distance, height, rates and field of
- * view growing with speed; the bike's view rolls with its lean and pitches with the ground, and the engine's chase
- * camera follows its heading (vehicle_vec[1], in degrees). The curves over speed blend between 200 and 1200 units a
- * second. Each wheel that touches the ground and slips gives off smoke (the car's) or dust (the bike's), more the more
- * it slips. The bike plays two layers: the engine, on the rider's entity loop sound, its pitch the engine's speed
- * (record word 10) over 3000 revolutions a minute and its volume rising with the throttle; and the skid, on the sound
- * of movement value 3, as loud as the slip and pitched up with the speed. The car plays the same skid, and its engine
- * is six recordings, three on load and three off load, each a layer with one name. A recording plays at the engine's
- * speed over its own, and a triangle over the engine's speed cross-fades it with its neighbours. The ones on load are
- * as loud as the load, the ones off load as what is left of it.
+ * its direction of travel, looks into a turn, shakes on a landing and turns to the player's aim, with its distance,
+ * height, rates and field of view growing with speed; the bike's view rolls with its lean and pitches with the ground,
+ * and the engine's chase camera follows its heading (vehicle_vec[1], in degrees). The curves over speed blend between
+ * 200 and 1200 units a second. Each wheel that touches the ground and slips gives off smoke (the car's) or dust (the
+ * bike's), more the more it slips. The bike plays two layers: the engine, on the rider's entity loop sound, its pitch
+ * the engine's speed (record word 10) over 3000 revolutions a minute and its volume rising with the throttle; and the
+ * skid, on the sound of movement value 3, as loud as the slip and pitched up with the speed. The car plays the same
+ * skid, and its engine is six recordings, three on load and three off load, each a layer with one name. A recording
+ * plays at the engine's speed over its own, and a triangle over the engine's speed cross-fades it with its neighbours.
+ * The ones on load are as loud as the load, the ones off load as what is left of it.
  */
 #include "../../../qcommon/kpmovecode.h"
 #include "vmath.h"
@@ -238,7 +238,8 @@ static const kpm_camera_t	car_camera[] =
 		.rotation_rate = OVER_SPEED (car_rotation), .position_rate = OVER_SPEED (car_position),
 		.course = OVER_SPEED (car_course),
 		.look_ahead = CURVE (KPM_SIGNAL_LOCAL, LW_YAW_RATE, car_look),
-		.shake = CURVE (KPM_SIGNAL_RECORD, RECORD_SHAKE, car_shake), .shake_hz = 7
+		.shake = CURVE (KPM_SIGNAL_RECORD, RECORD_SHAKE, car_shake), .shake_hz = 7,
+		.aim_rate = 12, .recenter_wait = 0.6f
 	}
 };
 

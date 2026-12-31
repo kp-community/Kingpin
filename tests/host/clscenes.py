@@ -5277,6 +5277,7 @@ def kpnp_vehicle_camera() -> Scene:
     with_vehicle(s)
     in_vehicle(s, PM_CAR, VEHICLE_START)
     s.sv(ENTER, "ps", "pm_flags", PMF_CHASECAM)
+    s.cl(121, "set cam_aim 1")  # the camera does not stay on the aim: the player does not aim here
     s.cl(130, "set cl_showmiss 1")
     for frame, command in (
         (140, "+forward"),
@@ -5307,6 +5308,51 @@ CAMERA_PRINTS = [
     "(767 220 152) : 1",
     "(766 223 152) : 0",
 ]
+
+
+@scene
+def kpnp_vehicle_aim() -> Scene:
+    """The example vehicle module's car in its chase camera turns to the player's aim (its camera's aim: it follows the
+    view's yaw at 12 a second while the player turns the view, and turns back behind the car 0.6 s after the player
+    stops), with the crosshair on, drawn where the view's line meets the world. cam_aim is 2 by default (the
+    camera stays on the aim); the scene sets 1. On gen_ramp the car drives up the ramp and along the platform toward
+    the wall, and the player turns the view to the right (+right) for a quarter of a second and stops, then turns it
+    much further to the right, past the car's side, and stops again. The prints pin the camera's place and the
+    crosshair's (viewpos's two lines): while the view turns (the camera short of the aim, the crosshair right of the
+    centre), soon after the stop (the camera on the aim, the crosshair near the centre), after the wait (the camera
+    back behind the car, the crosshair at the aim, off the centre), on the aim behind the car, and at the end, back
+    behind the car with no crosshair (the aim point behind the view). The prediction misses nothing. The twin is the
+    local protocol 32 client, which predicts with the module too."""
+    s = new_kpnp(kpnp_vehicle_aim, frames=700)
+    s.map = MAP_RAMP
+    with_vehicle(s)
+    in_vehicle(s, PM_CAR, VEHICLE_START)
+    s.sv(ENTER, "ps", "pm_flags", PMF_CHASECAM)
+    s.cl(120, "cam_aim")
+    s.cl(121, "set cam_aim 1")
+    s.cl(130, "set cl_showmiss 1")
+    s.cl(130, "set crosshair 1")
+    for frame, command in (
+        (140, "+forward"),
+        (260, "+right"),
+        (283, "viewpos"),  # turning: the camera short of the aim
+        (285, "-right"),
+        (320, "viewpos"),  # 35 frames after the stop: the camera on the aim
+        (415, "viewpos"),  # 70 frames after the wait: the camera back behind the car
+        (425, "+right"),
+        (511, "-right"),
+        (560, "viewpos"),  # on the aim behind the car
+        (692, "viewpos"),  # back behind the car, the aim point behind the view
+    ):
+        s.cl(frame, command)
+    s.prints.append('"cam_aim" is "2"')  # the default, before the scene sets 1
+    s.prints += AIM_PRINTS
+    s.never.append("prediction miss")
+    return s
+
+
+# kpnp_vehicle_aim's viewpos prints, in order (each a place and a crosshair line): blessed from a play
+AIM_PRINTS: list[str] = []
 
 
 # a floor, a kerb 6 units high across the path at x 320, a deck 6 high from x 400 to a ledge at 720, a beam across the
