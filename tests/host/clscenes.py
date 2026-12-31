@@ -5119,7 +5119,8 @@ def kpnp_vehicle_voice() -> Scene:
     return s
 
 
-LAYER_TONES = (  # the example car's engine recordings (vehicle.c): name, samples, rate, cue (a tone of 0.3 rad a sample)
+# the example car's engine recordings (vehicle.c): name, samples, rate, cue (a tone of 0.3 rad a sample)
+LAYER_TONES = (
     ("on0", 2205, 11025, 551),  # 526 Hz, its loop starting past its first sample
     ("on1", 3200, 16000, 0),  # 764 Hz
     ("on2", 4410, 22050, 0),  # 1,053 Hz
