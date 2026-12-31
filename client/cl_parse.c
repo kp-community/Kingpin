@@ -25,6 +25,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "cl_xdl.h"
 #include "cl_sys.h"
 #include "cl_files.h"
+#include "cl_juniorcore.h"
 #include "../qcommon/dlnames.h"
 #include "../qcommon/msg_tent.h"
 
@@ -1944,19 +1945,8 @@ static void CL_UpdateConfigString (const char *s, int i, int skinlen)
 	}
 	else if (i >= CS_JUNIORS && i < CS_JUNIORS+MAX_JUNIOR_STRINGS)
 	{
-		if (cl_num_juniors >= MAX_JUNIOR_STRINGS)
-		{
+		if (!CL_JuniorStore (cl_junior_pool, &cl_num_juniors, i - CS_JUNIORS, s, CL_KpnpActive ()))
 			Com_Printf ("WARNING: junior light configstring %i ignored, the table is full\n", i);
-			return;
-		}
-		k = cl_num_juniors;
-		memset (&cl_junior_pool[k], 0, sizeof(cl_junior_pool[k]));	// a short string leaves the missing values 0
-		p = q = 0;
-		sscanf (s, "%f %f %f %f %f %f %i %i", &cl_junior_pool[k].org[0], &cl_junior_pool[k].org[1], &cl_junior_pool[k].org[2], &cl_junior_pool[k].color[0], &cl_junior_pool[k].color[1], &cl_junior_pool[k].color[2], &p, &q);
-		k = cl_num_juniors;
-		cl_junior_pool[k].intensity = (float)p;
-		cl_junior_pool[k].style = (byte)q;
-		cl_num_juniors++;
 	}
 }
 
