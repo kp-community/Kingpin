@@ -121,7 +121,7 @@ else()
 			-Wl,--wrap=MSG_KpnpPlayerRow -Wl,--wrap=kpnp_server_level_begin -Wl,--wrap=MSG_KpnpClasses
 			-Wl,--wrap=kpnp_server_tick -Wl,--wrap=MSG_KpnpEntityRow -Wl,--wrap=MSG_KpnpDirectionRow
 			-Wl,--wrap=MSG_KpnpShapeRow -Wl,--wrap=PL_LayoutText
-			-Wl,--wrap=SV_KpnpUnit)
+			-Wl,--wrap=SV_KpnpUnit -Wl,--wrap=kpnp_server_table_set)
 	endif()
 endif()
 target_link_libraries(kphost PRIVATE ${KP_KPNP_LIBRARIES})

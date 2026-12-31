@@ -932,8 +932,72 @@ static void Host_HudReassemble_f (void)
 	hudre_armed = 1;
 }
 
+// ---- the scene's lights as a module uses them (host_scenelights) ----
+// host_scenelights on registers E, whose SceneAssembled adds SCENE_LIGHTS point lights in a row, then writes a colour
+// through the pointer to its first light, taken before it added the others, hides its second and reads its third back.
+// host_scenelights alone prints what E found in its last scene and removes it.
+
+#define SCENE_LIGHTS	65		// more than the client keeps in one block of its list, so that the list grows
+
+static int	handle_e;
+static struct
+{
+	int		scenes, added, first_kept, hidden, read;
+} lights_e;
+
+static void SceneAssembled_E (void *user, const kpframe_t *frame)
+{
+	kpscenelight_t	info = { KPSCENELIGHT_INIT };
+	rlight_t		light, *first = NULL, *third;
+	int				i, base = KP_SceneLightCount ();
+
+	memset (&light, 0, sizeof(light));
+	light.kind = RLIGHT_POINT;
+	VectorSet (light.forward, 1, 0, 0);
+	VectorSet (light.up, 0, 0, 1);
+	VectorSet (light.color, 1, 1, 1);
+	light.range = 64;
+	for (i = 0; i < SCENE_LIGHTS; i++)
+	{
+		VectorSet (light.origin, 128 + 4 * i, 128, 64);
+		if (!KP_SceneAddLight (&light))
+			break;
+		if (!i)
+			first = KP_SceneLight (base, NULL);
+	}
+	lights_e.scenes++;
+	lights_e.added = KP_SceneLightCount () - base;
+	if (!first)
+		return;
+	first->color[0] = 0.5f;
+	lights_e.first_kept = KP_SceneLight (base, NULL) == first && first->color[0] == 0.5f;
+	KP_SceneLightHide (base + 1);
+	lights_e.hidden = KP_SceneLight (base + 1, &info) && info.hidden == 1;
+	third = KP_SceneLight (base + 2, &info);
+	lights_e.read = third && third->origin[0] == 136 && info.kind == KP_SCENE_LIGHT_MODULE && info.owner == handle_e
+		&& !info.hidden;
+}
+
+static const kpframeevents_t	events_e = { KPFRAMEEVENTS_INIT, .SceneAssembled = SceneAssembled_E };
+
+static void Host_SceneLights_f (void)
+{
+	if (Cmd_Argc () > 1 && !strcmp (Cmd_Argv (1), "on"))
+	{
+		memset (&lights_e, 0, sizeof(lights_e));
+		if (!handle_e)
+			handle_e = KP_FrameEventsAdd (&events_e, NULL);
+		return;
+	}
+	Com_Printf ("host_scenelights scenes %s added %d first_kept %d hidden %d read %d\n",
+		lights_e.scenes ? "some" : "none", lights_e.added, lights_e.first_kept, lights_e.hidden, lights_e.read);
+	KP_FrameEventsRemove (handle_e);
+	handle_e = 0;
+}
+
 void Host_FrameEventsInit (void)
 {
 	Cmd_AddCommand ("host_frameevents", Host_FrameEvents_f);
 	Cmd_AddCommand ("host_hudreassemble", Host_HudReassemble_f);
+	Cmd_AddCommand ("host_scenelights", Host_SceneLights_f);
 }

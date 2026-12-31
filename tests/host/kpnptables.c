@@ -48,7 +48,9 @@ See the GNU General Public License for more details.
  * 4 two groups that hold one part, 5 turn 2, 6 frame rule 2, 7 a factor of 17, 8 a minimum above its maximum (the scene
  * kpnp_part_layout_hostile); any other layout keeps its text. With --wrap=SV_KpnpUnit, the setting host_kpnp_sound
  * "START LOWPASS DRY FLAGS" gives every sound event those KP_sound values, out of range as no honest server sends them
- * (the scene kpnp_sound_bounds).
+ * (the scene kpnp_sound_bounds). With --wrap=kpnp_server_table_set, the setting host_kpnp_light (non-zero) sends light
+ * number 2's entry of KP_lights with its first letter in upper case, which no client takes (the scene
+ * kpnp_entity_light_refused); every other value is set as it is.
  */
 #include <ctype.h>
 #include <limits.h>
@@ -393,4 +395,30 @@ void __wrap_SV_KpnpUnit (struct client_s *cl, const sizebuf_t *unit, qboolean re
 	hostile.dry = dry;
 	hostile.play_flags = flags;
 	__real_SV_KpnpUnit (cl, unit, reliable, &hostile);
+}
+
+kpnp_result __real_kpnp_server_table_set (kpnp_server *s, kpnp_table_id t, kpnp_table_ix i, kpnp_span value);
+kpnp_result __wrap_kpnp_server_table_set (kpnp_server *s, kpnp_table_id t, kpnp_table_ix i, kpnp_span value);
+
+// with host_kpnp_light set, light number 2's entry goes with its first letter in upper case
+kpnp_result __wrap_kpnp_server_table_set (kpnp_server *s, kpnp_table_id t, kpnp_table_ix i, kpnp_span value)
+{
+	const msgk_table_t	*lights = MSG_KpnpTableNamed ("KP_lights");
+	char				*text;
+	size_t				n;
+	kpnp_result			r;
+
+	if (!Cvar_VariableValue ("host_kpnp_light") || !lights || t.v != (uint32_t)lights->table || i.v != 2 || !value.n)
+		return __real_kpnp_server_table_set (s, t, i, value);
+	text = Z_Malloc ((int)value.n);
+	memcpy (text, value.p, value.n);
+	for (n = 0; n < value.n; n++)
+		if (text[n] >= 'a' && text[n] <= 'f')
+		{
+			text[n] = (char)toupper ((unsigned char)text[n]);
+			break;
+		}
+	r = __real_kpnp_server_table_set (s, t, i, kpnp_span_of (text, value.n));
+	Z_Free (text);
+	return r;
 }

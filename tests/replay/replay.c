@@ -59,8 +59,8 @@ static void				*ents_block;	// --guard: the entities' pages
 
 // the indexed data lines of the next call, grown as lines arrive: anim (SetEntityAnims), pp, pose and pref
 // (SetEntityPoses: pieces, poses, references), light and lkey (SetLights: lights, keys). The pose lists hold four times
-// the renderer's limits, so that a set over a limit can be sent; the lights have no limit of the renderer's, and the
-// keys four times a scene's entities
+// the renderer's limits, so that a set over a limit can be sent; the lights have no limit of the renderer's (65536 is
+// the replay's own bound), and the keys four times a scene's entities
 typedef struct
 {
 	void	*items;
