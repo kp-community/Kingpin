@@ -93,6 +93,8 @@ they show as skipped, as they do in CI, which has no game data.
   scene is reported as skipped, not failed: the hashes are only good for that data.
 - `retail_tommy_flash` draws the tommy gun's firing frame eight times: each muzzle flash picks its type at random, so
   the flash's picture differs between frames.
+- `retail_gun_dlight` lights kpdm1's view weapon (the tommy gun, `RF2_DIR_LIGHTS`, `r_directional_lighting 1`) with a
+  warm dynamic light on its right, then on its left.
 - `run.py play --data any` plays them on whatever data the folder holds (the pictures then tell you nothing about the
   renderer). `kpreplay --data any` does the same for one recording.
 - A scene with `api="retail"` (`retail_original_interface`) stands for the original `kingpin.exe`: `kpreplay` connects
@@ -315,14 +317,15 @@ change between two shots, but does not, can still be blessed. The draw-path map
   its entity's frame; Quake II's translucent faces keep their first picture, and `SURF_FLOWING` scrolls warped faces
   only. Two kinds of the translucent chain reflect the sky (`trans33_reflect`, `fence_border_reflect`): the window
   reflection is drawn first and the face over it at the same depth; if the reflection hid the face, the panel would
-  not change with its light and its `differ` pairs would fail. On the board the same kinds draw no reflection, because
+  not change with its dynamic light and that `differ` pair would fail. On the board the same kinds draw no reflection, because
   only the world walk lists the faces that reflect.
 - `DRAWERS`: the world, the board (inline model `*1`, the same panels drawn as an entity: plain, `RF_TRANSLUCENT` and
   `RF2_SURF_ALPHA`) and four alias models (`ALIAS_MODELS`: opaque, translucent, alpha-tested, lerping) over a floor
   patch with light style 1.
 - `SETTINGS`: one factor against the defaults each (fog, `r_worldshader 1`, a map overlay, bloom, `gl_monolightmap L`),
   each with what proves it acted in its scene: a log line, a frame-trace counter, or a toggle shot that must differ.
-  `gl_monolightmap` is set before a renderer restart, because the lightmap pages are made when the map loads. A
+  `gl_monolightmap` is set before the renderer restarts and loads the map, because the lightmap pages take their
+  format when the map loads. A
   setting says why it leaves out a drawer or the dynamic lights.
 - The scenes `drawpaths_<setting>` (`replay/scenes/drawpaths/`) play each drawer's shots: a warm-up, then one change at a
   time (the animation's frame, the time, light style 1, a dynamic light in front of each panel). `drawpaths.plan()`
@@ -472,14 +475,14 @@ face that takes its fine lightmap reports the fine lightmap's offset, `texturemi
 row of lit faces of the translucent chain that reflect the sky (a trans33 and a trans66 pane, a blended face, a fence
 with a transparent border and one whose `.props` sets its cutoff) and, below them, a row of opaque lit panels (four
 textures, a panel for a dynamic light and one with light style 32). The far wall has a sky window. Inline model `*1` is
-a glass box whose face towards -x is a translucent sky face; `*2` is a plain lit box. `world_alpha_reflect` draws the reflecting faces at
-the defaults and with one change each (a dynamic light, light style 32 off, `gl_lightmap 1`, `gl_saturatelighting 1`,
-`r_fullbright 1`, real fog; each pane must differ), with translucent models in front of and behind a pane and `*1`
-translucent and turned. `world_monolightmap_pages` draws the room with each `gl_monolightmap` format (`0`, `L`, `I`,
-`A`, `C`, the renderer restarted for each) and `*2` translucent in front of the sky window: as it is, with a dynamic
-light, with light style 32 off, with `gl_lightmap 1` and with `gl_saturatelighting 1` (`*2` left out of both: main's
-renderer draws its alpha differently there); format `A`, whose pages read black, also with `gl_lightmap 1` and `*2`. `retail_gun_dlight` lights kpdm1's view weapon (the tommy gun, `RF2_DIR_LIGHTS`,
-`r_directional_lighting 1`) with a warm dynamic light on its right, then on its left.
+a glass box whose face towards -x is a translucent sky face; `*2` is a plain lit box. `world_alpha_reflect` draws the
+reflecting faces at the defaults and with one change each: a dynamic light, light style 32 off, `gl_lightmap 1`,
+`gl_saturatelighting 1`, `r_fullbright 1` (each pane must differ) and real fog (the frame must differ), with translucent
+models in front of and behind a pane and `*1` translucent and turned. `world_monolightmap_pages` draws the room with
+each `gl_monolightmap` format (`0`, `L`, `I`, `A`, `C`, the renderer restarted before each but the first) and `*2`
+translucent in front of the sky window: as it is, with a dynamic light, with light style 32 off, with `gl_lightmap 1`
+and with `gl_saturatelighting 1` (`*2` left out of both); format `A`, whose pages read black, also with `gl_lightmap 1`
+and `*2`, and format `I` with `gl_saturatelighting 1` and `*2`.
 
 ## The headless test host
 

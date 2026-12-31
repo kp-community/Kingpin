@@ -22,7 +22,6 @@ from gen.bsp import (
     FACE_LIGHT,
     NO_LIGHT,
     ONE_CLUSTER,
-    STYLE_NONE,
     SURF_ALPHA,
     SURF_REFLECT_STRONG,
     SURF_REFLECT_WEAK,
@@ -30,14 +29,16 @@ from gen.bsp import (
     SURF_TRANS33,
     SURF_TRANS66,
     Bsp,
-    Styles,
     Wall,
     box_tree,
+    four_styles,
     grid_wall,
     start_at,
     wall_chain,
 )
 from gen.formats import RGB, Point, Vec
+from gen.scene import Light
+from scenes import Rect
 
 MAP = "gen_glass"
 EYE: Vec = (0, 0, 240)  # the scenes' eye, looking along +x with 90 degrees across 640 pixels
@@ -45,74 +46,71 @@ DEPTH = 320  # the panels' plane, x = DEPTH: a unit is a pixel there
 FRONT, BACK, SIDE, TOP = -64, 480, 400, 560  # the room: x from FRONT to BACK, y from -SIDE to SIDE, z from 0 to TOP
 OVERLAP = 16  # each wall runs this far past the walls it meets, so their seams show a wall, never nothing
 PANEL_SIZE = 64  # a panel's side, in pixels at DEPTH: 2 x 2 tiles
-SWITCHED = 32  # the light style the panes and the switched panel take as their second style
+PANEL_STEP = 96  # from one pane's or panel's left edge to the next's, in pixels
+SWITCHED_STYLE = 32  # the light style the panes and the switched panel take as their second style
 # the opaque panels' baked light: coloured, so that a one-channel page shows it differently from a colour page
 WARM: RGB = (220, 150, 70)
 BLEND_TEX, CUTOFF_TEX = "glassroom/blend", "glassroom/fencecut"
-SKY_WINDOW = (384, 288, 576, 384)  # the sky face in the far wall, as the eye sees it (pixels)
+SKY_WINDOW = (384, 288, 576, 384)  # the sky face in the far wall, as the eye sees it (x0, y0, x1, y1 in pixels)
 BOX_HALF: Vec = (24, 32, 32)  # the brush entities' half sizes about their origin
 
 
 @dataclass(frozen=True)
 class Panel:
+    """a pane or an opaque panel: its face's texture, flags, light styles and baked light"""
+
     texture: str
     flags: int = 0
     styles: tuple[int, ...] = (0,)
     light: RGB = FACE_LIGHT
 
 
-PANES_TOP, PANES_LEFT = 64, 96  # the panes' row: its top and its first pane's left edge (pixels), a pane every 96
+PANES_TOP, PANES_LEFT = 64, 96  # the panes' row: its top and its first pane's left edge (pixels)
 PANES: dict[str, Panel] = {
-    "trans33": Panel("gen/glass", SURF_TRANS33 | SURF_REFLECT_STRONG, (0, SWITCHED)),
-    "trans66": Panel("gen/glass", SURF_TRANS66 | SURF_REFLECT_WEAK, (0, SWITCHED)),
-    "blended": Panel(BLEND_TEX, SURF_REFLECT_WEAK, (0, SWITCHED)),
-    "fence": Panel("gen/fenceb", SURF_ALPHA | SURF_REFLECT_STRONG, (0, SWITCHED)),
-    "fence_cutoff": Panel(CUTOFF_TEX, SURF_ALPHA | SURF_REFLECT_WEAK, (0, SWITCHED)),
+    "trans33": Panel("gen/glass", SURF_TRANS33 | SURF_REFLECT_STRONG, (0, SWITCHED_STYLE)),
+    "trans66": Panel("gen/glass", SURF_TRANS66 | SURF_REFLECT_WEAK, (0, SWITCHED_STYLE)),
+    "blended": Panel(BLEND_TEX, SURF_REFLECT_WEAK, (0, SWITCHED_STYLE)),
+    "fence": Panel("gen/fenceb", SURF_ALPHA | SURF_REFLECT_STRONG, (0, SWITCHED_STYLE)),
+    "fence_cutoff": Panel(CUTOFF_TEX, SURF_ALPHA | SURF_REFLECT_WEAK, (0, SWITCHED_STYLE)),
 }
-OPAQUE_TOP, OPAQUE_LEFT = 192, 32  # the opaque panels' row: its top and its first panel's left edge, a panel every 96
+OPAQUE_TOP, OPAQUE_LEFT = 192, 32  # the opaque panels' row: its top and its first panel's left edge (pixels)
 OPAQUE_PANELS: dict[str, Panel] = {
     "wall": Panel("gen/wall", light=WARM),
     "floor": Panel("gen/floor", light=WARM),
     "ceil": Panel("gen/ceil", light=WARM),
     "door": Panel("gen/door", light=WARM),
     "dynamic": Panel("gen/wall", light=WARM),
-    "switched": Panel("gen/wall", styles=(0, SWITCHED), light=WARM),
+    "switched": Panel("gen/wall", styles=(0, SWITCHED_STYLE), light=WARM),
 }
 
 
 def point_at(px: float, py: float, depth: float = DEPTH) -> Point:
     """the point at that depth that the eye sees at screen pixel (px, py)"""
     scale = depth / 320
-    return (depth, (320 - px) * scale, EYE[2] + (240 - py) * scale)
+    return (EYE[0] + depth, EYE[1] + (320 - px) * scale, EYE[2] + (240 - py) * scale)
 
 
-def screen_rect(name: str) -> tuple[int, int, int, int]:
+def screen_rect(name: str) -> Rect:
     """a pane's or panel's place on the screen (x0, y0, x1, y1 in pixels): 2 x 2 whole tiles"""
     if name in PANES:
-        x, y = PANES_LEFT + 96 * list(PANES).index(name), PANES_TOP
+        x, y = PANES_LEFT + PANEL_STEP * list(PANES).index(name), PANES_TOP
     else:
-        x, y = OPAQUE_LEFT + 96 * list(OPAQUE_PANELS).index(name), OPAQUE_TOP
+        x, y = OPAQUE_LEFT + PANEL_STEP * list(OPAQUE_PANELS).index(name), OPAQUE_TOP
     return x, y, x + PANEL_SIZE, y + PANEL_SIZE
 
 
-def light_in_front(name: str, colour: Vec, radius: float) -> tuple[Vec, Vec, float]:
+def light_in_front(name: str, colour: Vec, radius: float) -> Light:
     """a dynamic light 24 units in front of a pane's or panel's middle"""
     x0, y0, x1, y1 = screen_rect(name)
     _, y, z = point_at((x0 + x1) / 2, (y0 + y1) / 2)
     return (DEPTH - 24, y, z), colour, radius
 
 
-def _styles(styles: tuple[int, ...]) -> Styles:
-    """a face's four light styles: those given, then none"""
-    st = (*styles, *[STYLE_NONE] * (4 - len(styles)))
-    return st[0], st[1], st[2], st[3]
-
-
 def _panel_face(b: Bsp, name: str, p: Panel) -> int:
     """a pane's or panel's face on the panels' plane, facing the eye"""
     x0, y0, x1, y1 = screen_rect(name)
     (_, ya, za), (_, yb, zb) = point_at(x0, y0), point_at(x1, y1)
-    return b.face(0, DEPTH, 1, (yb, ya, zb, za), p.texture, flags=p.flags, styles=_styles(p.styles), light=p.light)
+    return b.face(0, DEPTH, 1, (yb, ya, zb, za), p.texture, flags=p.flags, styles=four_styles(p.styles), light=p.light)
 
 
 def _room(b: Bsp) -> list[Wall]:
@@ -155,10 +153,9 @@ def _box(b: Bsp, texture: str, flags: int, front_flags: int) -> tuple[Vec, Vec, 
 
 
 def glass_map(*, qbsp: bool = False) -> bytes:
-    """gen_glass: the room (one cluster; a node on the panels' plane holds the panels and splits the room into two
-    leaves), then
-    inline model *1, a glass box (SURF_TRANS33, lit) whose face towards -x is a translucent sky face, and *2, a plain
-    lit box. qbsp: the QBSP map layout"""
+    """gen_glass: the room, one cluster in two leaves either side of the node that holds the panels; inline model *1, a
+    lit glass box (SURF_TRANS33) whose face towards -x is a translucent sky face; and *2, a plain lit box. qbsp: the
+    QBSP map layout"""
     b = Bsp()
     b.leaf(CONTENTS_SOLID, -1, 0, (0, 0, 0), (0, 0, 0), faces=[])
     walls = _room(b)

@@ -27,8 +27,9 @@ def retail_gun_dlight(s: Scene) -> None:
     """the original game's tommy gun as the engine sends the player's gun, in kpdm1's street, lit by directional model
     lighting (RF2_DIR_LIGHTS, r_directional_lighting 1). Frame 1: no dynamic light. Frame 2: a warm light (radius 300)
     on the eye's right lights the gun from that side, and the street's faces near it, whose lightmaps are rebuilt into
-    the dynamic page. Frame 3: the same light on the left. The gun's part of the frame must differ from frame 1 to 2 and
-    from 2 to 3"""
+    the dynamic page. Frame 3: the same light on the left. The bottom right of the frame, where the gun is, must differ
+    from frame 1 to 2 and from 2 to 3; the street's faces there change too, so the pairs show the light acted and the
+    hashes hold the gun's look"""
     s.begin("kpdm1")
     parts = [s.model(f"models/weapons/v_tomgun/{p}.mdx") for p in ("tomgun", "lhand", "rhand")]
     map_end(s, "st")

@@ -20,10 +20,9 @@ from gen.bsp import (
     CONTENTS_SOLID,
     NO_LIGHT,
     ONE_CLUSTER,
-    STYLE_NONE,
     Bsp,
-    Styles,
     Wall,
+    four_styles,
     grid_wall,
     start_at,
     wall_chain,
@@ -155,10 +154,14 @@ def _panel(b: Bsp, p: Panel) -> int:
     ys = sorted({c[1] for c in p.corners})
     zs = sorted({c[2] for c in p.corners})
     side = 1 if p.surface == "wall" else 0
-    st = (*kind.styles, *[STYLE_NONE] * (4 - len(kind.styles)))
-    styles: Styles = (st[0], st[1], st[2], st[3])
     return b.face(
-        0, p.corners[0][0], side, (ys[0], ys[-1], zs[0], zs[-1]), texname(p.kind), flags=kind.flags, styles=styles
+        0,
+        p.corners[0][0],
+        side,
+        (ys[0], ys[-1], zs[0], zs[-1]),
+        texname(p.kind),
+        flags=kind.flags,
+        styles=four_styles(kind.styles),
     )
 
 

@@ -137,8 +137,8 @@ def inline_buckets() -> bytes:
     return m.pack()
 
 
-# the triangles of 4 MB and of 8 MB of indices (349,525 and 699,050): the groups the renderer once wrote its per-frame
-# index stream in, and the whole of that stream
+# the triangles whose indices fill 4 MB and 8 MB (349,525 and 699,050): the renderer once wrote a frame's indices to
+# an 8 MB stream, in groups of at most 4 MB
 IBO_HALF = 4 * 1024 * 1024 // 12
 IBO_LIMIT = 8 * 1024 * 1024 // 12
 # the first large bucket of world_ibo_groups: with the backdrop's seven quads and A (16 triangles) it makes IBO_HALF

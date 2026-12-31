@@ -34,6 +34,12 @@ Styles = tuple[int, int, int, int]
 FACE_LIGHT: RGB = (160, 160, 160)  # a face's baked light unless it is given another
 
 
+def four_styles(styles: Sequence[int]) -> Styles:
+    """a face's four light styles: those given, then none"""
+    st = (*styles, *[STYLE_NONE] * (4 - len(styles)))
+    return st[0], st[1], st[2], st[3]
+
+
 @dataclass
 class Node:
     plane: int
@@ -434,8 +440,8 @@ def _door(
 ) -> tuple[Vec, Vec, int, int]:
     """inline model *1: the door, with the texture and flags of its kind (DOOR_KINDS); only the kind "door" takes the
     map's light. sky: the flags of its face towards -x, which is then a sky face (0: no sky face). It has its own small
-    tree (box_tree). warp "first" or "last" adds a warped panel (_warp_panel) as the model's first
-    or last face. Returns the door's bounds (the panel lies outside them), its first node and the model's face count"""
+    tree (box_tree). warp "first" or "last" adds a warped panel (_warp_panel) as the model's first or last face.
+    Returns the door's bounds (the panel lies outside them), its first node and the model's face count"""
     d0, d1 = (248, 96, 0), (264, 160, 96)
     name, flags = DOOR_KINDS[kind]
     face_light = light if kind == "door" else FACE_LIGHT
