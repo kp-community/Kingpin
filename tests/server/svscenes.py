@@ -5155,7 +5155,7 @@ def light_line(entity: int, light: int) -> str:
 def entity_light_play(s: Scenario) -> None:
     """entity_light's five levels (its docstring)"""
     s.set("sv_kpnp", "1")
-    s.client(500, 16000, options=("kpnp",)).move(15500)
+    s.client(500, 18000, options=("kpnp",)).move(17500)
     layout_world(s.sv, 0)
     s.sv(0, "lightprobe", LA)
     define_light(s.sv, 0, 1, LIGHT_1)
@@ -5179,13 +5179,14 @@ def entity_light_play(s: Scenario) -> None:
     define_light(next_line, 0, 2, (Light(),) * 128)  # NO_ROOM: one light more
     next_line(0, "lightset", LA, 1)
     next_line(0, "lightset", LB, 3)
-    next_line(10, "lightset", LA, 3)
-    next_line(15, "lightset", LB, 0)
-    next_line(20, "lightset", LC, 2)
-    next_line(22, "lightset", LB, 4)  # past the table's entries
-    next_line(25, "remove", LA)
-    next_line(26, "spawn", LA, BOX, 160, 64, 0)
-    next_line(40, "changemap", MAP)
+    # the level's 33 KB of declarations reach the client by about frame 17
+    next_line(30, "lightset", LA, 3)
+    next_line(35, "lightset", LB, 0)
+    next_line(40, "lightset", LC, 2)
+    next_line(42, "lightset", LB, 4)  # past the table's entries
+    next_line(45, "remove", LA)
+    next_line(46, "spawn", LA, BOX, 160, 64, 0)
+    next_line(60, "changemap", MAP)
     next_line(0, "enttable")
     layout_world(next_line, 0)
     next_line(10, "lightset", LB, 1)
@@ -5196,7 +5197,7 @@ def entity_light_play(s: Scenario) -> None:
     next_line(0, "lightprobe", LA)
     define_light(next_line, 0, 1, LIGHT_1[:1])
     next_line(10, "lightset", LB, 1)
-    for t in (2500, 8500, 15000):
+    for t in (2500, 9500, 17000):
         s.expect(1, "spawned", t)
     s.expect_left(1, levels=True)
     s.expect_clean(1)
@@ -5218,7 +5219,7 @@ def entity_light() -> Scenario:
     defines no light: no table, no entity keeps its number, and a number the game gives is sent. On the fifth the game
     declares wide tables at the bound: LightDefine answers NO_ROOM (the probe's room checks too), and no table is
     declared."""
-    s = new(entity_light, 17000)
+    s = new(entity_light, 19000)
     entity_light_play(s)
     for verb in ("lightdef", "lightset", "lightprobe"):
         s.expect_con(f"{verb}: no table")
@@ -5284,9 +5285,9 @@ def entity_light_queue() -> Scenario:
     eighth would take the level's declarations past what the library can queue for a client, and LightDefine answers
     NO_ROOM. The client is sent the table with 8 entries and the seven entries bit for bit, is not dropped, and leaves
     with its own close."""
-    s = new(entity_light_queue, 6000)
+    s = new(entity_light_queue, 16000)
     s.set("sv_kpnp", "1")
-    s.client(500, 5000, options=("kpnp",)).move(4500)
+    s.client(500, 15000, options=("kpnp",)).move(14500)  # the level's 230 KB take about 10 s at the client's rate
     s.sv(0, "enttable")
     layout_world(s.sv, 0)
     for light in range(1, 9):
