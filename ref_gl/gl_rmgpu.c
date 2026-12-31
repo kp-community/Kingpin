@@ -783,6 +783,24 @@ static rmg_pbrprog_t *RMG_PbrProgram (int key)
 	return p;
 }
 
+static float	rmg_alpha_cutoff = -1;		// RMG_SetAlphaMask's value; negative: no alpha mask
+
+// puts the alpha mask on the program the current draw bound
+static void RMG_ApplyAlphaMask (void)
+{
+	glprog_t *gp = rmg_cur.pbrprog ? &rmg_cur.pbrprog->prog : rmg_cur.prog ? &rmg_cur.prog->prog : NULL;
+
+	if (gp)
+		GLE_AlphaTest (gp, rmg_alpha_cutoff >= 0 ? GL_GEQUAL : 0, rmg_alpha_cutoff);
+}
+
+void RMG_SetAlphaMask (float cutoff)
+{
+	rmg_alpha_cutoff = cutoff;
+	if (rmg_cur.g)
+		RMG_ApplyAlphaMask ();
+}
+
 static int RMG_BeginPbr (const rmg_draw_t *d)
 {
 	rmodel_t		*rm = d->rm;
@@ -858,6 +876,7 @@ static int RMG_BeginPbr (const rmg_draw_t *d)
 	rmg_cur.use_snrm = 0;
 	rmg_cur.use_nrm = 0;
 	rmg_cur.use_tan = d->pbr_nmap && g->tan.id;
+	RMG_ApplyAlphaMask ();
 	if (!g->skin)
 		RMG_UseNormals (d);
 	return RMG_BeginPosed (d);
@@ -1003,6 +1022,7 @@ int RMG_Begin (const rmg_draw_t *d)
 	rmg_cur.frame3 = d->frame3;
 	rmg_cur.blend3 = d->blend3 && !d->skin;
 	rmg_cur.use_nrm = rmg_cur.use_snrm = 0;
+	RMG_ApplyAlphaMask ();
 	if (g->skin)
 	{
 		// normals come from the skin stream
@@ -1086,6 +1106,7 @@ void RMG_Shutdown (void)
 {
 	int i;
 
+	rmg_alpha_cutoff = -1;
 	for (i = 0; i < RMG_NUM_VARIANTS; i++)
 	{
 		if (rmg_progs[i] && rmg_progs[i]->built)

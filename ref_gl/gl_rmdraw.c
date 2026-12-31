@@ -978,17 +978,7 @@ static void RM_FlushRun (rm_runs_t *r)
 	}
 	if (r->am != r->am_set && !r->g->shadow)
 	{
-		// alpha = mask CUTOFF: the fixed-function alpha test applies to the program's output
-		if (r->am >= 0)
-		{
-			qglEnable (GL_ALPHA_TEST);
-			qglAlphaFunc (GL_GEQUAL, r->am);
-		}
-		else
-		{
-			qglDisable (GL_ALPHA_TEST);
-			qglAlphaFunc (GL_GREATER, 0.666f);
-		}
+		RMG_SetAlphaMask (r->am);
 		r->am_set = r->am;
 	}
 	if (r->ok && r->g->skin && !rm_test_hook && r->pal_set != r->pal)
@@ -1109,10 +1099,7 @@ static void RM_SubmitRuns (const rmodel_t *rm, entity_t *e, rmg_draw_t *g, int h
 	if (r.ds_set > 0 && r.cull_was)
 		qglEnable (GL_CULL_FACE);			// (a later single-sided run already put it back otherwise)
 	if (r.am_set >= 0)
-	{
-		qglDisable (GL_ALPHA_TEST);
-		qglAlphaFunc (GL_GREATER, 0.666f);
-	}
+		RMG_SetAlphaMask (-1);
 	if (r.begun)
 	{
 		if (rm_test_hook)
@@ -2231,7 +2218,7 @@ static void RM_DrawEntity_ (entity_t *ent, int pass)
 				R_RotateForEntity (ent);
 			}
 			qglDisable (GL_TEXTURE_2D);
-			qglDisable (GL_ALPHA_TEST);
+			RMG_SetAlphaMask (-1);
 			if (shadow_blend)
 			{
 				// blended, without depth writes, and through the stencil buffer (cleared each frame in R_Clear): a pixel of the floor is darkened by
