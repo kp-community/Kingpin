@@ -174,8 +174,11 @@ typedef struct
 #define RIMG_SKIN				0x00000001	// mipmapped, filtered and brightened as a model skin's file (intensity,
 												// gl_picmip); otherwise as a 2D picture
 #define RIMG_REPEAT				0x00000002	// the image repeats beyond its edges; otherwise its edge texels continue
-#define RIMG_EXACT				0x00000004	// each texel is the pixel given: not brightened, and the image keeps its own
-												// size (gl_pow2, gl_picmip and gl_round_down do not apply)
+#define RIMG_EXACT				0x00000004	// each texel is the pixel given: not brightened, at the image's own size
+												// (gl_pow2, gl_picmip and gl_round_down do not apply), and filtered
+												// linearly whatever gl_texturemode is
+#define RIMG_NEAREST			0x00000008	// not filtered: a sample is the nearest texel (of the nearest mipmap with
+												// RIMG_SKIN), whatever gl_texturemode is
 
 typedef struct refexport_s
 {

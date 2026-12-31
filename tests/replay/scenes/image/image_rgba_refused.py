@@ -42,7 +42,7 @@ SIZE = "refused: the width or height is under 1 or over the largest texture"
 )
 def image_rgba_refused(s: Scene) -> None:
     """RegisterImageRGBA refuses, each with NULL and one line: a NULL name, a name of 4 characters and one of MAX_QPATH,
-    NULL pixels, 0, -1, 16385 and 4097 pixels wide and 4097 high (the renderer's largest image is 4096), the flag 8,
+    NULL pixels, 0, -1, 16385 and 4097 pixels wide and 4097 high (the renderer's largest image is 4096), the flag 16,
     and the name of a picture loaded from its file (as given and in capitals). Names of 5 and of MAX_QPATH - 1
     characters are made. Drawn: the file's panel (unchanged), green from the 5-character name and blue from the
     longest"""
@@ -57,7 +57,7 @@ def image_rgba_refused(s: Scene) -> None:
     s.image_rgba("scene/wide.tga", 16385, 1, b"", made=False)
     s.image_rgba("scene/over.tga", 4097, 1, b"", made=False)
     s.image_rgba("scene/tall.tga", 1, 4097, b"", made=False)
-    s.image_rgba("scene/flag.tga", 4, 4, red, 8, made=False)
+    s.image_rgba("scene/flag.tga", 4, 4, red, 16, made=False)
     s.image_rgba(PANEL[1:], 4, 4, red, made=False)
     s.image_rgba("PICS/Gen_Panel.TGA", 4, 4, red, made=False)
     s.image_rgba(SHORTEST, 4, 4, solid(4, 4, b"\x00\xff\x00\xff"))

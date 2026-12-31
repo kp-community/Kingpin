@@ -267,8 +267,9 @@ and up to four images by name each frame (`kp_Image0` to `kp_Image3`, a name as 
 as black). A pass whose program does not build is removed at its first run with one line.
 
 The extended renderer table gains `RegisterImageRGBA` (`ref_gl/ref_ex.h`, appended after `ModelPosePoints`, frozen from
-the release that carries it), with its flags `RIMG_SKIN`, `RIMG_REPEAT` and `RIMG_EXACT`: an image made from pixels
-under a name, found by `RegisterSkin`, `DrawPic` (with "/" before the name) and a post pass as any image, and made
-again in place under the same handle, with the new size and flags, when called again with the name. The pixels are
-brightened as a file of the same kind is, unless `RIMG_EXACT` is set: then each texel is the pixel given, at the
-image's own size, for colour tables, masks and noise a post pass reads.
+the release that carries it), with its flags `RIMG_SKIN`, `RIMG_REPEAT`, `RIMG_EXACT` and `RIMG_NEAREST`: an image
+made from pixels under a name, found by `RegisterSkin`, `DrawPic` (with "/" before the name) and a post pass as any
+image, and made again in place under the same handle, with the new size and flags, when called again with the name.
+The pixels are brightened as a file of the same kind is, unless `RIMG_EXACT` is set: then each texel is the pixel
+given, at the image's own size, for colour tables, masks and noise a post pass reads. An `RIMG_EXACT` image is filtered
+linearly, and an `RIMG_NEAREST` image is not filtered (a sample is the nearest texel), whatever `gl_texturemode` is.

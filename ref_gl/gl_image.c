@@ -269,12 +269,19 @@ void GL_MBind( GLenum target, int texnum )
 	GL_Bind( texnum );
 }
 
+#ifdef KP_GL_CHECKS
+static int	gl_textures_held;		// the textures GL_NewTexture made that GL_DeleteTexture has not deleted
+#endif
+
 // a new texture name from glGenTextures
 int GL_NewTexture (void)
 {
 	GLuint	name = 0;
 
 	qglGenTextures (1, &name);
+#ifdef KP_GL_CHECKS
+	gl_textures_held++;
+#endif
 	return (int)name;
 }
 
@@ -289,6 +296,28 @@ void GL_DeleteTexture (int texnum)
 		if (gl_state.currenttextures[unit] == texnum)
 			gl_state.currenttextures[unit] = -1;
 	qglDeleteTextures (1, &name);
+#ifdef KP_GL_CHECKS
+	gl_textures_held--;
+#endif
+}
+
+// KP_GL_CHECKS builds: prints a line when the count of textures held is not the count the caller expects
+static void GL_AuditTexturesHeld (const char *where, int expected)
+{
+#ifdef KP_GL_CHECKS
+	if (gl_textures_held != expected)
+		R_Printf (PRINT_ALL, "gl audit: %s: %d textures held, not %d\n", where, gl_textures_held, expected);
+#endif
+}
+
+// the count of textures held, for GL_AuditTexturesHeld; 0 in builds without KP_GL_CHECKS
+static int GL_TexturesHeld (void)
+{
+#ifdef KP_GL_CHECKS
+	return gl_textures_held;
+#else
+	return 0;
+#endif
 }
 
 typedef struct
@@ -347,15 +376,17 @@ static void GL_SetFilter (int min, int mag)
 	GL_SetAnisotropy ();
 }
 
-// the bound image's filters: its own fixed ones, else gl_texturemode; an image with one level only gets no mipmap filter
-// (a fixed one is of the NEAREST family, so GL_NEAREST; gl_texturemode's is its magnification filter without mipmaps)
+// Sets the bound image's filters: its own fixed ones, else gl_texturemode's. An image with one level gets the same
+// filter without mipmaps.
 static void GL_SetImageFilter (const image_t *image)
 {
 	int		min = image->filter_min ? image->filter_min : gl_filter_min;
 	int		mag = image->filter_mag ? image->filter_mag : gl_filter_max;
 
-	if (image->single_level)
-		min = image->filter_min ? GL_NEAREST : gl_filter_max;
+	if (image->single_level && !image->filter_min)
+		min = gl_filter_max;
+	else if (image->single_level && min != GL_LINEAR)
+		min = GL_NEAREST;
 	GL_SetFilter (min, mag);
 }
 
@@ -2838,7 +2869,7 @@ static const char *GL_PixelsDataRefusal (int width, int height, const unsigned c
 		return "no pixels";
 	if (width < 1 || height < 1 || width > cap || height > cap)
 		return "the width or height is under 1 or over the largest texture";
-	if (flags & ~(unsigned)(RIMG_SKIN | RIMG_REPEAT | RIMG_EXACT))
+	if (flags & ~(unsigned)(RIMG_SKIN | RIMG_REPEAT | RIMG_EXACT | RIMG_NEAREST))
 		return "an unknown flag";
 	return NULL;
 }
@@ -2860,13 +2891,38 @@ static const char *GL_PixelsSlotRefusal (const char *key, image_t **remade)
 	return GL_FindFreeSlot () < 0 ? "MAX_GLTEXTURES images are loaded" : NULL;
 }
 
+// Gives the bound image the fixed filter its flags ask for: nearest for RIMG_NEAREST, else linear for RIMG_EXACT.
+// Without either it keeps gl_texturemode's. A picture's filter is set directly, so it gets no anisotropy.
+static void GL_SetPixelsFilter (image_t *image, unsigned flags)
+{
+	if (flags & RIMG_NEAREST)
+	{
+		image->filter_min = image->single_level ? GL_NEAREST : GL_NEAREST_MIPMAP_NEAREST;
+		image->filter_mag = GL_NEAREST;
+	}
+	else if (flags & RIMG_EXACT)
+	{
+		image->filter_min = image->single_level ? GL_LINEAR : GL_LINEAR_MIPMAP_NEAREST;
+		image->filter_mag = GL_LINEAR;
+	}
+	else
+		return;
+	if (image->type != it_pic)
+	{
+		GL_SetImageFilter (image);
+		return;
+	}
+	qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, image->filter_min);
+	qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, image->filter_mag);
+}
+
 image_t *GL_RegisterImageRGBA (const char *name, int width, int height, const unsigned char *rgba, unsigned flags)
 {
 	char		key[MAX_QPATH];
 	const char	*refusal;
 	image_t		*image = NULL;
 	size_t		bytes = 0;
-	int			old_texnum;
+	int			old_texnum, held_before;
 
 	refusal = GL_PixelsNameRefusal (name, key);
 	if (!refusal)
@@ -2894,15 +2950,18 @@ image_t *GL_RegisterImageRGBA (const char *name, int width, int height, const un
 	if (image && image->tint)
 		GL_FreeImage (image->tint);		// the old picture's brightness copy
 	old_texnum = image ? image->texnum : 0;
+	held_before = GL_TexturesHeld ();
 	GL_UploadClear ();
 	gl_upload_exact = gl_upload_raw = (flags & RIMG_EXACT) != 0;
 	gl_upload_into = image;
 	image = GL_LoadDecoded (key, gl_load_res.pixels, width, height, width, height, flags & RIMG_SKIN ? it_skin : it_pic);
 	if (old_texnum)
 		GL_DeleteTexture (old_texnum);	// GL_BeginUpload flushed queued quads; drop the remade image's old texture
+	GL_AuditTexturesHeld ("RegisterImageRGBA", old_texnum ? held_before : held_before + 1);
 	GL_UploadClear ();
 	GL_FreeResult (&gl_load_res);
 	GL_SetWrap (image, flags & RIMG_REPEAT ? GL_REPEAT : GLC_CLAMP_TO_EDGE);
+	GL_SetPixelsFilter (image, flags);
 	image->from_pixels = true;
 	image_names_changed++;
 	return image;
