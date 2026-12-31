@@ -57,8 +57,8 @@ def _both_paths(s: Scene, mapname: str, text: str) -> None:
 
 
 def _light_and_paint(s: Scene, mapname: str, light: str, paint: str) -> None:
-    """the map loaded: the dynamic light on each path, then the paint stroke on the fixed-function path, and the map
-    loaded again (the paint stays in the lightmap) for the stroke on the world shader"""
+    """the map loaded: the dynamic light on each path, then the paint stroke on the page program (r_worldshader 0), and
+    the map loaded again (the paint stays in the lightmap) for the stroke on the world shader"""
     two = _load(s, mapname)
     for ws, path in PATHS:
         _shot(s, two, ws, f"{light}, {path}", dlights=[LIGHT])
@@ -76,7 +76,7 @@ def _light_and_paint(s: Scene, mapname: str, light: str, paint: str) -> None:
 )
 def world_finelightmaps(s: Scene) -> None:
     """fine lightmaps (BSPX DECOUPLED_LM) in a room of the maps of gen/bspxlight.py fine_maps(), two models standing on
-    the floor's two halves, on the fixed-function path and on the world shader:
+    the floor's two halves, on the page program (r_worldshader 0) and on the world shader:
     1-2 gen_finelm: the wall a checkerboard of 4-unit luxels, the floor red on the left half and blue on the right, and
     each model lit by the colour under it (the light point reads the fine lightmap), over grey 16-unit lightmaps;
     3-4 r_finelightmaps 0 and the map loaded again: all grey; 5-6 gen_finelm_none, the map without the lump, which must

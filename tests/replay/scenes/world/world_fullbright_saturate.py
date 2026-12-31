@@ -35,12 +35,12 @@ def _frame(
 def world_fullbright_saturate(s: Scene) -> None:
     """gen_panes (the shared wall with a plain translucent pane and a baked-light one left of the doorway) and its door
     (model *1), with an orange dynamic light in front of the wall, every frame after the first at the second's time so
-    that the water seen through the window does not move. 1: the defaults. On two texture units: 2 and 3, r_fullbright
-    1 without the light and with it; 4, the same with r_worldshader 1, which r_fullbright turns off; 5,
-    gl_saturatelighting 1 with the map's light at a quarter: the light is added to the textures. On one texture unit:
-    6, r_fullbright 1, and 7, gl_saturatelighting 1. Frames 2, 3 and 4 must be equal: at full brightness neither the
-    lightmaps nor the dynamic lights show, on either world path. Frame 6 is the same picture but for two pixels at an
-    edge, which the two drawing paths fill one step apart"""
+    that the water seen through the window does not move. 1: the defaults. 2 and 3, r_fullbright 1 without the light
+    and with it; 4, the same with r_worldshader 1, which r_fullbright turns off; 5, gl_saturatelighting 1 with the
+    map's light at a quarter: the light is added to the textures. After gl_ext_multitexture 0, which does not change
+    how the world is drawn: 6, r_fullbright 1, and 7, gl_saturatelighting 1, drawn as 3 and 5. Frames 2, 3 and 4 must
+    be equal: at full brightness neither the lightmaps nor the dynamic lights show, on either world path. Frame 6 is
+    the same picture as 3 but for two pixels at an edge"""
     (door,), _ = room(s, "gen_panes", models=["*1"])
     _frame(s, door, "defaults: lit, orange light on the wall", dt=0.1)
     s.cvar("r_fullbright", "1")
@@ -60,4 +60,4 @@ def world_fullbright_saturate(s: Scene) -> None:
     _frame(s, door, FULLBRIGHT)
     s.cvar("r_fullbright", "0")
     s.cvar("gl_saturatelighting", "1")
-    _frame(s, door, "one texture unit: " + SATURATE, styles=DIM)
+    _frame(s, door, "gl_ext_multitexture 0: " + SATURATE, styles=DIM)

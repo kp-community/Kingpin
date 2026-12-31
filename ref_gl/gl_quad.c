@@ -158,11 +158,8 @@ static void Restore_State (const glqstate_t *st)
 		qglDisable (GL_DEPTH_TEST);
 	if (!st->depth_write)
 		qglDepthMask (GL_TRUE);
-	if ((st->env & GLE_ATEST) && !GLC_IsCoreProfile ())
-	{
-		qglDisable (GL_ALPHA_TEST);
-		qglAlphaFunc (GL_GREATER, 0.666f);	// the function fixed-function code expects (GL_SetDefaultState)
-	}
+	if (st->env & GLE_ATEST)
+		GLE_Use (st->env & ~GLE_ATEST, 0);		// the same program with no alpha test
 }
 
 void GLQ_Flush (void)

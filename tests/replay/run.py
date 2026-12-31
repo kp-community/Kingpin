@@ -61,9 +61,10 @@ OK, FAIL, SKIP = "ok", "FAIL", "skip"
 COUNTERS = {
     "batched": "n_world_surfs_batched",  # surfaces drawn through the world vertex buffer
     "draws": "n_world_draws",  # glDrawElements calls of that path
-    "immediate": "n_world_surfs_immediate",  # surfaces drawn at once
+    "immediate": "n_world_surfs_immediate",  # surfaces drawn one at a time
     "style": "n_surfs_style_rebuilt",  # surfaces rebuilt on the CPU for a changed light style
     "uploads": "n_lightmap_uploads",  # uploads of dynamic lightmap texels
+    "rounds": "n_dynamic_page_rounds",  # rounds of the deferred draws with an upload into the dynamic page
     "shader": "n_surfs_via_world_shader",  # surfaces drawn through the world shader
     "shader_entity": "n___of_them_brush_entity_surfs",  # ... of them surfaces of brush entities
     "overlay": "n_map_overlay_surfs_drawn",

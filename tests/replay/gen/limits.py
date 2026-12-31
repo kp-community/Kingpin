@@ -16,7 +16,7 @@ the scenes share with them: each map's grid and its tiles."""
 from collections.abc import Sequence
 
 from gen import bsp, overlay, visgrid
-from gen.bsp import Styles
+from gen.bsp import STYLE_NONE, Styles
 from gen.tiles import LIGHTS, NO_STYLES, SWITCHED, T2, T15H, T30, Kind, Tile, TileMap
 
 
@@ -269,6 +269,51 @@ def items() -> bytes:
     return all_cells(T2, 70, 60, styles=SWITCHED)
 
 
+OVERLAP = (16, 12)  # world_dynamic_page_overlap's grid: every cell in the picture, a tile 40 pixels square
+NARROW = Kind(4, 16)  # a lightmap 4 luxels wide
+
+
+def page_overlap() -> bytes:
+    """the first two rows of 30 x 16 tiles fill page 1 and the next two page 2, so each tile of rows 2 and 3 has its
+    lightmap where the tile two rows above it has its own; rows 4 and 5 are tiles of 4 x 16 luxels, side by side on
+    the wall: the first 8 stacked in page 2's columns 120 to 123, past its 30 x 16 tiles, the rest side by side along
+    page 3's bottom edge; two faces of 2 x 2 luxels fill the rows below"""
+    cols, rows = OVERLAP
+    m = TileMap(T30, cols, rows)
+    tiles = [Tile(i, i % 8, i % LIGHTS) for i in range(4 * cols)]
+    tiles += [Tile(i, 8 + i % 4, i % LIGHTS, kind=NARROW) for i in range(4 * cols, 6 * cols)]
+    half = cols // 2
+    tiles += [Tile(6 * cols + k * half, 12 + k, 5 + k, kind=T2, span=(half, rows - 6)) for k in range(2)]
+    m.wall(0, tiles)
+    return m.pack()
+
+
+STYLES_GRID = (16, 12)  # world_styles_switched_many's grid: every cell in the picture
+# the styles of the four columns that repeat across it: plain, switched twice, animated
+STYLE_COLUMNS: tuple[Styles, ...] = (
+    NO_STYLES,
+    (0, 32, STYLE_NONE, STYLE_NONE),
+    (0, 32, STYLE_NONE, STYLE_NONE),
+    (0, 1, STYLE_NONE, STYLE_NONE),
+)
+
+
+STYLES_PAINTED = (5, 9)  # the row and column of the tile with a lightmap of its own, for light paint
+
+
+def styles_many() -> bytes:
+    """tiles of 15 x 8 luxels: the first 8 rows (128 tiles) fill page 1, the last 4 rows page 2; across each row the
+    columns repeat plain, switched (style 32), switched (style 32), animated (style 1). The tiles of a light colour
+    share its lightmap, but the one at STYLES_PAINTED has its own, so paint on it stays on it"""
+    cols, rows = STYLES_GRID
+    painted = STYLES_PAINTED[0] * cols + STYLES_PAINTED[1]
+    m = TileMap(T15H, cols, rows)
+    m.wall(
+        0, [Tile(i, i % 6, LIGHTS if i == painted else i % LIGHTS, STYLE_COLUMNS[i % 4]) for i in range(cols * rows)]
+    )
+    return m.pack()
+
+
 def maps() -> dict[str, bytes]:
     """every map by name (maps/NAME.bsp)"""
     return {
@@ -296,4 +341,6 @@ def maps() -> dict[str, bytes]:
         "gen_t3_ibo_groups": band_map([IBO_GROUP, IBO_GROUP + 17]),
         "gen_t3_ibo_8mb": band_map([IBO_LIMIT]),
         "gen_t3_ibo_cut": band_map([IBO_LIMIT + 1]),
+        "gen_t3_overlap": page_overlap(),
+        "gen_t3_styles": styles_many(),
     }

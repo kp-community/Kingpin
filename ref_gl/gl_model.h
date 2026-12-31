@@ -115,7 +115,7 @@ typedef struct rm_wmat_s
 	struct image_s	*env_image;
 	float		env_strength;		// 0.4
 	float		refl_strength;		// window reflection: 0.1 (SURF_REFLECT_WEAK), 0.3 (SURF_REFLECT_STRONG), 0 none (doubled on the hardware renderers at draw)
-	int			refl_fake;			// SURF_REFLECT_FAKE (with gl_reflections: blended GL_ONE, GL_SRC_COLOR)
+	int			refl_fake;			// SURF_REFLECT_FAKE: parsed; no draw reads it
 	int			alpha;				// RMW_ALPHA_*: SURF_ALPHA -> mask (alpha test GL_GREATER 0.6, 0.03 with a transparent border), TRANS33 / TRANS66 -> blend
 	float		alpha_value;		// mask: the cutoff; blend: 0.33 / 0.66; opaque 1
 	float		flow;				// flow speed, units per second: SURF_FLOWING -> 32 (64 units every 2 s), else 0
@@ -159,10 +159,8 @@ typedef struct msurface_s
 	int			extents[2];		// 16 x (its size in luxels - 1); a fine lightmap's (DECOUPLED_LM) where the face has one
 
 	int			light_s, light_t;	// gl lightmap coordinates
-	int			dlight_s, dlight_t; // gl lightmap coordinates for dynamic lightmaps
 	glpoly_t	*polys;				// multiple if warped
 	struct	msurface_s	*texturechain;
-	struct  msurface_s	*lightmapchain;
 	struct entity_s	*alpha_entity;		// on the translucent chain: the brush entity it belongs to (NULL = the world)
 	int			alpha_frame;		// the frame (r_framecount) a brush entity put it on the chain
 
@@ -178,9 +176,10 @@ typedef struct msurface_s
 	byte		*samples;		// [numstyles*surfsize]
 	float		(*lmvecs)[4];	// a fine lightmap's axes (DECOUPLED_LM: 16 x its record's rows); NULL: the texinfo's
 
-	// world vertex buffer: the polygon's first vertex and count (vbo_n 0 = not in the buffer)
+	// world vertex buffer: the first vertex of the surface's polygons and how many they have (vbo_n 0: not in the buffer)
 	int			vbo_first;
 	int			vbo_n;
+	int			styles_frame;		// the frame the style programs last drew the surface in (set by WL_Queue)
 } msurface_t;
 
 // The axes of a surface's lightmap: a world point's position on them less texturemins, divided by 16, is its luxel

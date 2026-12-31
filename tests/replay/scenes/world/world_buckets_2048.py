@@ -35,8 +35,8 @@ STYLED = "style 32 at half"
 )
 def world_buckets_2048(s: Scene) -> None:
     """a map of 2,048 tiles, each with a (texture, page) pair of its own, the 2,048 buckets of a set exactly:
-    nothing overflows, in 2,048 draws, on the fixed-function path and on the world shader (the same picture); with a
-    changed switched style they are drawn at once on the fixed-function path, and through the shader path in 2,048
+    nothing overflows, in 2,048 draws, on the page program (r_worldshader 0) and on the world shader (the same picture);
+    with a changed switched style they are drawn one at a time by the page program, and through the shader path in 2,048
     draws"""
     room(s, "gen_t3_bk2048")
     s.frame(VIEW, twod=caption(PLAIN))

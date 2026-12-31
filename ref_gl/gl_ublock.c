@@ -52,18 +52,31 @@ void GLF_Shutdown (void)
 	GLB_Free (&glf_ring);
 }
 
-// Stores GL_EXP fog of the given colour and density, or none, in the frame block; outside a core context it sets
-// GL's own fog to match.
+// v clamped to 0..1, as GL clamps a fog colour; not a number gives 0
+static float Fog_Clamp (float v)
+{
+	if (!(v > 0))
+		return 0;
+	return v < 1 ? v : 1;
+}
+
+// Stores GL_EXP fog of the given colour, clamped as GL clamps it, and density, or none, in the frame block; outside a
+// core context it sets GL's own fog to match.
 void GLF_SetFog (qboolean on, const float *rgb, float density)
 {
+	const double	log2_e = 1.44269504088896340736;
+	int				i;
+
 	GLQ_Flush ();
 	glf_dirty = true;
 	glf_frame.fog_on = on ? 1.0f : 0.0f;
 	if (on)
 	{
-		VectorCopy (rgb, glf_frame.fog_color);
+		for (i = 0; i < 3; i++)
+			glf_frame.fog_color[i] = Fog_Clamp (rgb[i]);
 		glf_frame.fog_color[3] = 1;
 		glf_frame.fog_density = density;
+		glf_frame.fog_exp2 = (float) (density * log2_e);
 	}
 	if (GLC_IsCoreProfile ())
 		return;

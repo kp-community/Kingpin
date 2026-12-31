@@ -49,7 +49,7 @@ static int64_t	prof_wall;					// sum of EndFrame-to-EndFrame periods
 static int		prof_frames;
 static refexport_t	prof_re;				// the unwrapped exports
 int				prof_count[PROFC_NUM];
-static const char *prof_count_names[PROFC_NUM] = { "sprites visited", "sprites drawn", "batch flushes", "world surfs batched", "world draws", "world surfs immediate", "dlights", "surfs dlit", "dlit by 1 light", "dlit by 2", "dlit by 3", "dlit by 4", "dlit by 5-8", "dlit by 9+", "surfs style-rebuilt", "lightmap uploads", "lightmap upload bytes", "surfs via world shader", "  of them brush entity surfs",
+static const char *prof_count_names[PROFC_NUM] = { "sprites visited", "sprites drawn", "batch flushes", "world surfs batched", "world draws", "world surfs immediate", "dlights", "surfs dlit", "dlit by 1 light", "dlit by 2", "dlit by 3", "dlit by 4", "dlit by 5-8", "dlit by 9+", "surfs style-rebuilt", "lightmap uploads", "lightmap upload bytes", "dynamic page rounds", "surfs via world shader", "  of them brush entity surfs",
 	"entities", "particles in array", "  drawn as triangle", "  drawn as quad", "weather particles in array", "  drawn as triangle", "  drawn as quad",
 	"sprite models", "beams", "alias model draws", "  of them extra pass (double-drawn)", "brush models", "alpha surfs drawn", "water polys",
 	"flowing polys", "reflective surfs", "specular-flag dlit surfs", "flashblend coronas", "polyblend draws", "muzzle quads",

@@ -50,17 +50,12 @@ class CvarRow:
 
 
 CVARS: dict[str, CvarRow] = {
-    "gl_ext_multitexture": CvarRow("setting", "1", "0: the single-texture path", SceneProof("drawpaths_nomt")),
+    "gl_ext_multitexture": CvarRow("unused", "1", "nothing reads it: the world always draws with two texture units"),
     "r_worldshader": CvarRow("setting", "0", "1: the world lighting shader", SceneProof("drawpaths_worldshader")),
     "r_bloom": CvarRow("setting", "0", "2: bloom on every map (1: only where the map's overlay asks)"),
     "gl_fog": CvarRow("picture", "1", "0: no fog", SceneProof("drawpaths_fog")),
     "r_overlay_relief": CvarRow("picture", "1", "0: the overlay's relief off", SceneProof("drawpaths_overlay")),
-    "r_alphalightmaps": CvarRow(
-        "picture",
-        "1",
-        "0: a translucent brush entity's lightmaps are not blended on the single-texture path",
-        SceneProof("drawpaths_nomt"),
-    ),
+    "r_alphalightmaps": CvarRow("unused", "1", "nothing reads it: the renderer has no separate lightmap pass to blend"),
     "gl_reflections": CvarRow(
         "picture",
         "1",
@@ -71,7 +66,7 @@ CVARS: dict[str, CvarRow] = {
         "picture", "1", "0: a specular face takes dynamic light", SwitchShot("0", "world", "specular", "")
     ),
     "gl_showtris": CvarRow(
-        "picture", "0", "1: the triangles' outlines over the frame", SwitchShot("1", "world", None, "#649")
+        "picture", "0", "1: the triangles' outlines over the frame", SwitchShot("1", "world", None, "")
     ),
     "gl_modulate": CvarRow(
         "picture", "1", "the lightmaps' and lights' brightness factor", SwitchShot("2", "world", None, "")

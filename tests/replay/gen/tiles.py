@@ -114,6 +114,13 @@ def perimeter(at: float, y0: float, z0: float, y1: float, z1: float) -> tuple[fl
 VIEW: View = {"org": (0, 0, 0), "ang": (0, 0, 0)}  # the camera: looking at the walls, the default 90 degrees across
 
 
+def in_front(grid: tuple[int, int], row: float, col: float, gap: float) -> Point:
+    """gap units in front of the middle of the cell at row, col of the first wall of a cols x rows grid (a half row or
+    column: between two cells)"""
+    cols, rows = grid
+    return (depth(cols) - gap, (cols / 2 - col - 0.5) * CELL, (rows / 2 - row - 0.5) * CELL)
+
+
 class TileMap:
     """the builder: wall(...) adds a wall's tiles, pack() returns the map"""
 

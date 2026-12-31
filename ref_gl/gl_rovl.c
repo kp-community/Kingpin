@@ -18,7 +18,7 @@ See the GNU General Public License for more details.
  *
  * A map overlay is `maps/NAME.overlay.glb`. Its pieces become WORLD SURFACES (one pipeline for both): every surface is an
  * msurface_t stored after the BSP faces in the world model's surface array, with a texinfo, a plane, a glpoly_t of the engine's 7 floats per
- * vertex, lightmap styles and samples, so the world vertex buffer, the buckets, the world lighting shader, the fixed-function path with the
+ * vertex, lightmap styles and samples, so the world vertex buffer, the buckets, the world lighting shader, the page program (r_worldshader 0) with the
  * combined static lightmap page and the CPU lightmap paths (R_BuildLightMap, R_AddDynamicLights, lightpaint) take it as they take a BSP face.
  * A surface is one triangle of the file, except that the triangles of a piece that are a hidden face's whole polygon (vertex for vertex)
  * become one surface in the face's fan order (a "copy"). Surfaces are in no node or leaf list:
@@ -333,6 +333,7 @@ typedef struct ovl_wlight_s
 
 typedef struct ovl_rkey_s
 {
+	int		over_styles;			// the style variants drew the surface this frame (RW_DrawnByStyles): the program's ftransform form
 	int		det;					// drawn with the detail program (a material with detail, r_overlay_detail on)
 	int		surf, rmap, mat, tex, lm;
 } ovl_rkey_t;
@@ -370,19 +371,20 @@ static int		ovl_rprog_built, ovl_rprog_ok, ovl_ru_color, ovl_ru_flow, ovl_ru_war
 static void	OVL_Lights (void);
 static float	*ovl_rtmp_n, *ovl_rtmp_t;		// the frames of the primitive being read (OVL_PrimFrames; freed by the next one and OVL_Clear)
 static byte		*ovl_rtmp_bad;					// its triangles with area but no TEXCOORD_0 area (no relief)
-// the relief programs (the multiplicative relief pass; the optional specular pass), built at the first draw that needs them
-static glprog_t	ovl_fprog, ovl_sprog;
-static int		ovl_fprog_built, ovl_fprog_ok, ovl_sprog_built, ovl_sprog_ok;
-static int		ovl_fu_dbg, ovl_fu_fogon, ovl_fu_lpos, ovl_fu_lcol, ovl_fu_ldir, ovl_fu_loff, ovl_fu_mean;
-static int		ovl_su_fogon, ovl_su_lpos, ovl_su_lcol, ovl_su_ldir, ovl_su_loff, ovl_su_spec, ovl_su_eye, ovl_su_rgh;
+// the relief programs: the multiplicative relief pass, without and with the detail tiles, and the optional specular
+// pass; each in two forms (OVL_ReliefUse), built at the first draw that needs them
+enum { OVL_RELIEF, OVL_RELIEF_DETAIL, OVL_RELIEF_SPEC, OVL_RELIEF_KINDS };
+typedef struct
+{
+	glprog_t	prog;
+	int			fogon, dbg, lpos, lcol, ldir, loff, eye, mean;	// uniform handles, -1 for one the program does not have
+	int			dmean, dnmean, dtile, spec, rgh;
+} ovl_relief_t;
+static ovl_relief_t	ovl_relief[OVL_RELIEF_KINDS][2];		// [kind][over a face the style variants drew]
+static int			ovl_relief_built, ovl_relief_ok[OVL_RELIEF_KINDS];
 static cvar_t	*r_overlay_relief;		// 0 = draw no relief (the A/B switch); 1 (default)
 static cvar_t	*r_overlay_reliefmax;	// the largest side of a relief normal map's upload (read at load; default 2048)
 static cvar_t	*r_overlay_detail;		// 0 = draw no detail (the A/B switch: relief stays); 1 (default)
-// the detail program (the relief program with the detail tiles), built at the first draw that needs it
-static glprog_t	ovl_dprog;
-static int		ovl_dprog_built, ovl_dprog_ok;
-static int		ovl_du_dbg, ovl_du_fogon, ovl_du_lpos, ovl_du_lcol, ovl_du_ldir, ovl_du_loff, ovl_du_mean, ovl_du_dmean, ovl_du_dnmean, ovl_du_dtile,
-				ovl_du_eye;
 static char	ovl_err[320];
 // a refusal (or NOT USED) is said at the first world frame after the load, not during it: CL_PrepRefresh and SCR_EndLoadingPlaque
 // clear the notify lines (Con_ClearNotify) after the map has loaded, so a line printed during the load was only in the console, never on screen
@@ -3775,8 +3777,8 @@ int OVL_NumPages (model_t *mod)
 }
 
 /*
-OVL_DynamicPage: the page where an overlay face's lightmap is built with its dynamic lights. A face on a map page uses page 0. A face
-on an overlay page uses the page after the overlay's last one, which is remade here when the face's page has another size.
+OVL_DynamicPage: the page where an overlay face's lightmap is built with its dynamic lights. A face on a map page uses the dynamic
+page. A face on an overlay page uses the page after the overlay's last one, which is remade here when the face's page has another size.
 */
 int OVL_DynamicPage (const msurface_t *surf)
 {
@@ -3784,7 +3786,7 @@ int OVL_DynamicPage (const msurface_t *surf)
 	int					page = ovl.firstpage + ovl.npages;
 
 	if (surf->lightmaptexturenum < ovl.firstpage)
-		return 0;
+		return LM_DYNAMIC_PAGE;
 	pg = &ovl.pages[surf->lightmaptexturenum - ovl.firstpage];
 	if (pg->w != ovl.dynw || pg->h != ovl.dynh)
 	{
@@ -3935,7 +3937,7 @@ static int OVL_SeenThrough (model_t *mod, const ovl_sinfo_t *in, const int *cand
 The water program. The same terms as a lit world surface (texture x lightmap page, both in display space, as GL_RenderLightmappedPoly's
 texenv REPLACE x MODULATE and the world shader give it), times the world material's lighting rgb, the alpha the material's opacity times the
 texel's, then the fixed-function fog (the shared GL_EXP snippet). The lightmap is the surface's combined static page (R_BuildLightMap with the
-lightstyles of the load, as the fixed-function path uses for a plain surface): animated styles and dynamic lights do not change the water
+lightstyles of the load, as the page program (r_worldshader 0) uses for a plain surface): animated styles and dynamic lights do not change the water
 (assumed acceptable: the 1999 water takes neither). Flow scrolls s by u_flow.x tiles; warp is the 1999 water's turbulence (EmitWaterPolys:
 8 texels amplitude, 0.125 radians per texel, r_newrefdef.time), per fragment in the texture's own texels (u_warp: 8 / w, 8 / h, 0.125 w, 0.125 h;
 the 1999 code divides by 64 whatever the size, the same for its 64-texel water textures).
@@ -4028,12 +4030,9 @@ void OVL_Shutdown (void)
 	ovl_wprog_built = ovl_wprog_ok = 0;
 	memset (&ovl_rprog, 0, sizeof(ovl_rprog));
 	ovl_rprog_built = ovl_rprog_ok = 0;
-	memset (&ovl_fprog, 0, sizeof(ovl_fprog));
-	ovl_fprog_built = ovl_fprog_ok = 0;
-	memset (&ovl_sprog, 0, sizeof(ovl_sprog));
-	ovl_sprog_built = ovl_sprog_ok = 0;
-	memset (&ovl_dprog, 0, sizeof(ovl_dprog));
-	ovl_dprog_built = ovl_dprog_ok = 0;
+	memset (ovl_relief, 0, sizeof(ovl_relief));
+	memset (ovl_relief_ok, 0, sizeof(ovl_relief_ok));
+	ovl_relief_built = 0;
 	GLB_Free (&ovl.rvbo);		// made again at the first draw after the restart
 	GLB_Free (&ovl.ribo);
 }
@@ -4687,83 +4686,80 @@ lights on the mapped normal, roughness alpha^2 + the Toksvig variance of the lin
 page encode (the colour = texture x the combined static page, back through sRGB and Reinhard, as the water's) times g, with (ONE, ONE).
 */
 
+// builds both forms of relief program kind and finds its uniforms; its samplers take units 0, 1 and 2 in their order
+static int OVL_BuildRelief (int kind, const char *vs, const char *fs, const char **attribs)
+{
+	static const char *const	names[OVL_RELIEF_KINDS] = { "overlay relief", "overlay relief detail", "overlay relief specular" };
+	static const char *const	defines[OVL_RELIEF_KINDS] = { "", "#define DETAIL\n", "#define SPEC\n" };
+	static const char *const	samplers[OVL_RELIEF_KINDS][3] = { { "u_nrm" }, { "u_nrm", "u_dcol", "u_dnrm" }, { "u_tex", "u_lm", "u_nrm" } };
+	char						name[48], defs[128];
+	int							form, unit;
+
+	for (form = 0; form < 2; form++)
+	{
+		ovl_relief_t	*r = &ovl_relief[kind][form];
+
+		Com_sprintf (name, sizeof(name), form ? "%s, styles" : "%s", names[kind]);
+		Com_sprintf (defs, sizeof(defs), "%s%s", form ? "#define OVER_STYLES 1\n" : GLP_FmaDefines (), defines[kind]);
+		if (!GLP_Build (&r->prog, name, vs, fs, defs, attribs, 14))
+		{
+			if (form)
+				GLP_Free (&ovl_relief[kind][0].prog);
+			return 0;
+		}
+		r->fogon = GLP_Uniform (&r->prog, "u_fogon");
+		r->dbg = GLP_Uniform (&r->prog, "u_dbg");
+		r->lpos = GLP_Uniform (&r->prog, "u_lpos");
+		r->lcol = GLP_Uniform (&r->prog, "u_lcol");
+		r->ldir = GLP_Uniform (&r->prog, "u_ldir");
+		r->loff = GLP_Uniform (&r->prog, "u_loff");
+		r->eye = GLP_Uniform (&r->prog, "u_eye");
+		r->mean = GLP_Uniform (&r->prog, "u_mean");
+		r->dmean = GLP_Uniform (&r->prog, "u_dmean");
+		r->dnmean = GLP_Uniform (&r->prog, "u_dnmean");
+		r->dtile = GLP_Uniform (&r->prog, "u_dtile");
+		r->spec = GLP_Uniform (&r->prog, "u_spec");
+		r->rgh = GLP_Uniform (&r->prog, "u_rgh");
+		for (unit = 0; unit < 3 && samplers[kind][unit]; unit++)
+			GLP_Set1i (&r->prog, GLP_Uniform (&r->prog, samplers[kind][unit]), unit);
+		GLP_Use (NULL);
+	}
+	return 1;
+}
+
+// builds the relief programs the overlay needs, once; false when the relief program itself did not build. Without the
+// detail program detail materials draw their relief only, without the specular one relief draws without highlights
 static int OVL_ReliefProgram (void)
 {
 	char		vs[2048], fs[12288];
 	const char	*attribs[14];
 
-	if (ovl_fprog_built)
-		return ovl_fprog_ok;
-	ovl_fprog_built = 1;
+	if (ovl_relief_built)
+		return ovl_relief_ok[OVL_RELIEF];
+	ovl_relief_built = 1;
 	memset ((void *)attribs, 0, sizeof(attribs));
 	attribs[10] = "a_nrm";			// generic locations clear of 0..9 (8 and up alias the fixed texcoords on some drivers), as gl_rworld.c
 	attribs[11] = "a_tan";
 	attribs[12] = "a_l0";
 	attribs[13] = "a_l1";
-	Com_sprintf (vs, sizeof(vs), "%s%s", glsl_fog_vertex, glsl_overlay_relief_vert);
+	Com_sprintf (vs, sizeof(vs), "%s%s%s", glsl_fog_vertex, glsl_fixed_transform, glsl_overlay_relief_vert);
 	Com_sprintf (fs, sizeof(fs), "%s%s", glsl_fog_fragment, glsl_overlay_relief_frag);
-	ovl_fprog_ok = GLP_Build (&ovl_fprog, "overlay relief", vs, fs, "", attribs, 14);
-	if (ovl_fprog_ok)
+	ovl_relief_ok[OVL_RELIEF] = OVL_BuildRelief (OVL_RELIEF, vs, fs, attribs);
+	if (!ovl_relief_ok[OVL_RELIEF])
+		return 0;
+	if (ovl.ndetail)
 	{
-		ovl_fu_fogon = GLP_Uniform (&ovl_fprog, "u_fogon");
-		ovl_fu_lpos = GLP_Uniform (&ovl_fprog, "u_lpos");
-		ovl_fu_lcol = GLP_Uniform (&ovl_fprog, "u_lcol");
-		ovl_fu_ldir = GLP_Uniform (&ovl_fprog, "u_ldir");
-		ovl_fu_loff = GLP_Uniform (&ovl_fprog, "u_loff");
-		ovl_fu_mean = GLP_Uniform (&ovl_fprog, "u_mean");
-		ovl_fu_dbg = GLP_Uniform (&ovl_fprog, "u_dbg");
-		GLP_Set1i (&ovl_fprog, GLP_Uniform (&ovl_fprog, "u_nrm"), 0);
-		GLP_Use (NULL);
-	}
-	if (ovl_fprog_ok && ovl.ndetail && !ovl_dprog_built)
-	{
-		// the detail program (optional: without it detail materials draw their relief only, a developer line says so)
-		ovl_dprog_built = 1;
-		ovl_dprog_ok = GLP_Build (&ovl_dprog, "overlay relief detail", vs, fs, "#define DETAIL\n", attribs, 14);
-		if (ovl_dprog_ok)
-		{
-			ovl_du_fogon = GLP_Uniform (&ovl_dprog, "u_fogon");
-			ovl_du_lpos = GLP_Uniform (&ovl_dprog, "u_lpos");
-			ovl_du_lcol = GLP_Uniform (&ovl_dprog, "u_lcol");
-			ovl_du_ldir = GLP_Uniform (&ovl_dprog, "u_ldir");
-			ovl_du_loff = GLP_Uniform (&ovl_dprog, "u_loff");
-			ovl_du_mean = GLP_Uniform (&ovl_dprog, "u_mean");
-			ovl_du_dbg = GLP_Uniform (&ovl_dprog, "u_dbg");
-			ovl_du_dmean = GLP_Uniform (&ovl_dprog, "u_dmean");
-			ovl_du_dnmean = GLP_Uniform (&ovl_dprog, "u_dnmean");
-			ovl_du_dtile = GLP_Uniform (&ovl_dprog, "u_dtile");
-			ovl_du_eye = GLP_Uniform (&ovl_dprog, "u_eye");
-			GLP_Set1i (&ovl_dprog, GLP_Uniform (&ovl_dprog, "u_nrm"), 0);
-			GLP_Set1i (&ovl_dprog, GLP_Uniform (&ovl_dprog, "u_dcol"), 1);
-			GLP_Set1i (&ovl_dprog, GLP_Uniform (&ovl_dprog, "u_dnrm"), 2);
-			GLP_Use (NULL);
-		}
-		else
+		ovl_relief_ok[OVL_RELIEF_DETAIL] = OVL_BuildRelief (OVL_RELIEF_DETAIL, vs, fs, attribs);
+		if (!ovl_relief_ok[OVL_RELIEF_DETAIL])
 			R_Printf (PRINT_DEVELOPER, "map overlay: the relief detail program did not build: detail materials draw without detail\n");
 	}
-	if (ovl_fprog_ok && ovl.nrspec && !ovl_sprog_built)
+	if (ovl.nrspec)
 	{
-		ovl_sprog_built = 1;
-		ovl_sprog_ok = GLP_Build (&ovl_sprog, "overlay relief specular", vs, fs, "#define SPEC\n", attribs, 14);
-		if (ovl_sprog_ok)
-		{
-			ovl_su_fogon = GLP_Uniform (&ovl_sprog, "u_fogon");
-			ovl_su_lpos = GLP_Uniform (&ovl_sprog, "u_lpos");
-			ovl_su_lcol = GLP_Uniform (&ovl_sprog, "u_lcol");
-			ovl_su_ldir = GLP_Uniform (&ovl_sprog, "u_ldir");
-			ovl_su_loff = GLP_Uniform (&ovl_sprog, "u_loff");
-			ovl_su_spec = GLP_Uniform (&ovl_sprog, "u_spec");
-			ovl_su_eye = GLP_Uniform (&ovl_sprog, "u_eye");
-			ovl_su_rgh = GLP_Uniform (&ovl_sprog, "u_rgh");
-			GLP_Set1i (&ovl_sprog, GLP_Uniform (&ovl_sprog, "u_tex"), 0);
-			GLP_Set1i (&ovl_sprog, GLP_Uniform (&ovl_sprog, "u_lm"), 1);
-			GLP_Set1i (&ovl_sprog, GLP_Uniform (&ovl_sprog, "u_nrm"), 2);
-			GLP_Use (NULL);
-		}
-		else
+		ovl_relief_ok[OVL_RELIEF_SPEC] = OVL_BuildRelief (OVL_RELIEF_SPEC, vs, fs, attribs);
+		if (!ovl_relief_ok[OVL_RELIEF_SPEC])
 			R_Printf (PRINT_DEVELOPER, "map overlay: the relief specular program did not build: relief draws without highlights\n");
 	}
-	return ovl_fprog_ok;
+	return 1;
 }
 
 // the vertex buffer of the relief surfaces, at the first draw: the glpoly's 7 floats as they are now (positions bit for bit: the pass tests
@@ -4791,6 +4787,8 @@ static int OVL_RKeyCmp (const void *a, const void *b)
 {
 	const ovl_rkey_t	*x = (const ovl_rkey_t *)a, *y = (const ovl_rkey_t *)b;
 
+	if (x->over_styles != y->over_styles)
+		return x->over_styles - y->over_styles;
 	if (x->det != y->det)
 		return x->det - y->det;
 	if (x->rmap != y->rmap)
@@ -4804,8 +4802,8 @@ static int OVL_RKeyCmp (const void *a, const void *b)
 	return x->surf - y->surf;
 }
 
-// the lights' uniforms of one program (the first OVL_RLIGHTS lights of the file)
-static void OVL_ReliefLightUniforms (glprog_t *pr, int upos, int ucol, int udir, int uoff)
+// the lights' uniforms of one relief program (the first OVL_RLIGHTS lights of the file)
+static void OVL_ReliefLightUniforms (ovl_relief_t *r)
 {
 	float	lpos[OVL_RLIGHTS * 4], lcol[OVL_RLIGHTS * 4], ldir[OVL_RLIGHTS * 4], loff[OVL_RLIGHTS];
 	int		i, nl = ovl.nwl < OVL_RLIGHTS ? ovl.nwl : OVL_RLIGHTS;
@@ -4826,10 +4824,27 @@ static void OVL_ReliefLightUniforms (glprog_t *pr, int upos, int ucol, int udir,
 		ldir[i * 4 + 3] = l->spot_scale;
 		loff[i] = l->spot_offset;
 	}
-	GLP_Set4fvN (pr, upos, OVL_RLIGHTS, lpos);
-	GLP_Set4fvN (pr, ucol, OVL_RLIGHTS, lcol);
-	GLP_Set4fvN (pr, udir, OVL_RLIGHTS, ldir);
-	GLP_Set1fv (pr, uoff, OVL_RLIGHTS, loff);
+	GLP_Set4fvN (&r->prog, r->lpos, OVL_RLIGHTS, lpos);
+	GLP_Set4fvN (&r->prog, r->lcol, OVL_RLIGHTS, lcol);
+	GLP_Set4fvN (&r->prog, r->ldir, OVL_RLIGHTS, ldir);
+	GLP_Set1fv (&r->prog, r->loff, OVL_RLIGHTS, loff);
+}
+
+// binds relief program kind in the form for faces the style variants drew (over_styles) or not, with the frame's
+// uniforms, unless it is *bound already
+static ovl_relief_t *OVL_ReliefUse (ovl_relief_t **bound, int kind, int over_styles)
+{
+	ovl_relief_t	*r = &ovl_relief[kind][over_styles];
+
+	if (r == *bound)
+		return r;
+	*bound = r;
+	GLP_Use (&r->prog);
+	GLP_Set1f (&r->prog, r->fogon, GLS_FogOn () ? 1.0f : 0.0f);
+	GLP_Set1f (&r->prog, r->dbg, r_overlay_relief->value);
+	GLP_Set3fv (&r->prog, r->eye, r_origin);
+	OVL_ReliefLightUniforms (r);
+	return r;
 }
 
 /*
@@ -4841,11 +4856,12 @@ void OVL_DrawRelief (void)
 	int			n = ovl.nrq, i, k, v, ni = 0, off, depthfunc = GL_LEQUAL, atest, blend, detail;
 	unsigned	*idx;
 	GLenum		bsrc, bdst;
+	ovl_relief_t	*bound;
 
 	ovl.nrq = 0;
 	if (!n || !ovl.active || ovl.model != r_worldmodel || !r_overlay_relief || !r_overlay_relief->value || !OVL_ReliefProgram ())
 		return;
-	detail = ovl_dprog_ok && r_overlay_detail && r_overlay_detail->value;
+	detail = ovl_relief_ok[OVL_RELIEF_DETAIL] && r_overlay_detail && r_overlay_detail->value;
 	if (!ovl.rvbo.id && !OVL_ReliefBuffers ())
 		return;
 	for (i = 0; i < n; i++)
@@ -4854,6 +4870,7 @@ void OVL_DrawRelief (void)
 		ovl_rkey_t			*rk = &ovl.rkeys[i];
 
 		rk->surf = ovl.rq[i];
+		rk->over_styles = RW_DrawnByStyles (s);
 		rk->mat = ovl.info[rk->surf].mat;
 		rk->det = detail && ovl.mats[rk->mat].detail;
 		rk->rmap = ovl.mats[rk->mat].rmap;
@@ -4918,76 +4935,67 @@ void OVL_DrawRelief (void)
 
 	// pass 1: the relief, one draw per normal map
 	qglBlendFunc (GL_DST_COLOR, GL_SRC_ALPHA);
-	GLP_Use (&ovl_fprog);
-	GLP_Set1f (&ovl_fprog, ovl_fu_fogon, GLS_FogOn () ? 1.0f : 0.0f);
-	GLP_Set1f (&ovl_fprog, ovl_fu_dbg, r_overlay_relief->value);
-	OVL_ReliefLightUniforms (&ovl_fprog, ovl_fu_lpos, ovl_fu_lcol, ovl_fu_ldir, ovl_fu_loff);
+	bound = NULL;
 	for (i = 0, k = 0; i < n; )
 	{
-		int		e = i, cnt = 0;
+		const ovl_rkey_t	*r0 = &ovl.rkeys[i];
+		int					e = i, cnt = 0;
 
-		if (ovl.rkeys[i].det)
+		if (r0->det)
 		{
-			// the materials with detail, one draw per material with the detail program (the keys sort them last)
-			const ovl_mat_t	*om = &ovl.mats[ovl.rkeys[i].mat];
-			const ovl_rmap_t	*rm = &ovl.rmaps[ovl.rkeys[i].rmap];
+			// the materials with detail, one draw per material with the detail program (the keys sort them last in each form)
+			const ovl_mat_t	*om = &ovl.mats[r0->mat];
+			const ovl_rmap_t	*rm = &ovl.rmaps[r0->rmap];
+			ovl_relief_t	*r = OVL_ReliefUse (&bound, OVL_RELIEF_DETAIL, r0->over_styles);
 			float			v4[4];
 
-			while (e < n && ovl.rkeys[e].mat == ovl.rkeys[i].mat)
+			while (e < n && ovl.rkeys[e].over_styles == r0->over_styles && ovl.rkeys[e].mat == r0->mat)
 				cnt += (ovl.surfs[ovl.rkeys[e++].surf].polys->numverts - 2) * 3;
-			if (i == 0 || !ovl.rkeys[i - 1].det)
-			{
-				GLP_Use (&ovl_dprog);
-				GLP_Set1f (&ovl_dprog, ovl_du_fogon, GLS_FogOn () ? 1.0f : 0.0f);
-				GLP_Set1f (&ovl_dprog, ovl_du_dbg, r_overlay_relief->value);
-				GLP_Set3fv (&ovl_dprog, ovl_du_eye, r_origin);
-				OVL_ReliefLightUniforms (&ovl_dprog, ovl_du_lpos, ovl_du_lcol, ovl_du_ldir, ovl_du_loff);
-			}
 			VectorCopy (rm->mean, v4);
 			v4[3] = om->rk;
-			GLP_Set4fv (&ovl_dprog, ovl_du_mean, v4);
+			GLP_Set4fv (&r->prog, r->mean, v4);
 			if (om->dcol >= 0)
 				VectorCopy (ovl.dcols[om->dcol].mean, v4);
 			else
 				v4[0] = v4[1] = v4[2] = 1;
 			v4[3] = om->dstr[0];
-			GLP_Set4fv (&ovl_dprog, ovl_du_dmean, v4);
-			VectorCopy (ovl.rmaps[om->dnrm >= 0 ? om->dnrm : ovl.rkeys[i].rmap].mean, v4);
+			GLP_Set4fv (&r->prog, r->dmean, v4);
+			VectorCopy (ovl.rmaps[om->dnrm >= 0 ? om->dnrm : r0->rmap].mean, v4);
 			v4[3] = om->dstr[1];
-			GLP_Set4fv (&ovl_dprog, ovl_du_dnmean, v4);
+			GLP_Set4fv (&r->prog, r->dnmean, v4);
 			v4[0] = om->dtile[0];
 			v4[1] = om->dtile[1];
 			v4[2] = om->dfade[0];
 			v4[3] = om->dfade[1];
-			GLP_Set4fv (&ovl_dprog, ovl_du_dtile, v4);
+			GLP_Set4fv (&r->prog, r->dtile, v4);
 			GL_MBind (GL_TEXTURE0_SGIS, rm->image->texnum);
 			GL_MBind (GL_TEXTURE1_SGIS, om->dcol >= 0 ? ovl.dcols[om->dcol].image->texnum : rm->image->texnum);
-			qglSelectTextureSGIS (GL_TEXTURE0_SGIS + 2);
-			qglBindTexture (GL_TEXTURE_2D, ovl.rmaps[om->dnrm >= 0 ? om->dnrm : ovl.rkeys[i].rmap].image->texnum);
-			qglSelectTextureSGIS (gl_state.currenttmu ? GL_TEXTURE1_SGIS : GL_TEXTURE0_SGIS);
+			GL_BindUnit (2, ovl.rmaps[om->dnrm >= 0 ? om->dnrm : r0->rmap].image->texnum);
 			qglDrawElements (GL_TRIANGLES, cnt, GL_UNSIGNED_INT, (const void *)(size_t)(off + k * 4));
 			PROF_COUNT (PROFC_WORLD_DRAWS, 1);
 			k += cnt;
 			i = e;
 			continue;
 		}
-		while (e < n && !ovl.rkeys[e].det && ovl.rkeys[e].rmap == ovl.rkeys[i].rmap && ovl.mats[ovl.rkeys[e].mat].rk == ovl.mats[ovl.rkeys[i].mat].rk)
+		while (e < n && !ovl.rkeys[e].det && ovl.rkeys[e].over_styles == r0->over_styles && ovl.rkeys[e].rmap == r0->rmap
+			&& ovl.mats[ovl.rkeys[e].mat].rk == ovl.mats[r0->mat].rk)
 			cnt += (ovl.surfs[ovl.rkeys[e++].surf].polys->numverts - 2) * 3;
-		if (ovl.rkeys[i].rmap == ovl.flatmap)
+		if (r0->rmap == ovl.flatmap)
 		{
 			k += cnt;		// a material in the pass for its detail only, with r_overlay_detail 0: nothing to draw
 			i = e;
 			continue;
 		}
 		{
-			const ovl_rmap_t	*rm = &ovl.rmaps[ovl.rkeys[i].rmap];
+			const ovl_rmap_t	*rm = &ovl.rmaps[r0->rmap];
+			ovl_relief_t		*r = OVL_ReliefUse (&bound, OVL_RELIEF, r0->over_styles);
 			float				mean[4];
 
 			mean[0] = rm->mean[0];
 			mean[1] = rm->mean[1];
 			mean[2] = rm->mean[2];
-			mean[3] = ovl.mats[ovl.rkeys[i].mat].rk;
-			GLP_Set4fv (&ovl_fprog, ovl_fu_mean, mean);
+			mean[3] = ovl.mats[r0->mat].rk;
+			GLP_Set4fv (&r->prog, r->mean, mean);
 			GL_MBind (GL_TEXTURE0_SGIS, rm->image->texnum);
 			qglDrawElements (GL_TRIANGLES, cnt, GL_UNSIGNED_INT, (const void *)(size_t)(off + k * 4));
 			PROF_COUNT (PROFC_WORLD_DRAWS, 1);
@@ -4997,32 +5005,29 @@ void OVL_DrawRelief (void)
 	}
 
 	// pass 2: the highlights of materials with relief.specular, one draw per (material, colour image, lightmap page)
-	if (ovl.nrspec && ovl_sprog_ok)
+	if (ovl.nrspec && ovl_relief_ok[OVL_RELIEF_SPEC])
 	{
 		qglBlendFunc (GL_ONE, GL_ONE);
-		GLP_Use (&ovl_sprog);
-		GLP_Set1f (&ovl_sprog, ovl_su_fogon, GLS_FogOn () ? 1.0f : 0.0f);
-		GLP_Set3fv (&ovl_sprog, ovl_su_eye, r_origin);
-		OVL_ReliefLightUniforms (&ovl_sprog, ovl_su_lpos, ovl_su_lcol, ovl_su_ldir, ovl_su_loff);
+		bound = NULL;
 		for (i = 0, k = 0; i < n; )
 		{
 			const ovl_rkey_t	*r0 = &ovl.rkeys[i];
 			const ovl_mat_t		*om = &ovl.mats[r0->mat];
 			int					e = i, cnt = 0;
 
-			while (e < n && ovl.rkeys[e].rmap == r0->rmap && ovl.rkeys[e].mat == r0->mat && ovl.rkeys[e].tex == r0->tex && ovl.rkeys[e].lm == r0->lm)
+			while (e < n && ovl.rkeys[e].over_styles == r0->over_styles && ovl.rkeys[e].rmap == r0->rmap && ovl.rkeys[e].mat == r0->mat
+				&& ovl.rkeys[e].tex == r0->tex && ovl.rkeys[e].lm == r0->lm)
 				cnt += (ovl.surfs[ovl.rkeys[e++].surf].polys->numverts - 2) * 3;
 			if (om->has_rspec)
 			{
-				float	a = om->rrough * om->rrough;
+				ovl_relief_t	*r = OVL_ReliefUse (&bound, OVL_RELIEF_SPEC, r0->over_styles);
+				float			a = om->rrough * om->rrough;
 
-				GLP_Set3fv (&ovl_sprog, ovl_su_spec, om->rspec);
-				GLP_Set1f (&ovl_sprog, ovl_su_rgh, a * a);
+				GLP_Set3fv (&r->prog, r->spec, om->rspec);
+				GLP_Set1f (&r->prog, r->rgh, a * a);
 				GL_MBind (GL_TEXTURE0_SGIS, r0->tex);
 				GL_MBind (GL_TEXTURE1_SGIS, LM_Texture (r0->lm));
-				qglSelectTextureSGIS (GL_TEXTURE0_SGIS + 2);
-				qglBindTexture (GL_TEXTURE_2D, ovl.rmaps[r0->rmap].image->texnum);
-				qglSelectTextureSGIS (gl_state.currenttmu ? GL_TEXTURE1_SGIS : GL_TEXTURE0_SGIS);
+				GL_BindUnit (2, ovl.rmaps[r0->rmap].image->texnum);
 				qglDrawElements (GL_TRIANGLES, cnt, GL_UNSIGNED_INT, (const void *)(size_t)(off + k * 4));
 				PROF_COUNT (PROFC_WORLD_DRAWS, 1);
 			}
@@ -5041,6 +5046,7 @@ void OVL_DrawRelief (void)
 	qglDisableClientState (GL_TEXTURE_COORD_ARRAY);
 	qglDisableClientState (GL_VERTEX_ARRAY);
 	GLP_Use (NULL);
+	GL_SelectTexture (GL_TEXTURE0_SGIS);		// the binds above leave unit 1 active
 	GLV_BindBuffer (GLC_ARRAY_BUFFER, 0);
 	GLV_BindBuffer (GLC_ELEMENT_ARRAY_BUFFER, 0);
 	qglBlendFunc (bsrc, bdst);
@@ -5319,7 +5325,7 @@ void OVL_Finish (model_t *mod)
 			}
 			R_Printf (PRINT_DEVELOPER, "map overlay: %s: detail on %d surfaces of %d materials, %d colour tiles and %d normal tiles (%.1f MB with mips)%s\n",
 				ovl.file, ovl.ndetail, nd, ovl.ndcols, dn, dpx * 4.0 * 4.0 / 3.0 / 1048576.0,
-				!ok || ovl_dprog_ok ? "" : "; the detail program did not build: detail materials draw without detail");
+				!ok || ovl_relief_ok[OVL_RELIEF_DETAIL] ? "" : "; the detail program did not build: detail materials draw without detail");
 		}
 	}
 	R_Printf (PRINT_DEVELOPER, "map overlay: %s: %d surfaces: %d copies of a hidden face (%d of those with its lightmap), %d more on one, %d world-shader only, "

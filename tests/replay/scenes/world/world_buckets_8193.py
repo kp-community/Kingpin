@@ -33,8 +33,8 @@ STYLED = "style 32 at half: every tile through the shader"
 )
 def world_buckets_8193(s: Scene) -> None:
     """8,193 (texture, page) pairs, four times the 2,048 buckets a set once had and one: a set has a bucket for every
-    surface in the vertex buffer, so the fixed-function path draws each pair's bucket once, 8,193 draws; with a
-    changed style the world shader takes every tile, 8,193 draws, frame after frame"""
+    surface in the vertex buffer, so the page program (r_worldshader 0) draws each pair's bucket once, 8,193 draws; with
+    a changed style the world shader takes every tile, 8,193 draws, frame after frame"""
     room(s, "gen_t3_bk8193")
     s.frame(VIEW, twod=caption("8193 tiles, each with a pair of texture and page of its own"))
     s.frame(VIEW, twod=caption("8193 tiles, each with a pair of texture and page of its own"))

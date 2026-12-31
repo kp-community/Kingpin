@@ -253,8 +253,13 @@ def check_empty_lump_twin() -> list[str]:
 
 
 def check_limit_twins(maps: Mapping[str, bytes]) -> list[str]:
-    """the twin of each map at the limits (content.LIMIT_MAPS) written in the IBSP layout is its builder's QBSP form"""
+    """the twin of each map at the limits (content.LIMIT_MAPS) written in the IBSP layout, and of each scene's own map
+    (content.SCENE_MAPS), is its builder's QBSP form"""
     problems = []
+    for name, scene_builder in content.SCENE_MAPS.items():
+        want, got = scene_builder(qbsp=True), bsp.twin(maps[f"{name}.bsp"])
+        if got != want:
+            problems.append(f"{name}: its twin and its builder's QBSP form differ at {first_difference(want, got)}")
     for name, (builder, size, qbsp) in content.LIMIT_MAPS.items():
         if qbsp:  # written as QBSP already: the builder would be compared with itself
             continue
@@ -270,9 +275,9 @@ def check_generator_qbsp() -> list[str]:
     that they are; the damaged maps (gen_bad_*) are a two-room map with bytes changed after it is packed, and the world
     limit maps (gen_t3_*, gen/limits.py) are written in the IBSP layout only, so the generator has no QBSP form of
     either, and check_twins() checks their twins. The QBSP maps the generator writes (content.QBSP_ROOMS) are the
-    twins of their two-room maps, and each map at the limits (content.LIMIT_MAPS) written in the IBSP layout has its
-    builder's QBSP form as its twin; check_bspx_maps() checks the maps of gen/bspxlight.py, and check_kind_maps() those
-    of gen/kindwall.py"""
+    twins of their two-room maps, and each map at the limits (content.LIMIT_MAPS) written in the IBSP layout, and each
+    scene's own map (content.SCENE_MAPS), has its builder's QBSP form as its twin; check_bspx_maps() checks the maps
+    of gen/bspxlight.py, and check_kind_maps() those of gen/kindwall.py"""
     problems = []
     maps = generated_maps()
     rooms = [maps[f"{name}.bsp"] for name in content.ROOMS]
@@ -286,7 +291,13 @@ def check_generator_qbsp() -> list[str]:
         if got != want:
             problems.append(f"{name}: it and the twin of {ibsp} differ at {first_difference(want, got)}")
     for name, data in maps.items():
-        generated = {**content.QBSP_ROOMS, **content.LIMIT_MAPS, **bspxlight.maps(), **kindwall.maps()}
+        generated = {
+            **content.QBSP_ROOMS,
+            **content.LIMIT_MAPS,
+            **content.SCENE_MAPS,
+            **bspxlight.maps(),
+            **kindwall.maps(),
+        }
         known = data in rooms or Path(name).stem in generated
         if not known and not name.startswith(("gen_bad_", "gen_t3_")):
             problems.append(f"{name}: the generator writes no QBSP form of it to compare with")
@@ -674,7 +685,9 @@ def selftest(cases: Path | None) -> int:
     beside the rest"""
     maps = generated_maps()  # made once here: the workers are given the files, not the generator
     with ProcessPoolExecutor(WORKERS) as pool:
-        limits = pool.submit(check_limit_twins, {f"{n}.bsp": maps[f"{n}.bsp"] for n in content.LIMIT_MAPS})
+        limits = pool.submit(
+            check_limit_twins, {f"{n}.bsp": maps[f"{n}.bsp"] for n in {**content.LIMIT_MAPS, **content.SCENE_MAPS}}
+        )
         problems = (
             check_checksums()
             + check_minimal()

@@ -44,13 +44,17 @@ INTERFACE = re.compile(
     re.MULTILINE,
 )
 INTERPOLATION = {"flat", "noperspective", "centroid"}
-CORE_DEFINE = "GLE_DISCARD"  # gl_env.c's Env_Defines adds it to the base program in a core context
+# What gl_program.c's GLP_FmaDefines gives a driver that has fma, as the check compiles it: glslang supports
+# GL_ARB_gpu_shader5 only in part and has no fma before GLSL 4.00, so a macro of the same form stands in for fma and the
+# KP_FMA branches are still compiled.
+FMA = "#define KP_FMA 1\n#define fma(a, b, c) ((a) * (b) + (c))\n"
 
 
 @dataclass(frozen=True)
 class Program:
     """A program as its builder makes it: GLSL 1.20 (GLP_Build) or 3.30 (GLP_Build330), its two sources, whether the
-    builder puts the fog part in front of them, and the define lines of each variant."""
+    builder puts the fog part in front of them, whether it puts the fixed function's position in front of the GLSL 1.20
+    vertex source, and the define lines of each variant. A GLSL 3.30 program is built with and without the fma lines."""
 
     name: str
     dialect: int
@@ -58,6 +62,7 @@ class Program:
     frag: str
     fog: bool
     variants: tuple[str, ...]
+    fixed: bool = False
 
 
 def defines(*names: str) -> str:
@@ -65,11 +70,21 @@ def defines(*names: str) -> str:
 
 
 def base_variants() -> tuple[str, ...]:
-    """gl_env.c's Env_Defines for each GLE_ combination; stage_text adds the core profile's define."""
+    """gl_env.c's Env_Defines for each GLE_ combination."""
     return tuple(
-        defines(*(n for bit, n in ((1, "GLE_TEXTURE 1"), (2, "GLE_REPLACE 1"), (4, "GLE_ATEST 1")) if flags & bit))
-        for flags in range(8)
+        defines(*(n for bit, n in ((1, "GLE_TEXTURE 1"), (2, "GLE_REPLACE 1")) if flags & bit)) for flags in range(4)
     )
+
+
+def relief_variants() -> tuple[str, ...]:
+    """gl_rovl.c's OVL_BuildRelief: each kind's define after the fma lines (with and without), or after OVER_STYLES."""
+    kinds = ("", defines("DETAIL"), defines("SPEC"))
+    return tuple(lead + kind for lead in ("", FMA, defines("OVER_STYLES 1")) for kind in kinds)
+
+
+def world_variants(*extra: str) -> tuple[str, ...]:
+    """gl_rworld.c's RW_InitPrograms: MAX_DLIGHTS, then the program's own defines."""
+    return tuple(defines(f"MAX_DLIGHTS {MAX_DLIGHTS}") + e for e in extra)
 
 
 # the model program's options (gl_rmgpu.c, RMG_Key and RMG_Program): the light or the shadow, then the flags
@@ -172,18 +187,31 @@ PROGRAMS = (
         "overlay_relief.vert",
         "overlay_relief.frag",
         fog=True,
-        variants=("", defines("DETAIL"), defines("SPEC")),
+        variants=relief_variants(),
+        fixed=True,
     ),
     Program(
         "world",
-        120,
+        330,
         "world.vert",
         "world.frag",
-        fog=True,
-        variants=(defines(f"MAX_DLIGHTS {MAX_DLIGHTS}"), defines("PROPS", f"MAX_DLIGHTS {MAX_DLIGHTS}")),
+        fog=False,
+        variants=world_variants(
+            "", defines("WL_PAGE_ONLY 1"), defines("WL_STYLES 1"), defines("WL_STYLES 1", "WL_PROPS 1")
+        ),
     ),
+    Program(
+        "world_reflect",
+        330,
+        "world_reflect.vert",
+        "world_reflect.frag",
+        fog=False,
+        variants=world_variants("", defines("OVER_STYLES 1")),
+    ),
+    Program("world_outline", 330, "world.vert", "world_outline.frag", fog=False, variants=world_variants("")),
     Program("selftest", 120, "selftest.vert", "selftest.frag", fog=False, variants=(defines("SELFTEST 1"),)),
     Program("selftest330", 330, "selftest_block.vert", "selftest_block.frag", fog=False, variants=("",)),
+    Program("selftest_alpha", 330, "selftest_block.vert", "selftest_alpha.frag", fog=False, variants=("",)),
 )
 
 
@@ -192,20 +220,23 @@ def read(name: str) -> str:
 
 
 def stage_text(program: Program, stage: str, profile: str, variant: str) -> str:
-    """One stage's text as gl_program.c puts it together (Prog_Compile, Prog_Compile330)."""
+    """One stage's text as gl_program.c puts it together (Prog_Compile, Prog_Compile330); a GLSL 3.30 profile is compat
+    or core, with "+fma" when the driver has fma."""
     source = read(program.vert if stage == "vert" else program.frag)
+    if program.fixed and stage == "vert":
+        source = read("fixed_transform") + source
     if program.fog:
         source = read("fog_vertex" if stage == "vert" else "fog_fragment") + source
     if program.dialect == 120:  # noqa: PLR2004
         return "#version 120\n" + variant + source
-    if profile == "core" and program.name == "base":
-        variant += f"#define {CORE_DEFINE} 1\n"
-    stage_define = "#define KP_VERTEX 1\n" if stage == "vert" else "#define KP_FRAGMENT 1\n"
+    context = profile.partition("+")[0]
     return (
-        f"#version 330 {'core' if profile == 'core' else 'compatibility'}\n"
-        + stage_define
+        f"#version 330 {'core' if context == 'core' else 'compatibility'}\n"
+        + (FMA if profile.endswith("+fma") else "")
+        + ("#define KP_VERTEX 1\n" if stage == "vert" else "#define KP_FRAGMENT 1\n")
         + read("prelude_common")
-        + read(f"prelude_{profile}")
+        + read(f"prelude_{context}")
+        + (read("fixed_transform") if context == "compat" and stage == "vert" else "")
         + variant
         + source
     )
@@ -221,7 +252,7 @@ class Job:
 
 def jobs() -> Iterator[Job]:
     for program in PROGRAMS:
-        for profile in ("compat", "core") if program.dialect == 330 else ("-",):  # noqa: PLR2004
+        for profile in ("compat", "compat+fma", "core", "core+fma") if program.dialect == 330 else ("-",):  # noqa: PLR2004
             for index, variant in enumerate(program.variants):
                 yield Job(program, profile, index, variant)
 
@@ -303,27 +334,36 @@ def self_test(glslang: str, folder: Path) -> str:
     return "" if len(found) == 2 else "self-test: the interface comparison missed a mismatch"  # noqa: PLR2004
 
 
+def parts_of(program: Program) -> list[str]:
+    """The source files a program is put together from."""
+    parts = [program.vert, program.frag] + (["fog_vertex", "fog_fragment"] if program.fog else [])
+    if program.dialect == 330:  # noqa: PLR2004
+        parts += ["prelude_common", "prelude_compat", "prelude_core", "fixed_transform"]
+    return parts + (["fixed_transform"] if program.fixed else [])
+
+
 def table_problems() -> list[str]:
-    """The names a program's sources test that none of its variants defines, or all of them do, and the source files no
-    program uses."""
-    used = {"fog_vertex", "fog_fragment", "prelude_common", "prelude_compat", "prelude_core"}
-    used |= {stage for program in PROGRAMS for stage in (program.vert, program.frag)}
-    problems = [f"{path.name}: no program uses it" for path in sorted(SHADERS.glob("*.glsl")) if path.stem not in used]
+    """The source files no program uses, and the names a source file tests that no variant of the programs using it
+    defines, or that every one does (a GLSL 3.30 program's variants counted with and without the fma lines)."""
+    variants_of: dict[str, list[str]] = {}
     for program in PROGRAMS:
-        parts = [program.vert, program.frag] + (["fog_vertex", "fog_fragment"] if program.fog else [])
-        if program.dialect == 330:  # noqa: PLR2004
-            parts += ["prelude_common", "prelude_compat", "prelude_core"]
+        leads = ("", FMA) if program.dialect == 330 else ("",)  # noqa: PLR2004
+        variants = [v + lead for v in program.variants for lead in leads]
+        for part in parts_of(program):
+            variants_of.setdefault(part, []).extend(variants)
+    problems = [
+        f"{path.name}: no program uses it" for path in sorted(SHADERS.glob("*.glsl")) if path.stem not in variants_of
+    ]
+    for part, variants in sorted(variants_of.items()):
         tested: set[str] = set()
-        for part in parts:
-            for condition in CONDITION.findall(read(part)):
-                tested |= set(DEFINE_NAME.findall(condition.split("//")[0]))
-        tested -= STAGE_DEFINES | {CORE_DEFINE}
-        for name in sorted(tested):
-            on = [re.search(rf"#define {name}\b", v) is not None for v in program.variants]
+        for condition in CONDITION.findall(read(part)):
+            tested |= set(DEFINE_NAME.findall(condition.split("//")[0]))
+        for name in sorted(tested - STAGE_DEFINES):
+            on = [re.search(rf"#define {name}\b", v) is not None for v in variants]
             if not any(on):
-                problems.append(f"{program.name}: no variant defines {name}")
+                problems.append(f"{part}.glsl: no variant of a program that uses it defines {name}")
             elif all(on) and len(on) > 1:
-                problems.append(f"{program.name}: every variant defines {name}")
+                problems.append(f"{part}.glsl: every variant of the programs that use it defines {name}")
     return problems
 
 

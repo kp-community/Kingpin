@@ -57,6 +57,7 @@ typedef void (APIENTRY *glc_debugproc) (GLenum source, GLenum type, GLuint id, G
 #define GLC_UNIFORM_BUFFER_OFFSET_ALIGNMENT	0x8A34
 #define GLC_VERTEX_ARRAY_BINDING		0x85B5
 #define GLC_DRAW_FRAMEBUFFER_BINDING	0x8CA6
+#define GLC_SAMPLES						0x80A9		// the samples a pixel of the bound framebuffer has
 #define GLC_STREAM_DRAW					0x88E0
 #define GLC_STATIC_DRAW					0x88E4
 #define GLC_DYNAMIC_DRAW				0x88E8
@@ -115,6 +116,7 @@ typedef struct {
 	int      max_texture_size;
 	int      max_elements_vertices, max_elements_indices;
 	float    max_anisotropy;					// GL_EXT_texture_filter_anisotropic: GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, 0 = absent
+	qboolean shader_fma;						// the driver lists GL_ARB_gpu_shader5, so programs can use fma (GLP_FmaDefines)
 } glcaps_t;
 
 extern glcaps_t glcaps;
@@ -224,7 +226,7 @@ typedef struct {
 	float	fog_density;				// GL_EXP, as the original's fog
 	float	fog_on;						// 0 or 1
 	float	time;						// the scene's time in seconds (refdef_t.time)
-	float	pad0;
+	float	fog_exp2;					// fog_density * log2 (e), multiplied in double and rounded once: kp_FixedFog's exponent factor
 	float	viewport[4];				// x, y, width, height in pixels, GL's origin (bottom left)
 } glframe_t;							// block KpFrame
 
@@ -272,6 +274,8 @@ typedef struct {
 extern glbstats_t glb_stats;
 
 void  GLB_CreateStatic (glbuf_t *b, GLenum target, const void *data, int size);	// GL_STATIC_DRAW, uploaded once
+void  GLB_CreateDynamic (glbuf_t *b, GLenum target, const void *data, int size);	// GL_DYNAMIC_DRAW: changed in place (GLB_Update)
+void  GLB_Update (glbuf_t *b, int offset, int bytes, const void *data);			// writes bytes of data into the buffer from offset
 qboolean GLB_TryCreateStream (glbuf_t *b, GLenum target, int size);				// GL_STREAM_DRAW ring; false (and none) without its memory
 void  GLB_CreateStream (glbuf_t *b, GLenum target, int size);						// GL_STREAM_DRAW ring; ends the game without its memory
 void *GLB_StreamAlloc  (glbuf_t *b, int bytes, int align, int *offset);			// CPU pointer + offset in the buffer; NULL if bytes > size
@@ -303,6 +307,7 @@ typedef struct {
 	char     name[32];			// as given to the builder, for the log and the audit
 	qboolean glsl330;			// built by GLP_Build330; false: a GLSL 1.20 program of GLP_Build
 	int      model_loc;			// kp_Model's location, -1 when the program does not read it
+	int      alpha_handle;		// kp_AlphaFunc's handle (GLP_Uniform), -1 when the program does not read it
 	unsigned model_serial;		// GLM_Serial (GLM_MODEL) when kp_Model was last uploaded
 } glprog_t;
 
@@ -318,6 +323,8 @@ qboolean GLP_Build (glprog_t *p, const char *name, const char *vs, const char *f
  * returns false.
  */
 qboolean GLP_Build330 (glprog_t *p, const char *name, const char *vs, const char *fs, const char *defines);
+const char *GLP_FmaDefines (void);					// where the driver has fma (glcaps.shader_fma): the line that enables
+														// GL_ARB_gpu_shader5 and "#define KP_FMA 1", for a program's text to test; else ""
 void  GLP_CommitModel (void);							// called by GLV_Draw: uploads the model matrix to the bound GLSL 3.30
 														// program if it changed since that program last had it
 const char *GLP_CurrentName (void);					// the name of the program the cache believes is bound ("none", "unknown")
@@ -340,17 +347,24 @@ void  GLP_InvalidateCache (void);						// after state was changed behind the lay
 
 extern int glp_stats_uniform_sets, glp_stats_uniform_skipped;	// uniform calls issued / skipped by the cache
 
-/* ---- base programs (gl_env.c): one source, a variant per combination of flags ------------------------------ */
+/* ---- base programs (gl_env.c): one source, a variant per texture environment ----------------------------- */
 
 #define GLE_TEXTURE		1	// unit 0's texture; without it the vertex colour alone
 #define GLE_REPLACE		2	// the texture alone (GL_REPLACE); without it texture * vertex colour (GL_MODULATE)
-#define GLE_ATEST		4	// alpha test: keeps alpha above the reference (the driver's test; a discard in a core context)
-#define GLE_VARIANTS	8
+#define GLE_VARIANTS	4	// the programs: one per combination of the flags above
+#define GLE_ATEST		4	// GLE_Use's alpha test: keeps alpha above alpha_ref. It does not select a program
 
 void GLE_Init (void);						// R_Init, after GLF_Init: builds every variant; one that fails refuses to start the renderer
-void GLE_Use (int flags, float alpha_ref);	// binds the variant; in a compatibility context also sets the driver's alpha test,
-											// on every call (no cache: a bracket may have changed it)
+void GLE_Use (int flags, float alpha_ref);	// binds the variant and sets its alpha test with GLE_AlphaTest, on every call
+											// (no cache: a bracket may have changed the driver's test)
 // The vertex colour is clamped to 0..1 in the vertex stage, as fixed function clamps it.
+/*
+ * Sets the alpha test: func GL_GREATER or GL_GEQUAL against ref, or 0 for none. A compatibility context uses the
+ * driver's test, which every later draw sees: set none after the tested draws (that also puts back GL_GREATER 0.666,
+ * which fixed-function code expects). In a core context p's kp_AlphaTest discards, and the setting belongs to p alone.
+ */
+void GLE_AlphaTest (glprog_t *p, GLenum func, float ref);
+enum { GLE_ALPHA_NONE, GLE_ALPHA_GREATER, GLE_ALPHA_GEQUAL };	// a core program's kp_AlphaFunc.x: the test's function
 
 /* ---- vertex set-up, state cache and the legacy brackets (gl_vstate.c) --------------------------------------- */
 

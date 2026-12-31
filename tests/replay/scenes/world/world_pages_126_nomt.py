@@ -20,9 +20,10 @@ HALF = {1: (0.5, 0.5, 0.5)}  # style 1, an animated style, at half
 
 @scene("picture", [1, 2, 3, 4], differ=[(2, 3, BELOW_CAPTION)])
 def world_pages_126_nomt(s: Scene) -> None:
-    """the 4,032-tile map of 126 lightmap pages without multitexture: every tile's lightmap is blended from its page's
-    chain (126 chains); with an animated style changed every tile is built into the dynamic page, which fills 126
-    times and is drawn each time; then the triangle outlines of the same chains"""
+    """the 4,032-tile map of 126 lightmap pages with gl_ext_multitexture 0, which changes nothing: the world is
+    drawn with two texture units whatever the cvar says, so these are the pictures of world_pages_126's map. Frames 1
+    and 2: every tile from its own page; frame 3: an animated style changed, every tile built into the dynamic page;
+    frame 4: the triangle outlines of every tile (gl_showtris)"""
     s.cvar("gl_ext_multitexture", "0")
     s.restart()
     room(s, "gen_t3_pages126")

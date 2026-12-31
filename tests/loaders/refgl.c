@@ -274,7 +274,7 @@ qboolean QGL_Init (const char *dllname)
 	qglTexImage2D = Null_TexImage2D;
 	qglGetError = Null_GetError;
 
-	// the extensions: R_Init looks them up, as after qgl_sdl.c's QGL_Init (a restart with gl_ext_multitexture 0 has none)
+	// the extensions start unset, as after qgl_sdl.c's QGL_Init: R_Init looks them up and sets the texture unit calls
 	qglPointParameterfEXT = NULL;
 	qglPointParameterfvEXT = NULL;
 	qglSelectTextureSGIS = NULL;

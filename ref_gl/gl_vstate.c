@@ -291,8 +291,6 @@ static void Audit_NoBracket (void)
 #define AUDIT_MAX_LINES				4096	// distinct lines remembered; past that every line is written
 
 static unsigned audit_seen[AUDIT_MAX_LINES];	// hashes of the lines written so far (0: free slot)
-static int      remembered_units_known;
-static int      remembered_units[GLP_TEXTURE_UNITS];	// textures on units 2 and up when the last bracket closed
 
 static unsigned Audit_Hash (unsigned h, const char *s)
 {
@@ -410,8 +408,7 @@ static void Audit_ReadUnits (int *names)
 	qglActiveTexture (active);
 }
 
-// units 0 and 1 against GL_Bind's cache; the others have no cache, so each must hold what it held when the last bracket
-// closed, or nothing
+// every unit against the texture cache; a unit the cache does not know is skipped
 static void Audit_Textures (const char *where)
 {
 	int  names[GLP_TEXTURE_UNITS];
@@ -422,23 +419,16 @@ static void Audit_Textures (const char *where)
 	Audit_ReadUnits (names);
 	for (u = 0; u < GLP_TEXTURE_UNITS; u++)
 	{
-		int expected = u < 2 ? gl_state.currenttextures[u] : remembered_units[u];
-
-		if (expected < 0 || (u >= 2 && (!remembered_units_known || names[u] == 0)))
+		if (gl_state.currenttextures[u] < 0)
 			continue;
 		Com_sprintf (state, sizeof (state), "the texture on unit %i", u);
-		Audit_Int (where, state, names[u], expected);
+		Audit_Int (where, state, names[u], gl_state.currenttextures[u]);
 	}
 }
 
-static void Audit_RememberUnits (void)
-{
-	Audit_ReadUnits (remembered_units);
-	remembered_units_known = 1;
-}
-
-// Where the draw lands: the window's framebuffer, with the viewport, depth range and blend function the renderer set, the
-// whole colour mask, and the scissor, polygon offset and stencil tests off.
+// Where the draw lands: the framebuffer the 3D view is drawn into (the window, or the post effects' offscreen frame), with
+// the viewport, depth range and blend function the renderer set, the whole colour mask, and the scissor, polygon offset
+// and stencil tests off.
 static void Audit_Target (const char *where)
 {
 	static const char *const viewport[4] = { "the viewport's x", "the viewport's y", "the viewport's width", "the viewport's height" };
@@ -449,9 +439,10 @@ static void Audit_Target (const char *where)
 	float            depth_near = gldepthmin, depth_far = gldepthmax;
 	GLenum           src, dst;
 	int              i;
+	unsigned         frame = POST_SceneFramebuffer ();
 
-	Audit_Int (where, "the draw framebuffer", Audit_GetInt (GLC_DRAW_FRAMEBUFFER_BINDING), 0);
-	if (!gl_state.stereo_enabled && !Q_stricmp (gl_drawbuffer->string, "GL_BACK"))
+	Audit_Int (where, "the draw framebuffer", Audit_GetInt (GLC_DRAW_FRAMEBUFFER_BINDING), (int) frame);
+	if (!frame && !gl_state.stereo_enabled && !Q_stricmp (gl_drawbuffer->string, "GL_BACK"))
 		Audit_Int (where, "the draw buffer", Audit_GetInt (GL_DRAW_BUFFER), GL_BACK);
 	GLS_BlendFunc (&src, &dst);
 	Audit_Int (where, "the blend source factor", Audit_GetInt (GLC_BLEND_SRC_RGB), (int) src);
@@ -514,6 +505,20 @@ static void Audit_ClientArrays (const char *where)
 	qglClientActiveTextureARB (client);
 }
 
+// GL's fog switch against the frame block's, at a converted draw and at a bracket's edges: fixed-function draws
+// follow the first, programs the second
+static void Audit_Fog (const char *where)
+{
+	int  gl_on = GLS_FogOn () != 0;
+	int  block_on = GLF_Frame ()->fog_on != 0;
+	char text[80];
+
+	if (gl_on == block_on)
+		return;
+	Com_sprintf (text, sizeof (text), "fog is %s, the frame block says %s", gl_on ? "on" : "off", block_on ? "on" : "off");
+	Audit_Say (where, "fog", text);
+}
+
 void GLV_Audit (const char *where)
 {
 	if (!GLQ_IsEmpty ())
@@ -521,11 +526,12 @@ void GLV_Audit (const char *where)
 	Audit_Objects (where);
 	Audit_Textures (where);
 	Audit_Target (where);
-	if (GLC_IsCoreProfile ())		// a core context has no matrices and no client arrays to read
+	if (GLC_IsCoreProfile ())		// a core context has no matrices, client arrays or fog of its own to read
 		return;
 	Audit_Matrix (where, "the projection", GL_PROJECTION_MATRIX, GLM_Top (GLM_PROJECTION));
 	Audit_Matrix (where, "the modelview", GL_MODELVIEW_MATRIX, GLM_ModelView ());
 	Audit_ClientArrays (where);
+	Audit_Fog (where);
 }
 
 void GLV_LegacyCheck (const char *entry)
@@ -598,13 +604,12 @@ void GLV_AuditInstall (void)
 	GLC_WRAP (ColorPointer); GLC_WRAP (NormalPointer); GLC_WRAP (TexEnvf); GLC_WRAP (TexEnvi);
 }
 
-// at the end of the outermost bracket: the textures on units 2 and up are remembered, then GL's state is checked
+// at the end of the outermost bracket, GL's state is checked
 static void Audit_BracketEnd (const char *where)
 {
 	char text[80];
 
 	Com_sprintf (text, sizeof (text), "end of %s", where);
-	Audit_RememberUnits ();
 	GLV_Audit (text);
 }
 

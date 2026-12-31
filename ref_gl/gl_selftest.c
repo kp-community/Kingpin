@@ -17,11 +17,12 @@ See the GNU General Public License for more details.
  * gl_selftest.c: development console command "gl_selftest" for the shared GL layer (gl_core.h).
  *
  * Exercises the layer once and prints PASS / FAIL per step. A GLSL 3.30 program that reads every member of the frame
- * block, kp_Model and kp_Fog is drawn over a 2 x 1 pixel corner of the framebuffer (which the next frame redraws) and
- * its two pixels are checked; so are those of one textured quad drawn through the queue with a base program. The other
- * triangles are drawn with the colour mask off. Everything else the test changes is restored, then checked against what
- * was saved: current program, array / element buffer bindings, generic attribute enables, the legacy attribute state it
- * pushed, and the error flag. Run between frames, from the console.
+ * block, kp_Model, kp_Fog and kp_FixedFog is drawn over a 3 x 1 pixel corner of the framebuffer (which the next frame
+ * redraws) and its three pixels are checked; so are those of one textured quad drawn through the queue with a base
+ * program, and one pixel drawn with each alpha test of GLE_AlphaTest. The other triangles are drawn with the colour mask
+ * off. Everything else the test changes is restored, then checked against what was saved: current program, array /
+ * element buffer bindings, generic attribute enables, the legacy attribute state it pushed, and the error flag. Run
+ * between frames, from the console.
  */
 #include "gl_local.h"
 #include "gl_core.h"
@@ -45,6 +46,10 @@ static int GetI (GLenum pname)
 }
 
 #define NSAVE 8
+
+static const glvattr_t st_pos_attrs[1] = { { GLA_POSITION, 3, GL_FLOAT, 0, 0 } };
+static const glvformat_t st_pos_format = { st_pos_attrs, 1, 12 };		// a position of three floats
+static const float st_cover[9] = { -1, -1, 0, 3, -1, 0, -1, 3, 0 };	// a triangle that covers the viewport
 
 typedef struct {
 	int		viewport[4], scissor_test, depth_test, blend, cull, alpha_test, program;
@@ -98,10 +103,8 @@ static void State_Restore (const stsaved_t *s)
 // the viewport.
 static void Block_Draw (glprog_t *prog, const glbuf_t *vbo)
 {
-	static const glvattr_t attrs[1] = { { GLA_POSITION, 3, GL_FLOAT, 0, 0 } };
-	static const glvformat_t fmt = { attrs, 1, 12 };
 	const glframe_t *f = GLF_Frame ();
-	float misc[4] = { f->fog_density, f->fog_on, f->time, f->pad0 };
+	float misc[4] = { f->fog_density, f->fog_on, f->time, f->fog_exp2 };
 
 	GLP_Use (prog);
 	qglUniformMatrix4fv (qglGetUniformLocation (prog->id, "t_projection"), 1, GL_FALSE, f->projection);
@@ -111,7 +114,7 @@ static void Block_Draw (glprog_t *prog, const glbuf_t *vbo)
 	GLP_Set4fv (prog, GLP_Uniform (prog, "t_fog_color"), f->fog_color);
 	GLP_Set4fv (prog, GLP_Uniform (prog, "t_misc"), misc);
 	GLP_Set4fv (prog, GLP_Uniform (prog, "t_viewport"), f->viewport);
-	GLV_SetStream (&fmt, vbo, 0);
+	GLV_SetStream (&st_pos_format, vbo, 0);
 	GLV_Draw (GL_TRIANGLES, 3, GL_UNSIGNED_SHORT, NULL, 0);
 }
 
@@ -120,17 +123,16 @@ static int Pixel_Near (int got, float want)
 	return fabs (got - want * 255.0f) <= 2.0f;
 }
 
-// Draws with a GLSL 3.30 program and checks two pixels: the block's members and kp_Model arrive as set (the model is moved
-// off the identity, so a missed upload shows), and kp_Fog gives GL_EXP fog.
+// Draws with a GLSL 3.30 program and checks three pixels: the block's members and kp_Model arrive as set (the model is
+// moved off the identity, so a missed upload shows), and kp_Fog and kp_FixedFog give GL_EXP fog.
 static void SelfTest_FrameBlock (void)
 {
-	static const float tri[9] = { -1, -1, 0, 3, -1, 0, -1, 3, 0 };
 	static const float fog_color[3] = { 0.2f, 0.4f, 0.6f };
 	float projection[16], view[16], fog_factor, want[3];
 	glprog_t prog;
 	glbuf_t vbo;
 	stsaved_t saved;
-	byte px[8];
+	byte px[12];
 	int i, built;
 
 	for (i = 0; i < 16; i++)
@@ -145,7 +147,7 @@ static void SelfTest_FrameBlock (void)
 	Step ("GLP_Build330 (GLSL 3.30, block and kp_Fog)", built);
 	if (!built)
 		return;
-	GLB_CreateStatic (&vbo, GLC_ARRAY_BUFFER, tri, sizeof (tri));
+	GLB_CreateStatic (&vbo, GLC_ARRAY_BUFFER, st_cover, sizeof (st_cover));
 	GLM_Push (GLM_PROJECTION);
 	GLM_Push (GLM_VIEW);
 	GLM_Load (GLM_PROJECTION, projection);
@@ -153,7 +155,7 @@ static void SelfTest_FrameBlock (void)
 	GLM_Translate (GLM_MODEL, 1, 2, 3);
 	GLF_SetFog (true, fog_color, 0.3f);
 	GLF_SetTime (12.5f);
-	GLF_SetViewport (0, 0, 2, 1);
+	GLF_SetViewport (0, 0, 3, 1);
 	qglDisable (GL_SCISSOR_TEST);
 	qglDisable (GL_DEPTH_TEST);
 	qglDisable (GL_BLEND);
@@ -163,15 +165,17 @@ static void SelfTest_FrameBlock (void)
 	qglColorMask (GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 	Block_Draw (&prog, &vbo);
 	memset (px, 0, sizeof (px));
-	qglReadPixels (0, 0, 2, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
+	qglReadPixels (0, 0, 3, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
 	fog_factor = expf (-0.3f * 2.0f);
 	want[0] = fog_color[0] + (1.0f - fog_color[0]) * fog_factor;
 	want[1] = fog_color[1] + (0.5f - fog_color[1]) * fog_factor;
 	want[2] = fog_color[2] + (0.25f - fog_color[2]) * fog_factor;
 	Step ("block: projection, view, projection * view", px[0] == 255);
-	Step ("block: fog, time, padding, viewport", px[1] == 255);
+	Step ("block: fog, time, viewport", px[1] == 255);
 	Step ("kp_Model uploaded at the draw", px[2] == 255);
 	Step ("kp_Fog (GL_EXP)", Pixel_Near (px[4], want[0]) && Pixel_Near (px[5], want[1]) && Pixel_Near (px[6], want[2]));
+	Step ("kp_FixedFog (GL_EXP from fog_exp2)",
+		Pixel_Near (px[8], want[0]) && Pixel_Near (px[9], want[1]) && Pixel_Near (px[10], want[2]));
 	GLM_Translate (GLM_MODEL, 4, 5, 6);
 	Block_Draw (&prog, &vbo);
 	memset (px, 0, sizeof (px));
@@ -245,6 +249,57 @@ static void SelfTest_Quad (void)
 	GLM_Pop (GLM_PROJECTION);
 	qglDeleteTextures (1, &tex);
 	GL_ForgetBindings ();		// GL_Bind's cache must not keep a deleted name
+	State_Restore (&saved);
+}
+
+// one triangle over the viewport in color, with the alpha test func against 0.5
+static void Alpha_Draw (glprog_t *prog, const glbuf_t *vbo, GLenum func, const float *color)
+{
+	GLP_Use (prog);
+	GLE_AlphaTest (prog, func, 0.5f);
+	GLP_Set4fv (prog, GLP_Uniform (prog, "t_color"), color);
+	GLV_SetStream (&st_pos_format, vbo, 0);
+	GLV_Draw (GL_TRIANGLES, 3, GL_UNSIGNED_SHORT, NULL, 0);
+}
+
+// GLE_AlphaTest gives the same answer in either context: over a green pixel, red of alpha 0.5 tested against 0.5 is
+// not drawn with GL_GREATER and is drawn with GL_GEQUAL
+static void SelfTest_AlphaTest (void)
+{
+	static const float green[4] = { 0, 1, 0, 1 }, red[4] = { 1, 0, 0, 0.5f };
+	glprog_t prog;
+	glbuf_t vbo;
+	stsaved_t saved;
+	byte px[4];
+	int built;
+
+	State_Save (&saved);
+	while (qglGetError () != GL_NO_ERROR)
+		;
+	built = GLP_Build330 (&prog, "selftest alpha", glsl_selftest_block_vert, glsl_selftest_alpha_frag, "");
+	Step ("GLP_Build330 (kp_AlphaTest)", built);
+	if (!built)
+		return;
+	GLB_CreateStatic (&vbo, GLC_ARRAY_BUFFER, st_cover, sizeof (st_cover));
+	GLF_SetViewport (0, 0, 1, 1);
+	qglDisable (GL_SCISSOR_TEST);
+	qglDisable (GL_DEPTH_TEST);
+	qglDisable (GL_BLEND);
+	qglDisable (GL_CULL_FACE);
+	qglColorMask (GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+	Alpha_Draw (&prog, &vbo, 0, green);
+	Alpha_Draw (&prog, &vbo, GL_GREATER, red);
+	memset (px, 0, sizeof (px));
+	qglReadPixels (0, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
+	Step ("GLE_AlphaTest GL_GREATER: alpha at the reference fails", px[0] == 0 && px[1] == 255);
+	Alpha_Draw (&prog, &vbo, GL_GEQUAL, red);
+	memset (px, 0, sizeof (px));
+	qglReadPixels (0, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
+	Step ("GLE_AlphaTest GL_GEQUAL: alpha at the reference passes", px[0] == 255 && px[1] == 0);
+	GLE_AlphaTest (&prog, 0, 0);
+	GLB_Free (&vbo);
+	GLP_Free (&prog);
+	Step ("no GL error", qglGetError () == GL_NO_ERROR);
 	State_Restore (&saved);
 }
 
@@ -402,6 +457,7 @@ static void GL_SelfTest_f (void)
 	ri.Con_Printf (PRINT_ALL, "gl_selftest: %s\n", GLC_RequirementText ());
 	SelfTest_FrameBlock ();
 	SelfTest_Quad ();
+	SelfTest_AlphaTest ();
 	if (GLC_IsCoreProfile ())
 		ri.Con_Printf (PRINT_ALL, "gl_selftest: the GLSL 1.20 steps are skipped in a core profile context\n");
 	else

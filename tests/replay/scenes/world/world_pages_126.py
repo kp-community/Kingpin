@@ -35,9 +35,9 @@ STYLED = "style 32 at half: every tile takes its second light block at half"
 )
 def world_pages_126(s: Scene) -> None:
     """a map of 4,032 tiles of 30 x 16 luxels, the most lightmap pages a map has (126 of 32 tiles): the first frame
-    rebuilds every lightmap; plain tiles are batched by (texture, page), 126 draws, on the fixed-function path and the
-    world shader alike (the same picture); a changed switched style is drawn at once on the fixed-function path (each
-    tile rebuilds its own lightmap) and through the shader path in 126 draws"""
+    rebuilds every lightmap; plain tiles are batched by (texture, page), 126 draws, on the page program
+    (r_worldshader 0) and the world shader alike (the same picture); a changed switched style is drawn one tile at a
+    time by the page program (each tile rebuilds its own lightmap) and through the shader path in 126 draws"""
     room(s, "gen_t3_pages126")
     s.frame(VIEW, twod=caption(SAME))
     s.frame(VIEW, twod=caption(SAME))

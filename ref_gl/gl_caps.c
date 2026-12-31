@@ -277,6 +277,7 @@ void GLC_Init (void)
 		if (qglGetError () == GL_NO_ERROR && a >= 1)
 			glcaps.max_anisotropy = a;
 	}
+	glcaps.shader_fma = GLC_Extension ("GL_ARB_gpu_shader5");
 
 
 	/* a buffer layer built on a previous context is gone with that context */

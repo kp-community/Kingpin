@@ -40,6 +40,10 @@ static glprog_t *cur_glprog;					// the glprog_t behind cur_program; NULL when t
 _Static_assert (GLA_POSITION == 0 && GLA_TEXCOORD0 == 4 && GLA_TEXCOORD1 == 5 && GLA_COLOR == 6,
 	"the prelude's attribute locations are the layer's attribute numbers");
 
+// the alpha functions in shaders/prelude_core.glsl
+_Static_assert (GLE_ALPHA_NONE == 0 && GLE_ALPHA_GREATER == 1 && GLE_ALPHA_GEQUAL == 2,
+	"kp_AlphaTest tests these numbers");
+
 static void Prog_Register (unsigned id)
 {
 	if (preg_count == preg_max)
@@ -162,6 +166,7 @@ static qboolean GLP_Build_ (glprog_t *p, const char *name, const char *vs, const
 	memset (p, 0, sizeof (*p));
 	Com_sprintf (p->name, sizeof (p->name), "%s", name);
 	p->model_loc = -1;
+	p->alpha_handle = -1;
 	v = Prog_Compile (name, GLC_VERTEX_SHADER, defines, vs);
 	f = v ? Prog_Compile (name, GLC_FRAGMENT_SHADER, defines, fs) : 0;
 	if (!v || !f)
@@ -339,19 +344,26 @@ void GLP_InvalidateCache (void)
 	cur_glprog = NULL;
 }
 
-// Compiles one stage: the version line, the prelude for the context's profile, the defines, then the source.
+const char *GLP_FmaDefines (void)
+{
+	return glcaps.shader_fma ? "#extension GL_ARB_gpu_shader5 : enable\n#define KP_FMA 1\n" : "";
+}
+
+// Compiles one stage of a GLSL 3.30 program: the source behind the version line, the prelude and the defines.
 static unsigned Prog_Compile330 (const char *name, GLenum type, const char *defines, const char *src)
 {
-	const char *parts[6];
+	const char *parts[8];
 	qboolean core = GLC_IsCoreProfile ();
 
 	parts[0] = core ? "#version 330 core\n" : "#version 330 compatibility\n";
-	parts[1] = type == GLC_VERTEX_SHADER ? "#define KP_VERTEX 1\n" : "#define KP_FRAGMENT 1\n";
-	parts[2] = glsl_prelude_common;
-	parts[3] = core ? glsl_prelude_core : glsl_prelude_compat;
-	parts[4] = defines ? defines : "";
-	parts[5] = src;
-	return Prog_CompileParts (name, type, parts, 6);
+	parts[1] = GLP_FmaDefines ();
+	parts[2] = type == GLC_VERTEX_SHADER ? "#define KP_VERTEX 1\n" : "#define KP_FRAGMENT 1\n";
+	parts[3] = glsl_prelude_common;
+	parts[4] = core ? glsl_prelude_core : glsl_prelude_compat;
+	parts[5] = !core && type == GLC_VERTEX_SHADER ? glsl_fixed_transform : "";
+	parts[6] = defines ? defines : "";
+	parts[7] = src;
+	return Prog_CompileParts (name, type, parts, 8);
 }
 
 // binds the frame block and sets the samplers s_tex0 .. s_tex7 to units 0 .. 7, leaving the bound program as it was
@@ -382,6 +394,7 @@ static qboolean GLP_Build330_ (glprog_t *p, const char *name, const char *vs, co
 	memset (p, 0, sizeof (*p));
 	Com_sprintf (p->name, sizeof (p->name), "%s", name);
 	p->model_loc = -1;
+	p->alpha_handle = -1;
 	v = Prog_Compile330 (name, GLC_VERTEX_SHADER, defines, vs);
 	f = v ? Prog_Compile330 (name, GLC_FRAGMENT_SHADER, defines, fs) : 0;
 	if (!v || !f)
@@ -395,6 +408,7 @@ static qboolean GLP_Build330_ (glprog_t *p, const char *name, const char *vs, co
 		return false;
 	p->glsl330 = true;
 	p->model_loc = qglGetUniformLocation (p->id, "kp_Model");
+	p->alpha_handle = GLP_Uniform (p, "kp_AlphaFunc");
 	Prog_SetBindings (p);
 	return true;
 }

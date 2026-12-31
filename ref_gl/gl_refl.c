@@ -18,32 +18,114 @@ or (at your option) any later version. See LICENSE.
 msurface_t	*refl_list[MAX_REFL_LIST];
 int			refl_count;
 
+// REFL_SurfaceCoords' result: two coordinates a vertex, grown to the largest surface drawn
+static float	*refl_st;
+static size_t	refl_st_floats;		// floats refl_st holds
+
+void REFL_Shutdown (void)
+{
+	free (refl_st);
+	refl_st = NULL;
+	refl_st_floats = 0;
+}
+
+// two texture coordinates for each vertex of surf's polygons, in order: the view direction mirrored on the surface's
+// plane, from an eye pushed off the plane near the viewer, so the reflection shifts as the viewer approaches
+static const float *REFL_SurfaceCoords (const msurface_t *surf)
+{
+	const glpoly_t	*poly;
+	const float		*vert;
+	float			*normal = surf->plane->normal, eye_push, dist, along_normal, *st;
+	vec3_t			eye, view_dir, refl_dir;
+	size_t			floats = 0;
+	int				vertnum;
+
+	for (poly = surf->polys; poly; poly = poly->chain)
+		if (poly->numverts > 0)
+			floats += 2 * (size_t) poly->numverts;
+	if (floats > refl_st_floats)
+	{
+		refl_st = (float *) R_Realloc (refl_st, floats * sizeof (float), "REFL_SurfaceCoords");
+		refl_st_floats = floats;
+	}
+
+	for (poly = surf->polys, st = refl_st; poly; poly = poly->chain)
+	{
+		eye_push = 0;
+		for (vertnum = 0, vert = poly->verts[0]; vertnum < poly->numverts; vertnum++, vert += VERTEXSIZE)
+		{
+			VectorSubtract (vert, r_newrefdef.vieworg, view_dir);
+			dist = VectorLength (view_dir);
+			if (dist < 2048 && (2048 - dist) * 0.1 > eye_push)
+				eye_push = (2048 - dist) * 0.1;
+		}
+		if (surf->flags & SURF_PLANEBACK)
+			VectorMA (r_newrefdef.vieworg, -eye_push, normal, eye);
+		else
+			VectorMA (r_newrefdef.vieworg, eye_push, normal, eye);
+
+		for (vertnum = 0, vert = poly->verts[0]; vertnum < poly->numverts; vertnum++, vert += VERTEXSIZE, st += 2)
+		{
+			VectorSubtract (vert, eye, view_dir);
+			VectorNormalize (view_dir);
+			along_normal = DotProduct (normal, view_dir);
+			VectorMA (view_dir, -2 * along_normal, normal, refl_dir);
+			VectorNormalize (refl_dir);
+			st[0] = 0.5 - refl_dir[1] * 0.5;
+			st[1] = 0.5 - refl_dir[0] * 0.5;
+		}
+	}
+	return refl_st;
+}
+
+// the reflection in immediate mode, over a surface the world's buffers do not hold (a warped face) or one on the
+// alpha chain (the alpha pass draws it over the reflection, tested against the depth this writes)
+static void REFL_DrawFixed (const msurface_t *surf, const float *st, float strength)
+{
+	const glpoly_t	*poly;
+	const float		*vert;
+	int				vertnum;
+
+	GLV_LegacyBegin ("REFL_DrawFixed");
+	GL_TexEnv (GL_MODULATE);
+	qglColor4f (1, 1, 1, strength);
+	for (poly = surf->polys; poly; poly = poly->chain)
+	{
+		qglBegin (GL_POLYGON);
+		for (vertnum = 0, vert = poly->verts[0]; vertnum < poly->numverts; vertnum++, vert += VERTEXSIZE, st += 2)
+		{
+			qglTexCoord2f (st[0], st[1]);
+			qglVertex3fv (vert);
+		}
+		qglEnd ();
+	}
+	qglColor4f (1, 1, 1, 1);
+	GLV_LegacyEnd ();
+}
+
 /*
 ================
 REFL_DrawWindows
 
-Adds the sky's window reflection over every reflective surface collected
-by the last world walk. The texture coordinates come from the view
-direction mirrored on the surface plane.
+The sky's window reflection, added over every reflective surface the last world walk collected: from the world's
+buffers over a surface they hold that is not on the alpha chain, else in immediate mode.
 ================
 */
 void REFL_DrawWindows (void)
 {
-	int			surfnum, vertnum;
+	int			surfnum;
 	msurface_t	*surf;
-	glpoly_t	*poly;
-	float		strength, eye_push, dist, along_normal, *vert, *normal;
-	vec3_t		eye, view_dir, refl_dir;
+	float		strength;
+	const float	*st;
 
 	if (!refl_window_image)
 		return;
 
 	PROF_COUNT (PROFC_REFL_SURFS, refl_count);
 
-	GL_Bind (refl_window_image->texnum);
+	GL_MBind (GL_TEXTURE0_SGIS, refl_window_image->texnum);
 	qglEnable (GL_BLEND);
 	qglBlendFunc (GL_SRC_ALPHA, GL_ONE);
-	GL_TexEnv (GL_MODULATE);
 
 	for (surfnum = 0; surfnum < refl_count; surfnum++)
 	{
@@ -56,55 +138,33 @@ void REFL_DrawWindows (void)
 		if (!surf->polys)
 			continue;
 
-		normal = surf->plane->normal;
-
-		for (poly = surf->polys; poly; poly = poly->chain)
-		{
-			// near the viewer, the eye is pushed off the plane so the reflection shifts as it approaches
-			eye_push = 0;
-			for (vertnum = 0, vert = poly->verts[0]; vertnum < poly->numverts; vertnum++, vert += VERTEXSIZE)
-			{
-				VectorSubtract (vert, r_newrefdef.vieworg, view_dir);
-				dist = VectorLength (view_dir);
-				if (dist < 2048 && (2048 - dist) * 0.1 > eye_push)
-					eye_push = (2048 - dist) * 0.1;
-			}
-			if (surf->flags & SURF_PLANEBACK)
-				VectorMA (r_newrefdef.vieworg, -eye_push, normal, eye);
-			else
-				VectorMA (r_newrefdef.vieworg, eye_push, normal, eye);
-
-			qglColor4f (1, 1, 1, strength);
-			qglBegin (GL_POLYGON);
-			for (vertnum = 0, vert = poly->verts[0]; vertnum < poly->numverts; vertnum++, vert += VERTEXSIZE)
-			{
-				// mirror the view direction on the plane
-				VectorSubtract (vert, eye, view_dir);
-				VectorNormalize (view_dir);
-				along_normal = DotProduct (normal, view_dir);
-				VectorMA (view_dir, -2 * along_normal, normal, refl_dir);
-				VectorNormalize (refl_dir);
-
-				qglTexCoord2f (0.5 - refl_dir[1] * 0.5, 0.5 - refl_dir[0] * 0.5);
-				qglVertex3fv (vert);
-			}
-			qglEnd ();
-		}
+		st = REFL_SurfaceCoords (surf);
+		if (R_SurfaceIsTranslucent (surf) || !RW_DrawReflection (surf, st, strength))
+			REFL_DrawFixed (surf, st, strength);
 	}
 
 	qglDisable (GL_BLEND);
-	qglColor4f (1, 1, 1, 1);
 }
 
 
 // the sky's window reflection image (env/<sky>winrefl.tga), drawn by REFL_DrawWindows
 image_t		*refl_window_image;
 
-// the level's fog and the images of the reflection and fire effects
+// the level's fog and the images of the reflection and fire effects; a fog density that is negative or not finite
+// is refused with one line, and the level has no fog
 void __cdecl R_SetMapEnvironment(float density, vec3_t fogval, float density2, vec3_t fogval2)
 {
-	VectorCopy (fogval, map_fog_color);
-	map_fog_density = density;
+	if (isfinite (density) && density >= 0)
+	{
+		VectorCopy (fogval, map_fog_color);
+		map_fog_density = density;
+	}
+	else
+	{
+		R_Printf (PRINT_ALL, "R_SetMapEnvironment: fog density %g is negative or not finite: the level is drawn without fog\n", density);
+		VectorClear (map_fog_color);
+		map_fog_density = 0;
+	}
 
 	env_refl_image = GL_FindImage ("textures/reflmap.tga", it_skin);
 	env_spec_image = GL_FindImage ("textures/specular.tga", it_skin);

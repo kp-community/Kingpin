@@ -90,13 +90,14 @@ typedef enum
 	PROFC_BATCH_FLUSHES,
 	PROFC_WORLD_BATCHED,		// lightmapped world surfaces drawn through the world vertex buffer
 	PROFC_WORLD_DRAWS,			// glDrawElements calls of that path
-	PROFC_WORLD_IMMEDIATE,		// lightmapped world surfaces drawn at once (immediate mode)
+	PROFC_WORLD_IMMEDIATE,		// lightmapped world surfaces drawn one at a time
 	PROFC_DLIGHTS,				// dlights in the frame (counted at R_PushDlights)
 	PROFC_SURF_DLIT,			// surfaces drawn with dlightframe == framecount (world + brush entities)
 	PROFC_DLIT_1, PROFC_DLIT_2, PROFC_DLIT_3, PROFC_DLIT_4, PROFC_DLIT_5_8, PROFC_DLIT_9UP,	// histogram of lights per dlit surface
 	PROFC_SURF_STYLE,			// surfaces rebuilt because a lightstyle changed (no dlight)
 	PROFC_LM_UPLOADS,			// glTexSubImage2D of dynamic lightmap texels
 	PROFC_LM_BYTES,
+	PROFC_LM_ROUNDS,			// rounds of the world's deferred draws with an upload into the dynamic lightmap page
 	PROFC_WL_SURFS,				// surfaces drawn through the world shader
 	PROFC_WL_ENT_SURFS,			// ... of them surfaces of brush entities (doors, lifts)
 	// r_frametrace

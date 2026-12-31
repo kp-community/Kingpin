@@ -33,7 +33,7 @@ def world_buckets_2049(s: Scene) -> None:
     """2,049 (texture, page) pairs, more than the 2,048 buckets a set once had: a set has a bucket for every surface
     in the world vertex buffer (2,051 here), so it holds every pair and each bucket is drawn once, in the order the
     pairs were met: two quads on one plane are drawn by their buckets, E then D, and the middle tile shows D. 2,049
-    draws, on the fixed-function path and on the world shader, where plain tiles are batched the same way"""
+    draws, on the page program (r_worldshader 0) and on the world shader, where plain tiles are batched the same way"""
     room(s, "gen_t3_bk2049s")
     s.frame(VIEW, twod=caption(CAPTION))
     s.frame(VIEW, twod=caption(CAPTION))

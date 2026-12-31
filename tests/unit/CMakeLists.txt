@@ -106,6 +106,8 @@ kp_unit_test(rposecore ../../ref_gl/gl_rposecore.c)
 kp_unit_test(rposejoin ../../ref_gl/gl_rposejoin.c)
 # the renderer's matrix maths (ref_gl/gl_matcore.c)
 kp_unit_test(glmatrix ../../ref_gl/gl_matcore.c)
+# the rounds of the world's deferred draws (ref_gl/gl_rwround.c)
+kp_unit_test(rwround ../../ref_gl/gl_rwround.c)
 # a level's files: their names, the offer rule, the client's answers (with the path a movement module is stored under)
 # and the cache of file hashes
 kp_unit_test(dlnames ../../qcommon/dlnames.c)
