@@ -877,6 +877,7 @@ TEST_LIST = {
 	{ "local_only", test_local_only },
 	{ "start_matrix", test_start_matrix },
 	{ "start_remote", test_start_remote },
+	{ "file_list", test_file_list },
 	{ "refused_open", test_refused_open },
 	{ "refused_map", test_refused_map },
 	{ "refused_beyond", test_refused_beyond },
