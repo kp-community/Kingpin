@@ -405,8 +405,8 @@ void EmitWaterPolys (msurface_t *fa, const rwface_t *face)
 	PROF_END (flow ? PROF_FLOWING : PROF_WATER);
 }
 
-// how far a warped face's texture has scrolled: by its .props flow speed, else 32 units a second for a SURF_FLOWING
-// face. No other map face scrolls; the map overlay's water has its own flow (OVL_DrawAlpha)
+// how far a warped face's texture has scrolled along s: at its .props flow speed, else 32 units a second for a
+// SURF_FLOWING face, else not at all. The map overlay's water has its own flow (OVL_DrawAlpha)
 static float R_WaterScroll (const msurface_t *fa)
 {
 	if (fa->texinfo->wmat->differs & RMW_D_FLOW)
@@ -426,12 +426,14 @@ static void EmitWaterPolys_ (msurface_t *fa, const rwface_t *face)
 	float			*v;
 	int				i, offset;
 	float			s, t, os, ot;
-	float			scroll = R_WaterScroll (fa);
+	float			scroll;
 	float			rdt = r_newrefdef.time;
-	rwframevertex_t	*out = RW_FrameVertices (RW_WarpedVertices (fa), &offset);
+	rwframevertex_t	*out;
 
+	out = RW_FrameVertices (RW_WarpedVertices (fa), &offset);
 	if (!out)
 		return;
+	scroll = R_WaterScroll (fa);
 	for (p = fa->polys; p; p = p->next)
 	{
 		for (i=0,v=p->verts[0] ; i<p->numverts ; i++, v+=VERTEXSIZE, out++)
@@ -725,7 +727,7 @@ void R_ClearSkyBox (void)
 
 static float	sky_size;		// the sky box's half width for the map drawn (R_SkySize)
 
-// the sky box's vertex at (s, t) on face axis into out, its texture coordinates kept off the picture's edge texels
+// writes to out the sky box's vertex at (s, t) of face axis, its texture coordinates kept off the picture's edge texels
 static void MakeSkyVec (float s, float t, int axis, rwframevertex_t *out)
 {
 	vec3_t		b;
@@ -764,7 +766,8 @@ static void MakeSkyVec (float s, float t, int axis, rwframevertex_t *out)
 
 int	skytexorder[6] = {0,2,1,3,4,5};
 
-// the part of each sky box face that sky polygons reached this frame, around the eye, from the frame stream
+// the sky box, centred on the eye: of each face the rectangle this frame's sky polygons reached, four frame stream
+// vertices a face
 void R_DrawSkyBox (void)
 {
 	int				face, offset;

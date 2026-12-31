@@ -504,7 +504,6 @@ int OVL_DripsOn (void);						// gl_rovl.c: the overlay's emitters are drawn (its
 float OVL_SolidFrac (model_t *mod, const float *p1, const float *p2);	// gl_rovl.c: first solid fraction of the segment in the world BSP, > 1 none
 int OVL_DownHit (const float *p, float maxdown, float *z, int *water, int *surf, char *what, int wsize);	// gl_rovl.c: the highest overlay surface below p
 int OVL_SurfaceLight (int idx, const float *p, float *color);	// gl_rovl.c: the light of overlay surface idx at p (as RecursiveLightPoint)
-qboolean R_FogOn (void);					// gl_rmain.c: gl_fog on and the map overlay does not turn fog off
 void R_DrawOverlaySurface (msurface_t *surf);
 void LM_PageImage (int page, int w, int h, const byte *bgra);	// gl_rsurf.c: a lightmap page's texture in the pages' format (bgra NULL: texels undefined)
 // the surface drawing, lightmap and light paint code (gl_rsurf.c, gl_light.c, gl_lpaint.c)

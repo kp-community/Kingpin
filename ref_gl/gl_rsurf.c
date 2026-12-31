@@ -718,8 +718,7 @@ static void R_AlphaFace (const rm_wmat_t *mat, qboolean lit, float intensity, rw
 	}
 }
 
-// one translucent face, drawn by the path its kind needs (an unlit one with its texture on unit 0, from the frame stream
-// when it is warped); intensity scales an unlit face's colour
+// one translucent face, drawn by the path its kind needs; intensity scales an unlit face's colour
 static void R_DrawAlphaSurface (msurface_t *surf, float intensity)
 {
 	const rm_wmat_t	*mat = surf->texinfo->wmat;
@@ -871,7 +870,6 @@ void R_DrawInlineBModel (void)
 			}
 			else if (surf->flags & SURF_DRAWTURB)
 			{
-				// a warped face from the frame stream, its texture on unit 0
 				R_RenderBrushPoly (surf);
 			}
 			else if (surf->texinfo->flags & SURF_SKY)

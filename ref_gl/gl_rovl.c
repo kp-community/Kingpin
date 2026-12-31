@@ -4258,7 +4258,7 @@ int OVL_DrawAlpha (msurface_t *s)
 }
 
 /*
-OVL_Fog: R_SetupFog and R_DrawWorld's fog switch. The overlay's asset.extras.kingpin.fog while its map is the world and the overlay is drawn
+OVL_Fog: the fog R_SetupFog sets. The overlay's asset.extras.kingpin.fog while its map is the world and the overlay is drawn
 (the fixed-function fallback draws the map as 1999, its fog included). OVL_FOG_MAP: the map's own fog; OVL_FOG_SET: color / density filled in;
 OVL_FOG_OFF: no fog. Either pointer may be NULL.
 */
