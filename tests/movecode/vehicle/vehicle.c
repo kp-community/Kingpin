@@ -75,14 +75,18 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
  * The stored position and velocity are the true ones rounded to the nearest eighth; the remainders are added back at
  * the next step (unless the game moved the player since), so slow acceleration and coasting survive the rounding.
  *
- * The local words, which the engine reads after each step for the client's presentation and never sends: 1 float.
+ * The local words, which the engine reads after each step for the client's presentation and never sends: 2 floats,
+ * then 1 integer.
  *   0       yaw rate, degrees a second, to the left
+ *   1       slip, 0 (grips) to 1 (slides), from the larger of the axles' slip angles; 0 in the air
+ *   2       (integer) the wheels that touch the ground, as record word 17's low bits
  *
  * The presentation (its tables are at the end of the declarations): the car's chase camera, which turns a little toward
  * its direction of travel, looks into a turn and shakes on a landing, with its distance, height, rates and field of
  * view growing with speed; the bike's view rolls with its lean and pitches with the ground, and the engine's chase
  * camera follows its heading (vehicle_vec[1], in degrees). The curves over speed blend between 200 and 1200 units a
- * second.
+ * second. Each wheel that touches the ground and slips gives off smoke (the car's) or dust (the bike's), more the more
+ * it slips.
  */
 #include "../../../qcommon/kpmovecode.h"
 #include "vmath.h"
@@ -132,6 +136,7 @@ IMPORT(kp_trace_sphere) void kp_trace_sphere (int32_t offset, int32_t length);
 #define SHAKE_LANDING	16.0		// a landing's shake, at most, units
 #define SHAKE_MAX		32.0		// the shake, at most, units
 #define SHAKE_DECAY		12.0		// the shake's decay, per second: gone in about a quarter of a second
+#define SLIP_FULL		(3 * PEAK_SLIP)	// the slip angle at which the slip is 1
 
 typedef struct
 {
@@ -175,6 +180,7 @@ typedef struct
 	double		power, mass, grip;		// watts, kilograms, a fraction of the load
 	double		hold;					// the crash's hold left, seconds
 	double		shake;					// the camera's shake, units
+	double		slipf, slipr;			// the front and rear axles' slip angles at the last substep, radians
 	int			gear, contact, groundentity, wall;
 } sim_t;
 
@@ -186,14 +192,18 @@ static kpm_trace_sphere_t	wheels[4], head;	// the wheels' sweeps and the bike ri
 static const float	body_mins[3] = { -HALF_WIDTH, -HALF_WIDTH, BOTTOM + CLEARANCE };
 static const float	body_maxs[3] = { HALF_WIDTH, HALF_WIDTH, TOP };
 
-// the local words the step leaves for the engine
+// the local words the step leaves for the engine: floats, then the integer
 enum
 {
-	LW_YAW_RATE,
+	LW_YAW_RATE, LW_SLIP,
 	LW_FLOATS
 };
 
-static float	local[LW_FLOATS];
+static struct
+{
+	float		f[LW_FLOATS];
+	int32_t		contact;
+} local;
 
 // a table in the first image (kpmovecode.h's kpm_span_t), and a curve of the points table over a signal
 #define SPAN(table)			{ (int32_t)(uintptr_t)(table), sizeof (table) / sizeof ((table)[0]), sizeof ((table)[0]) }
@@ -224,18 +234,34 @@ static const kpm_camera_t	car_camera[] =
 	}
 };
 
+// a wheel's emission, more the more it slips past 0.05: 40 a second at a slip 1 past it
+static const kpm_point_t	slip_rate[] = { { 0.05f, 0 }, { 1.05f, 40 } };
+
+// effect of kind at a wheel's point on the body's bottom, while wheel bit touches the ground
+#define WHEEL_EFFECT(kind, x, y, bit)	{ kind, { x, y, BOTTOM }, { KPM_SIGNAL_LOCAL_INT, 0 }, bit, 	CURVE (KPM_SIGNAL_LOCAL, LW_SLIP, slip_rate) }
+
+static const kpm_effect_t	car_smoke[] =
+{
+	WHEEL_EFFECT (KPM_EFFECT_SMOKE, 20, 16, 0), WHEEL_EFFECT (KPM_EFFECT_SMOKE, 20, -16, 1),
+	WHEEL_EFFECT (KPM_EFFECT_SMOKE, -20, 16, 2), WHEEL_EFFECT (KPM_EFFECT_SMOKE, -20, -16, 3)
+};
+static const kpm_effect_t	bike_dust[] =
+{
+	WHEEL_EFFECT (KPM_EFFECT_DUST, 22, 0, 0), WHEEL_EFFECT (KPM_EFFECT_DUST, -22, 0, 1)
+};
+
 // the presentation, one entry for each type
 static const kpm_present_t	present[] =
 {
-	{ .mode = MODE_CAR, .fov = OVER_SPEED (car_fov), .camera = SPAN (car_camera) },
-	{ .mode = MODE_BIKE, .view = KPM_VIEW_ROLL | KPM_VIEW_PITCH | KPM_VIEW_HEADING }
+	{ .mode = MODE_CAR, .fov = OVER_SPEED (car_fov), .camera = SPAN (car_camera), .effects = SPAN (car_smoke) },
+	{ .mode = MODE_BIKE, .view = KPM_VIEW_ROLL | KPM_VIEW_PITCH | KPM_VIEW_HEADING, .effects = SPAN (bike_dust) }
 };
 
 static const kpm_decl_t	decl =
 {
 	.size = sizeof (kpm_decl_t), .num_modes = 2, .modes = { MODE_CAR, MODE_BIKE }, .num_values = 3,
 	.state_floats = RECORD_FLOATS, .state_ints = RECORD_WORDS - RECORD_FLOATS, .state_offset = (int32_t)(uintptr_t)&rec,
-	.local_offset = (int32_t)(uintptr_t)local, .local_floats = LW_FLOATS, .present = SPAN (present)
+	.local_offset = (int32_t)(uintptr_t)&local, .local_floats = LW_FLOATS, .local_ints = 1, .present = SPAN (present)
 };
 static const double	gear_top[6] = { 0, 14, 26, 40, 58, 84 };	// metres a second at the redline in each gear
 
@@ -393,15 +419,20 @@ static void read_state (sim_t *s)
 	s->contact = rec.contact & 15;
 	s->hold = v_hold (rec.hold, 0, CRASH_TIME);
 	s->shake = v_hold (rec.shake, 0, SHAKE_MAX);
+	s->slipf = s->slipr = 0;
 	s->gravity = io.in.s.gravity;
 	s->groundentity = s->wall = 0;
 }
 
 // an axle's sideways force (newtons) from its wheels' sideways and rolling speeds: by the slip angle, at most limit,
 // and never more than half of what stops the sideways speed in dt (mass: the axle's share)
-static double tyre (double side, double roll, double limit, double mass, double dt)
+static double slip_angle (double side, double roll)
 {
-	double	slip = v_atan2 (side, roll < -0.5 || roll > 0.5 ? (roll < 0 ? -roll : roll) : 0.5);
+	return v_atan2 (side, roll < -0.5 || roll > 0.5 ? (roll < 0 ? -roll : roll) : 0.5);
+}
+
+static double tyre (double slip, double side, double limit, double mass, double dt)
+{
 	double	stop = 0.5 * mass * (side < 0 ? -side : side) / dt;
 
 	return v_hold (-v_hold (slip / PEAK_SLIP, -1, 1) * limit, -stop, stop);
@@ -439,7 +470,7 @@ static void tyres (const vehicle_t *v, sim_t *s, double dt)
 	double	c = v_cos (s->heading), sn = v_sin (s->heading);
 	double	u = (s->vel[0] * c + s->vel[1] * sn) / UNITS, w = (s->vel[1] * c - s->vel[0] * sn) / UNITS;
 	double	g = s->gravity > 0 ? s->gravity / UNITS : 0, base = v->front + v->rear;
-	double	front = 0, rear = 0, fx, fy, ff, fr, sc, ss, target, accel[2], slope;
+	double	front = 0, rear = 0, fx, fy, ff, fr, sc, ss, target, accel[2], slope, sidef, rollf, sider;
 	int		i, half = v->numwheels / 2;
 
 	for (i = 0 ; i < half ; i++)
@@ -455,9 +486,13 @@ static void tyres (const vehicle_t *v, sim_t *s, double dt)
 	s->steer += v_hold (target - s->steer, -STEER_RATE * dt, STEER_RATE * dt);
 	sc = v_cos (s->steer);
 	ss = v_sin (s->steer);
-	ff = tyre (sc * (w + v->front * s->yawrate) - ss * u, sc * u + ss * (w + v->front * s->yawrate),
-		s->grip * front, s->mass * v->rear / base, dt);
-	fr = tyre (w - v->rear * s->yawrate, u, s->grip * rear, s->mass * v->front / base, dt);
+	sidef = sc * (w + v->front * s->yawrate) - ss * u;
+	rollf = sc * u + ss * (w + v->front * s->yawrate);
+	sider = w - v->rear * s->yawrate;
+	s->slipf = slip_angle (sidef, rollf);
+	s->slipr = slip_angle (sider, u);
+	ff = tyre (s->slipf, sidef, s->grip * front, s->mass * v->rear / base, dt);
+	fr = tyre (s->slipr, sider, s->grip * rear, s->mass * v->front / base, dt);
 	fx = drive (s, u, front + rear, rear, dt) - ff * ss;
 	fy = ff * sc + fr;
 	s->yawrate = v_hold (s->yawrate + (v->front * ff * sc - v->rear * fr) / (s->mass * v->front * v->rear) * dt,
@@ -657,7 +692,10 @@ static void substep (const vehicle_t *v, sim_t *s, double dt)
 	else if (s->contact)
 		tyres (v, s, dt);
 	if (!s->contact)
+	{
 		s->vel[2] -= s->gravity * dt;
+		s->slipf = s->slipr = 0;
+	}
 	k = v_hold (v->drag * v_sqrt (s->vel[0] * s->vel[0] + s->vel[1] * s->vel[1] + s->vel[2] * s->vel[2])
 		/ (UNITS * s->mass) * dt, 0, 1);
 	for (i = 0 ; i < 3 ; i++)
@@ -688,6 +726,14 @@ static int32_t stored (double x, double lo, double hi, float *rem)
 	eighths = v_hold (eighths, lo * 8, hi * 8);
 	*rem = (float)v_hold (x - eighths / 8, -REMAINDER, REMAINDER);
 	return (int32_t)eighths;
+}
+
+// the slip, 0 to 1, from the larger of the axles' slip angles; 0 in the air
+static double slip (const sim_t *s)
+{
+	double	front = s->slipf < 0 ? -s->slipf : s->slipf, rear = s->slipr < 0 ? -s->slipr : s->slipr;
+
+	return s->contact ? v_hold ((front > rear ? front : rear) / SLIP_FULL, 0, 1) : 0;
 }
 
 static void write_output (const vehicle_t *v, sim_t *s)
@@ -730,7 +776,9 @@ static void write_output (const vehicle_t *v, sim_t *s)
 	rec.shake = (float)v_hold (s->shake, 0, SHAKE_MAX);
 	rec.gear = s->gear;
 	rec.contact = s->contact | KEPT | (s->hold > 0 ? CRASHED : 0);
-	local[LW_YAW_RATE] = (float)(s->yawrate * (180 / V_PI));
+	local.f[LW_YAW_RATE] = (float)(s->yawrate * (180 / V_PI));
+	local.f[LW_SLIP] = (float)slip (s);
+	local.contact = s->contact;
 }
 
 EXPORT(kp_move) void kp_move (void)
