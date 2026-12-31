@@ -22,6 +22,13 @@ See the GNU General Public License for more details.
 #define DIR_LEVEL_EPSILON	1e-6f	// the forward axis is vertical when the square of its level length is below this
 #define DIR_LIFT		24.0f	// the renderer lifts a model by this many units for each unit of its scale value
 
+// atan2 (y, x) in degrees, worked out in double: atan2f gives other last bits on other C libraries, which would make
+// the drawn pose differ between builds
+static float CL_DirAtan2 (float y, float x)
+{
+	return (float)atan2 ((double)y, (double)x) * DIR_RAD2DEG;
+}
+
 qboolean CL_DirLerp (const entdir_t *prev, const entdir_t *current, float frac, float out[2])
 {
 	int		i;
@@ -41,15 +48,15 @@ static void CL_DirModelAngles (vec3_t axes[3], vec3_t out)
 {
 	float	level = axes[0][0] * axes[0][0] + axes[0][1] * axes[0][1];
 
-	out[PITCH] = atan2f (-axes[0][2], sqrtf (level)) * DIR_RAD2DEG;
+	out[PITCH] = CL_DirAtan2 (-axes[0][2], sqrtf (level));
 	if (level < DIR_LEVEL_EPSILON)
 	{
-		out[YAW] = atan2f (-axes[1][0], axes[1][1]) * DIR_RAD2DEG;
+		out[YAW] = CL_DirAtan2 (-axes[1][0], axes[1][1]);
 		out[ROLL] = 0;
 		return;
 	}
-	out[YAW] = atan2f (axes[0][1], axes[0][0]) * DIR_RAD2DEG;
-	out[ROLL] = atan2f (-axes[1][2], axes[2][2]) * DIR_RAD2DEG;
+	out[YAW] = CL_DirAtan2 (axes[0][1], axes[0][0]);
+	out[ROLL] = CL_DirAtan2 (-axes[1][2], axes[2][2]);
 }
 
 // v is given along axes; out is the same vector in the frame the axes are written in
@@ -113,11 +120,11 @@ static void CL_DirLocalTurn (vec3_t entity[3], float yaw, const float dir[2], fl
 	l = DotProduct (forward, entity[1]);
 	u = DotProduct (forward, entity[2]);
 	level = f * f + l * l;
-	turn[PITCH] = -atan2f (u, sqrtf (level)) * DIR_RAD2DEG;
+	turn[PITCH] = -CL_DirAtan2 (u, sqrtf (level));
 	if (level < DIR_LEVEL_EPSILON)
 		turn[YAW] = DirAngleReduced (dir[YAW] + (dir[PITCH] > 90 || dir[PITCH] < -90 ? 180 : 0) - yaw);
 	else
-		turn[YAW] = atan2f (l, f) * DIR_RAD2DEG;
+		turn[YAW] = CL_DirAtan2 (l, f);
 }
 
 // out is the group's model angles once dir has turned it, by the group's factors and within its clamps; false when it
