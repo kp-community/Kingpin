@@ -87,6 +87,7 @@ void   (APIENTRY *qglDisableVertexAttribArray) (GLuint);
 void   (APIENTRY *qglVertexAttribPointer) (GLuint, GLint, GLenum, GLboolean, GLsizei, const void *);
 void   (APIENTRY *qglGetVertexAttribiv) (GLuint, GLenum, GLint *);
 void   (APIENTRY *qglMultiDrawElements) (GLenum, const GLsizei *, GLenum, const void *const *, GLsizei);
+void   (APIENTRY *qglMultiDrawArrays) (GLenum, const GLint *, const GLsizei *, GLsizei);
 
 void   (APIENTRY *qglActiveTexture) (GLenum);
 void   (APIENTRY *qglGetIntegeri_v) (GLenum, GLuint, GLint *);
@@ -264,6 +265,7 @@ static int GLC_LoadEntryPoints (void)
 	LOAD (qglVertexAttribPointer, "glVertexAttribPointer");
 	LOAD (qglGetVertexAttribiv, "glGetVertexAttribiv");
 	LOAD (qglMultiDrawElements, "glMultiDrawElements");
+	LOAD (qglMultiDrawArrays, "glMultiDrawArrays");
 	LOAD (qglActiveTexture, "glActiveTexture");
 	LOAD (qglGetIntegeri_v, "glGetIntegeri_v");
 	missing += GLC_LoadFramebufferEntryPoints ();

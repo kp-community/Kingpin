@@ -240,7 +240,10 @@ void GLV_MultiDraw (GLenum mode, GLenum index_type, const glbuf_t *ibo, const gl
 	if (runs->num_runs <= 0)
 		return;
 	Draw_Prepare (ibo);
-	qglMultiDrawElements (mode, runs->counts, index_type, runs->offsets, runs->num_runs);
+	if (ibo)
+		qglMultiDrawElements (mode, runs->counts, index_type, runs->offsets, runs->num_runs);
+	else
+		qglMultiDrawArrays (mode, runs->firsts, runs->counts, runs->num_runs);
 }
 
 // Unbinds the program and drops the streams recorded for the next draw. In a compatibility context it also binds

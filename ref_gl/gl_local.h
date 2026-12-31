@@ -412,10 +412,21 @@ void RW_DrawFace (const msurface_t *surf, const rwface_t *face);
 		// draws surf from the world's buffers as face says. The caller binds its texture on unit 0 and, for
 		// RW_FACE_LIT, its lightmap page on unit 1. Draws nothing for a surface the buffers do not hold
 void RW_AlphaTest (GLenum func, float ref);	// the alpha test of the faces drawn or deferred next (a fence's); func 0: none
-qboolean RW_DrawReflection (const msurface_t *surf, const float *st, float strength);
-		// the sky's window reflection over surf, which the world program drew: surf's polygons again in rw_polys'
-		// order, st two coordinates a vertex. The texture and blending are the caller's. False when the world's buffers
-		// do not hold surf (a warped face) or have no room for the draw: the caller draws it
+// a vertex of the world's frame stream: a warped face's or the sky box's
+typedef struct
+{
+	vec3_t	xyz;
+	float	st[2];				// the texture's coordinates
+} rwframevertex_t;
+rwframevertex_t *RW_FrameVertices (int count, int *offset);
+		// room for count vertices in the frame stream, to fill and then draw from *offset; NULL when the stream cannot
+		// hold them (logged once a map)
+int RW_WarpedVertices (const msurface_t *surf);		// the vertices of all of a warped surface's pieces
+void RW_DrawWarped (const msurface_t *surf, int offset, const rwface_t *face);
+		// a warped surface's pieces from the frame stream at offset, one fan each, with face's colour and alpha test
+void RW_DrawSkyFace (int offset);	// one face of the sky box: four vertices at offset, its bound texture alone, unfogged
+void RW_DrawReflection (const msurface_t *surf, const float *st, float strength);
+		// the sky's window reflection over surf (st: REFL_SurfaceCoords'), in the position form of the draw under it
 qboolean RW_DrawnByStyles (const msurface_t *surf);
 		// true when the style programs drew surf this frame: a pass over it then uses kp_Transform, else
 		// kp_FixedTransform. A brush model drawn by several entities counts as drawn if any of them was
@@ -671,9 +682,8 @@ qboolean R_CullBox (vec3_t mins, vec3_t maxs);
 void R_RotateForEntity (entity_t *e);
 void R_MarkLeaves (void);
 
-glpoly_t *WaterWarpPolyVerts (glpoly_t *p);
 extern float	r_turbsin[256];		// the water warp table (gl_warp.c)
-void EmitWaterPolys (msurface_t *fa);
+void EmitWaterPolys (msurface_t *fa, const rwface_t *face);
 void R_AddSkySurface (msurface_t *fa);
 void R_ClearSkyBox (void);
 void R_DrawSkyBox (void);

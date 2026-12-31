@@ -219,6 +219,7 @@ PROGRAMS = (
         variants=world_variants("", defines("OVER_STYLES 1")),
     ),
     Program("world_outline", 330, "world_page.vert", "world_outline.frag", fog=False, variants=world_variants("")),
+    Program("world_sky", 330, "world_page.vert", "world_sky.frag", fog=False, variants=world_variants("")),
     Program("selftest", 120, "selftest.vert", "selftest.frag", fog=False, variants=(defines("SELFTEST 1"),)),
     Program("selftest330", 330, "selftest_block.vert", "selftest_block.frag", fog=False, variants=("",)),
     Program("selftest_alpha", 330, "selftest_block.vert", "selftest_alpha.frag", fog=False, variants=("",)),
