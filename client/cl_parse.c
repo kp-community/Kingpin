@@ -1934,14 +1934,15 @@ static void CL_UpdateConfigString (const char *s, int i, int skinlen)
 	}
 	else if (i >= CS_LIGHTFLARES && i < CS_LIGHTFLARES+MAX_LIGHTFLARES)
 	{
-		cl_num_lightflares = i - CS_LIGHTFLARES;
-		k = cl_num_lightflares;
+		k = i - CS_LIGHTFLARES;
 		memset (&cl_lightflare_pool[k], 0, sizeof(cl_lightflare_pool[k]));	// a short string leaves the missing values 0
 		p = q = 0;
 		sscanf (s, "%i %i %f %f %f %f", &p, &q, &cl_lightflare_pool[k].pos[0], &cl_lightflare_pool[k].pos[1], &cl_lightflare_pool[k].pos[2], &cl_lightflare_pool[k].size);
 		cl_lightflare_pool[k].flags = (byte)p;
 		cl_lightflare_pool[k].type = (char)q;
-		cl_num_lightflares++;
+		// over protocol 32 the flares end at the one set last; over KPNP an entry set again leaves the later ones
+		if (!CL_KpnpActive () || cl_num_lightflares < k + 1)
+			cl_num_lightflares = k + 1;
 	}
 	else if (i >= CS_JUNIORS && i < CS_JUNIORS+MAX_JUNIOR_STRINGS)
 	{
