@@ -2,15 +2,20 @@
 uniform sampler2D s_tex2;
 uniform vec2 u_inv;	// 1 / source size
 in vec2 v_uv;
-vec3 T (float x, float y)
+// the source, x and y source texels from this pixel
+vec3 tap (float x, float y)
 {
 	return texture (s_tex2, v_uv + vec2 (x, y) * u_inv).rgb;
 }
+vec3 downsample ()
+{
+	vec3 sum = tap (0.0, 0.0) * 0.125;
+	sum += (tap (-2.0, 2.0) + tap (2.0, 2.0) + tap (-2.0, -2.0) + tap (2.0, -2.0)) * 0.03125;
+	sum += (tap (0.0, 2.0) + tap (-2.0, 0.0) + tap (2.0, 0.0) + tap (0.0, -2.0)) * 0.0625;
+	sum += (tap (-1.0, 1.0) + tap (1.0, 1.0) + tap (-1.0, -1.0) + tap (1.0, -1.0)) * 0.125;
+	return sum;
+}
 void main ()
 {
-	vec3 c = T (0.0, 0.0) * 0.125;
-	c += (T (-2.0, 2.0) + T (2.0, 2.0) + T (-2.0, -2.0) + T (2.0, -2.0)) * 0.03125;
-	c += (T (0.0, 2.0) + T (-2.0, 0.0) + T (2.0, 0.0) + T (0.0, -2.0)) * 0.0625;
-	c += (T (-1.0, 1.0) + T (1.0, 1.0) + T (-1.0, -1.0) + T (1.0, -1.0)) * 0.125;
-	kp_FragColor = vec4 (c, 0.0);
+	kp_FragColor = vec4 (downsample (), 0.0);
 }

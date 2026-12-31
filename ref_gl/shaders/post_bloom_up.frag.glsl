@@ -3,14 +3,20 @@ uniform sampler2D s_tex2;
 uniform vec2 u_inv;	// 1 / source size
 uniform float u_gain;
 in vec2 v_uv;
-vec3 T (float x, float y)
+// the source, x and y source texels from this pixel
+vec3 tap (float x, float y)
 {
 	return texture (s_tex2, v_uv + vec2 (x, y) * u_inv).rgb;
 }
+// the tent's weighted sum: its weights add up to 16
+vec3 tent ()
+{
+	vec3 sum = tap (0.0, 0.0) * 4.0;
+	sum += (tap (-1.0, 0.0) + tap (1.0, 0.0) + tap (0.0, -1.0) + tap (0.0, 1.0)) * 2.0;
+	sum += tap (-1.0, -1.0) + tap (1.0, -1.0) + tap (-1.0, 1.0) + tap (1.0, 1.0);
+	return sum;
+}
 void main ()
 {
-	vec3 c = T (0.0, 0.0) * 4.0;
-	c += (T (-1.0, 0.0) + T (1.0, 0.0) + T (0.0, -1.0) + T (0.0, 1.0)) * 2.0;
-	c += T (-1.0, -1.0) + T (1.0, -1.0) + T (-1.0, 1.0) + T (1.0, 1.0);
-	kp_FragColor = vec4 (c * (u_gain / 16.0), 0.0);
+	kp_FragColor = vec4 (tent () * (u_gain / 16.0), 0.0);
 }
