@@ -23,25 +23,25 @@ See the GNU General Public License for more details.
 #include <string.h>
 #include "kplight.h"
 
-#define	KL_WORD_TEXT		8			// hexadecimal digits a word
-#define	KL_MAX_BEAM			16.0f		// beam's strength, at most
-#define	KL_MAX_INTENSITY	16.0f		// intensity's, at most
+#define	KL_MAX_INTENSITY	16.0f		// intensity from 0 to this
 
-// a light's words 1 to KL_WORDS - 2 are its members in the wire text's order, each word a copy of a member's four
-// bytes: an unsigned member's value, a real's binary32 bits
 _Static_assert (sizeof(unsigned) == sizeof(uint32_t) && sizeof(float) == sizeof(uint32_t),
 	"each member of a light is one word of its text");
 
-#define	KL_AT(member, index)	(offsetof (kplight_t, member) + (index) * sizeof(uint32_t))
+#define	KL_WORD_AT(member, index)	(offsetof (kplight_t, member) + (index) * sizeof(uint32_t))
 
+// where each word of a light's wire text lies in kplight_t, in the text's order. The word count before them and the
+// cookie's length after them are not members. A word is a member's 32 bits: an unsigned's value, a float's bits
 static const size_t kl_words[] =
 {
-	KL_AT (kind, 0), KL_AT (flags, 0), KL_AT (color, 0), KL_AT (color, 1), KL_AT (color, 2), KL_AT (range, 0),
-	KL_AT (cone, 0), KL_AT (cone_inner, 0), KL_AT (nearclip, 0), KL_AT (beam, 0), KL_AT (style, 0),
-	KL_AT (attach, 0), KL_AT (part, 0), KL_AT (offset, 0), KL_AT (offset, 1), KL_AT (offset, 2), KL_AT (aim, 0),
-	KL_AT (angles, 0), KL_AT (angles, 1), KL_AT (angles, 2), KL_AT (view_offset, 0), KL_AT (view_offset, 1),
-	KL_AT (view_offset, 2), KL_AT (converge, 0), KL_AT (converge, 1), KL_AT (flare, 0), KL_AT (flare_size, 0),
-	KL_AT (flare_offset, 0), KL_AT (flare_offset, 1), KL_AT (flare_offset, 2)
+	KL_WORD_AT (kind, 0), KL_WORD_AT (flags, 0), KL_WORD_AT (color, 0), KL_WORD_AT (color, 1), KL_WORD_AT (color, 2),
+	KL_WORD_AT (range, 0), KL_WORD_AT (cone, 0), KL_WORD_AT (cone_inner, 0), KL_WORD_AT (nearclip, 0),
+	KL_WORD_AT (beam, 0), KL_WORD_AT (style, 0), KL_WORD_AT (attach, 0), KL_WORD_AT (part, 0), KL_WORD_AT (offset, 0),
+	KL_WORD_AT (offset, 1), KL_WORD_AT (offset, 2), KL_WORD_AT (aim, 0), KL_WORD_AT (angles, 0),
+	KL_WORD_AT (angles, 1), KL_WORD_AT (angles, 2), KL_WORD_AT (view_offset, 0), KL_WORD_AT (view_offset, 1),
+	KL_WORD_AT (view_offset, 2), KL_WORD_AT (converge, 0), KL_WORD_AT (converge, 1), KL_WORD_AT (flare, 0),
+	KL_WORD_AT (flare_size, 0), KL_WORD_AT (flare_offset, 0), KL_WORD_AT (flare_offset, 1),
+	KL_WORD_AT (flare_offset, 2)
 };
 _Static_assert (sizeof(kl_words) / sizeof(kl_words[0]) == KL_WORDS - 2,
 	"a light's words are its word count, its members and its cookie's length");
@@ -54,7 +54,7 @@ THE RULE
 ==============================================================================
 */
 
-// a finite value from low to high
+// whether v is a number from low to high
 static qboolean KL_Within (float v, float low, float high)
 {
 	return isfinite (v) && v >= low && v <= high;
@@ -103,7 +103,7 @@ static const char *KL_BadPlace (const kplight_t *light, qboolean world)
 		return "attach";
 	if (light->part > KL_MAX_PART)
 		return "attach";
-	if (!KL_Within3 (light->offset, -KL_MAX_LENGTH, KL_MAX_LENGTH))
+	if (!KL_Within3 (light->offset, world ? -KL_MAX_ORIGIN : -KL_MAX_LENGTH, world ? KL_MAX_ORIGIN : KL_MAX_LENGTH))
 		return world ? "origin" : "offset";
 	if (light->aim > KL_AIM_CONVERGE || (world && light->aim != KL_AIM_ATTACH))
 		return "aim";
@@ -117,8 +117,8 @@ static const char *KL_BadPlace (const kplight_t *light, qboolean world)
 	return NULL;
 }
 
-// whether a cookie's name is refused: not ended within the record, a character that is not printable, a leading
-// '/', a "..", a ':' or a '\'. So the name stays within the game folder whatever a server sends
+// whether a cookie's name breaks its rule (game/kp_entity.h), which keeps the name inside the game folder whatever a
+// server sends
 static qboolean KL_BadCookie (const char *cookie)
 {
 	const char	*end = memchr (cookie, 0, MAX_QPATH);
@@ -164,7 +164,7 @@ static void KL_WriteWord (uint32_t word, char *out)
 {
 	int		i;
 
-	for (i = KL_WORD_TEXT - 1; i >= 0; i--, word >>= 4)
+	for (i = KL_WORD_DIGITS - 1; i >= 0; i--, word >>= 4)
 		out[i] = kl_digits[word & 15];
 }
 
@@ -184,7 +184,7 @@ static qboolean KL_ReadWord (const char *in, uint32_t *word)
 	uint32_t	w = 0;
 	int			i, digit;
 
-	for (i = 0; i < KL_WORD_TEXT; i++)
+	for (i = 0; i < KL_WORD_DIGITS; i++)
 	{
 		digit = KL_Digit (in[i]);
 		if (digit < 0)
@@ -195,7 +195,7 @@ static qboolean KL_ReadWord (const char *in, uint32_t *word)
 	return true;
 }
 
-// one light's text at out: its words, then its cookie's length bytes as two digits each
+// one light's text at out: its words, then the length bytes of its cookie as two digits each
 static void KL_WriteLight (const kplight_t *light, int length, char *out)
 {
 	uint32_t	word;
@@ -205,9 +205,9 @@ static void KL_WriteLight (const kplight_t *light, int length, char *out)
 	for (w = 1; w < KL_WORDS - 1; w++)
 	{
 		memcpy (&word, (const byte *)light + kl_words[w - 1], sizeof(word));
-		KL_WriteWord (word, out + w * KL_WORD_TEXT);
+		KL_WriteWord (word, out + w * KL_WORD_DIGITS);
 	}
-	KL_WriteWord ((uint32_t)length, out + (KL_WORDS - 1) * KL_WORD_TEXT);
+	KL_WriteWord ((uint32_t)length, out + (KL_WORDS - 1) * KL_WORD_DIGITS);
 	out += KL_TEXT_MIN;
 	for (w = 0; w < length; w++, out += 2)
 	{
@@ -228,8 +228,8 @@ int KL_Text (const kplight_t *lights, int count, char *text, size_t size)
 	for (i = 0; i < count; i++)
 	{
 		end = memchr (lights[i].cookie, 0, MAX_QPATH);
-		need = end ? KL_TEXT_MIN + 2 * (size_t)(end - lights[i].cookie) : size;		// a cookie not ended never fits
-		if (need >= size - length || length + need > INT_MAX)
+		need = end ? KL_TEXT_MIN + 2 * (size_t)(end - lights[i].cookie) : 0;
+		if (!end || need >= size - length || length + need > INT_MAX)
 		{
 			text[0] = 0;
 			return 0;
@@ -259,26 +259,26 @@ static qboolean KL_ReadCookie (const char *in, uint32_t length, char *cookie)
 	return true;
 }
 
-// the light whose text starts at in, with left bytes of text from there: false when the text does not hold it whole
-// and valid; *used its bytes. The word count is compared with the words left before it is multiplied
+// reads the light whose text starts at in, where left bytes remain: false unless it is there whole and valid. *used is
+// its length. The word count is checked against the words left before it is multiplied, so it cannot wrap
 static qboolean KL_ReadLight (const char *in, size_t left, kplight_t *light, size_t *used)
 {
 	uint32_t	words, word, length;
 	size_t		at;
 	int			w;
 
-	if (left < KL_TEXT_MIN || !KL_ReadWord (in, &words) || words < KL_WORDS || words > left / KL_WORD_TEXT)
+	if (left < KL_TEXT_MIN || !KL_ReadWord (in, &words) || words < KL_WORDS || words > left / KL_WORD_DIGITS)
 		return false;
 	memset (light, 0, sizeof(*light));
 	for (w = 1; w < KL_WORDS - 1; w++)
 	{
-		if (!KL_ReadWord (in + w * KL_WORD_TEXT, &word))
+		if (!KL_ReadWord (in + w * KL_WORD_DIGITS, &word))
 			return false;
 		memcpy ((byte *)light + kl_words[w - 1], &word, sizeof(word));
 	}
-	if (!KL_ReadWord (in + (KL_WORDS - 1) * KL_WORD_TEXT, &length))
+	if (!KL_ReadWord (in + (KL_WORDS - 1) * KL_WORD_DIGITS, &length))
 		return false;
-	for (at = KL_TEXT_MIN; at < (size_t)words * KL_WORD_TEXT; at += KL_WORD_TEXT)
+	for (at = KL_TEXT_MIN; at < (size_t)words * KL_WORD_DIGITS; at += KL_WORD_DIGITS)
 		if (!KL_ReadWord (in + at, &word))
 			return false;		// a word this build skips is still eight digits
 	if (length >= MAX_QPATH || length > (left - at) / 2 || !KL_ReadCookie (in + at, length, light->cookie))
@@ -293,7 +293,7 @@ int KL_ParseText (const char *text, size_t n, kplight_t *lights, int max)
 	size_t		at = 0, used;
 	int			count = 0;
 
-	if (!text || n % 2 || n > KL_ENTRY_MAX)
+	if (!text || n > KL_ENTRY_MAX)
 		return 0;
 	while (at < n)
 	{
@@ -337,8 +337,8 @@ typedef struct klkey_s
 	const char	*name;
 	qboolean	(*read) (klblock_t *block, const struct klkey_s *key, const char *value);
 	size_t		offset;			// where the value goes in klblock_t
-	int			numbers;		// the numbers the value holds
-	int			place;			// KL_BOTH, KL_GAME or KL_MAP
+	int			numbers;		// how many numbers the value is; 0 when it is not a list of numbers
+	int			text;			// KL_BOTH, KL_GAME or KL_MAP
 	const char	*names[3];		// a value given by name: each name's index is the value
 } klkey_t;
 
@@ -349,7 +349,7 @@ static const kplight_t	kl_default =
 };
 
 // the first character from c that is not a decimal digit, or end
-static const char *KL_Digits (const char *c, const char *end)
+static const char *KL_SkipDigits (const char *c, const char *end)
 {
 	while (c < end && *c >= '0' && *c <= '9')
 		c++;
@@ -357,7 +357,7 @@ static const char *KL_Digits (const char *c, const char *end)
 }
 
 // past a sign at c, if there is one
-static const char *KL_Sign (const char *c, const char *end)
+static const char *KL_SkipSign (const char *c, const char *end)
 {
 	return c < end && (*c == '+' || *c == '-') ? c + 1 : c;
 }
@@ -369,28 +369,28 @@ static qboolean KL_NumberForm (const char *c, const char *end)
 	const char	*start;
 	qboolean	digits;
 
-	start = c = KL_Sign (c, end);
-	c = KL_Digits (c, end);
+	start = c = KL_SkipSign (c, end);
+	c = KL_SkipDigits (c, end);
 	digits = c > start;
 	if (c < end && *c == '.')
 	{
 		start = ++c;
-		c = KL_Digits (c, end);
+		c = KL_SkipDigits (c, end);
 		digits |= c > start;
 	}
 	if (!digits)
 		return false;
 	if (c < end && (*c == 'e' || *c == 'E'))
 	{
-		start = c = KL_Sign (c + 1, end);
-		c = KL_Digits (c, end);
+		start = c = KL_SkipSign (c + 1, end);
+		c = KL_SkipDigits (c, end);
 		if (c == start)
 			return false;
 	}
 	return c == end;
 }
 
-// the number from start to end, a float's finite value
+// reads the number from start to end into *out: false unless it is a number a float holds
 static qboolean KL_ReadNumber (const char *start, const char *end, float *out)
 {
 	char	*stop;
@@ -430,7 +430,8 @@ static qboolean KL_ReadNumbers (const char *value, float *out, int count)
 	return !*KL_SkipSpace (value);
 }
 
-// a whole number, not negative, into out; one of limit or more is kept as limit, so the rule refuses it
+// reads a whole number of 0 or more into *out. A number of limit or more is stored as limit, for the caller or
+// KL_Valid to refuse
 static qboolean KL_ReadWhole (const char *value, unsigned limit, unsigned *out)
 {
 	float	v;
@@ -441,14 +442,14 @@ static qboolean KL_ReadWhole (const char *value, unsigned limit, unsigned *out)
 	return true;
 }
 
-static void *KL_Place (klblock_t *block, const klkey_t *key)
+static void *KL_ValueAt (klblock_t *block, const klkey_t *key)
 {
 	return (byte *)block + key->offset;
 }
 
 static qboolean KL_ReadFloats (klblock_t *block, const klkey_t *key, const char *value)
 {
-	return KL_ReadNumbers (value, KL_Place (block, key), key->numbers);
+	return KL_ReadNumbers (value, KL_ValueAt (block, key), key->numbers);
 }
 
 // intensity's range is checked here: the record keeps only the colour it scales
@@ -465,7 +466,7 @@ static qboolean KL_ReadName (klblock_t *block, const klkey_t *key, const char *v
 	{
 		if (key->names[i] && !strcmp (value, key->names[i]))
 		{
-			*(unsigned *)KL_Place (block, key) = i;
+			*(unsigned *)KL_ValueAt (block, key) = i;
 			return true;
 		}
 	}
@@ -508,6 +509,17 @@ static qboolean KL_ReadViewOffset (klblock_t *block, const klkey_t *key, const c
 	return KL_ReadFloats (block, key, value);
 }
 
+// a map's mangle: yaw, pitch and roll, as the Quake light tools write it, so its pitch is positive upwards
+static qboolean KL_ReadMangle (klblock_t *block, const klkey_t *key, const char *value)
+{
+	vec3_t	v;
+
+	if (!KL_ReadNumbers (value, v, 3))
+		return false;
+	VectorSet (block->light.angles, -v[1], v[0], v[2]);
+	return true;
+}
+
 static qboolean KL_ReadCookieName (klblock_t *block, const klkey_t *key, const char *value)
 {
 	size_t	length = strlen (value);
@@ -544,7 +556,7 @@ static const klkey_t	kl_keys[] =
 	{"angles",			KL_ReadFloats,		KL_LIGHT (angles),		3,	KL_BOTH},
 	{"view_offset",		KL_ReadViewOffset,	KL_LIGHT (view_offset),	3,	KL_GAME},
 	{"origin",			KL_ReadFloats,		KL_LIGHT (offset),		3,	KL_MAP},
-	{"mangle",			KL_ReadFloats,		KL_LIGHT (angles),		3,	KL_MAP},
+	{"mangle",			KL_ReadMangle,		KL_LIGHT (angles),		3,	KL_MAP},
 	{"angle",			KL_ReadFloats,		offsetof (klblock_t, angle),	1,	KL_MAP}
 };
 #define	KL_KEYS		(int)(sizeof(kl_keys) / sizeof(kl_keys[0]))
@@ -560,7 +572,7 @@ static const klkey_t *KL_FindKey (const char *name)
 	return NULL;
 }
 
-// the bit of the value at offset in a block's seen keys: the first key's that fills it
+// the bit in klblock_t.seen of the value at offset. Keys that fill one value share the bit of the first of them
 static unsigned KL_ValueBit (size_t offset)
 {
 	int		i;
@@ -586,8 +598,8 @@ static qboolean KL_ReadPair (klblock_t *block, const char *name, const char *val
 
 	if (!key && world)
 		return true;		// an editor's own key, or another entity's
-	if (!key || key->place == (world ? KL_GAME : KL_MAP))
-		return KL_Refuse (bad, name);
+	if (!key || key->text == (world ? KL_GAME : KL_MAP))
+		return KL_Refuse (bad, key ? key->name : name);
 	bit = KL_ValueBit (key->offset);
 	if (block->seen & bit)
 		return KL_Refuse (bad, NULL);
@@ -649,8 +661,6 @@ BLOCKS
 ==============================================================================
 */
 
-typedef int (*klblockfn_t) (const char *const (*pairs)[2], int count, void *user);
-
 #define	KL_TOKEN_END	0			// the text has no more tokens
 #define	KL_TOKEN_WHOLE	1
 #define	KL_TOKEN_LONG	2			// one too long for COM_Parse: it came back empty or cut
@@ -663,17 +673,19 @@ typedef struct
 	int			count;			// the pairs held, or -1 once the block is refused
 } klpairs_t;
 
-// whether COM_Parse gave the whole token it read from before to after: it empties a word of MAX_TOKEN_CHARS
-// characters or more and cuts a quoted string to one character fewer
+// whether token (length characters) is all that COM_Parse read between before and after. COM_Parse gives a word of
+// MAX_TOKEN_CHARS characters or more as empty, and only the first MAX_TOKEN_CHARS - 1 characters of a longer string
 static qboolean KL_TokenWhole (const char *before, const char *after, const char *token, size_t length)
 {
 	size_t	span = (size_t)(after - before);
 
 	if (length > 0 && length < MAX_TOKEN_CHARS - 1)
 		return true;
+	// the text ends with the token, so it is a whole word (a string ends with its quote, which is never in the token)
 	if (length > 0 && !memcmp (after - length, token, length))
-		return true;		// a word: a cut string's last character is never the closing quote that ends it
-	// a quoted string of exactly length characters: its opening quote is where a token can start
+		return true;
+	// else it is whole only as a quoted string of exactly length characters: its opening quote lies that far back,
+	// where a token can start
 	return span >= length + 2 && after[-1] == '"' && *(after - length - 2) == '"'
 		&& (span == length + 2 || (unsigned char)*(after - length - 3) <= ' ');
 }
@@ -692,8 +704,9 @@ static int KL_NextToken (char **data, char *token)
 	return KL_TokenWhole (before, *data, token, length) ? KL_TOKEN_WHOLE : KL_TOKEN_LONG;
 }
 
-// a block's pairs after its "{", to its "}": false when the text ends first, or a key has no value. A block with a
-// token too long, or more than KL_MAX_PAIRS pairs, is read to its end and refused
+// a block's pairs after its "{", to a key that starts with '}': false when the text ends first, or a key's value is
+// missing or starts with '}'. A block with a token too long, or more than KL_MAX_PAIRS pairs, is read to its end and
+// refused
 static qboolean KL_ReadBlock (char **data, klpairs_t *block)
 {
 	char	spare[2][MAX_TOKEN_CHARS];
@@ -706,10 +719,10 @@ static qboolean KL_ReadBlock (char **data, klpairs_t *block)
 		key = block->count >= 0 && block->count < KL_MAX_PAIRS ? block->tokens[block->count][0] : spare[0];
 		value = key == spare[0] ? spare[1] : block->tokens[block->count][1];
 		key_got = KL_NextToken (data, key);
-		if (key_got == KL_TOKEN_WHOLE && !strcmp (key, "}"))
+		if (key_got != KL_TOKEN_END && key[0] == '}')
 			return true;
 		value_got = key_got == KL_TOKEN_END ? KL_TOKEN_END : KL_NextToken (data, value);
-		if (value_got == KL_TOKEN_END || (value_got == KL_TOKEN_WHOLE && !strcmp (value, "}")))
+		if (value_got == KL_TOKEN_END || value[0] == '}')
 			return false;
 		if (key == spare[0] || key_got == KL_TOKEN_LONG || value_got == KL_TOKEN_LONG)
 			block->count = -1;
@@ -722,16 +735,17 @@ static qboolean KL_ReadBlock (char **data, klpairs_t *block)
 	}
 }
 
-// the blocks of text, each handed to each when it is not NULL: their count, or -1 for text that is not blocks
+// reads text's blocks and calls each, when it is not NULL, with every one: their count, or -1 for text that is not
+// blocks
 static int KL_Blocks (const char *text, klblockfn_t each, void *user, klpairs_t *block)
 {
 	char	*data = (char *)text;		// COM_Parse only reads it
 	char	open[MAX_TOKEN_CHARS];
-	int		blocks = 0, got;
+	int		blocks = 0;
 
-	while ((got = KL_NextToken (&data, open)) != KL_TOKEN_END)
+	while (KL_NextToken (&data, open) != KL_TOKEN_END)
 	{
-		if (got != KL_TOKEN_WHOLE || strcmp (open, "{") || !KL_ReadBlock (&data, block))
+		if (open[0] != '{' || !KL_ReadBlock (&data, block))
 			return -1;
 		if (each)
 			each ((const char *const (*)[2])block->pairs, block->count, user);

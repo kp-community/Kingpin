@@ -449,11 +449,11 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //    roll; view_offset x, y, z; converge nearest, furthest; flare; flare_size; flare_offset x, y, z; n, the cookie
 //    name's length (0 none, at most 63); then w - 32 words that a receiver built before them skips; then the name's
 //    n bytes as two hexadecimal digits each. An integer is the word's value, a real the IEEE 754 binary32 bits of its
-//    value. Entry 0 and every number not defined are empty. A receiver takes an entry only when it holds one or more
-//    whole lights, every byte is 0 to 9 or a to f, every w is 32 or more and no greater than the words left in the
-//    entry, and every light obeys LightDefine's rules (its cookie's name among them); any other entry is "no lights"
-//    for the entities that name it, never a protocol error. This server sends no entry longer than
-//    KP_ENTITY_LIGHT_ENTRY_MAX bytes.
+//    value. Entry 0 and every number not defined are empty. A receiver takes an entry only when it is no longer than
+//    KP_ENTITY_LIGHT_ENTRY_MAX bytes, holds one or more whole lights, every byte is 0 to 9 or a to f, every w is 32 or
+//    more and no greater than the words left in the entry, and every light obeys LightDefine's rules (its cookie's name
+//    among them); any other entry is "no lights" for the entities that name it, never a protocol error. This server
+//    sends no entry longer than KP_ENTITY_LIGHT_ENTRY_MAX bytes.
 //  - The field "KP_light", in kp.entity: an integer from 0 to 255, the entity's light number, 0 none; a value above 255
 //    is one a receiver need not hold (KP-RFC 0003, Section 5.6). This server declares it as an unsigned integer of
 //    encoding 0 with no divisor, after KP_part_layout, whether or not the level defines a light. Baselines carry none.

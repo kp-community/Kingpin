@@ -38,7 +38,9 @@ See the GNU General Public License for more details.
 #define	KL_MAX_COLOR		16.0f
 #define	KL_MAX_RANGE		65536.0f
 #define	KL_MAX_CONE			170.0f
+#define	KL_MAX_BEAM			16.0f
 #define	KL_MAX_LENGTH		4096.0f		// an offset's coordinate
+#define	KL_MAX_ORIGIN		1048576.0f	// a map light's origin: each coordinate within this of 0
 #define	KL_MAX_ANGLE		360.0f
 #define	KL_MAX_STYLE		256u		// style + 1
 #define	KL_MAX_FLARE		16.0f
@@ -46,7 +48,8 @@ See the GNU General Public License for more details.
 #define	KL_MAX_NUMBER		255			// light numbers 1 to 255
 #define	KL_TABLE_ENTRIES	(KL_MAX_NUMBER + 1)
 #define	KL_WORDS			32			// a light's words as this build writes it, its word count first
-#define	KL_TEXT_MIN			(KL_WORDS * 8)	// a light with no cookie: 256 hexadecimal digits
+#define	KL_WORD_DIGITS		8			// a word's hexadecimal digits
+#define	KL_TEXT_MIN			(KL_WORDS * KL_WORD_DIGITS)	// a light with no cookie: 256 hexadecimal digits
 #define	KL_ENTRY_MAX		65280		// a number's wire text, in bytes, at most (KP_ENTITY_LIGHT_ENTRY_MAX): one
 										// KPNP message of the protocol's default size less the TABLESET's own fields
 #define	KL_MAX_PAIRS		64			// a block's pairs: every key once is fewer, so a longer block is no light
@@ -83,10 +86,14 @@ int			KL_ParseText (const char *text, size_t n, kplight_t *lights, int max);
 // block itself: a key twice). world: a map's block (its map keys are read, attach world; attach, offset, aim and
 // view_offset refused; a key not listed is ignored, where LightDefine's text refuses it)
 int			KL_FromPairs (const char *const (*pairs)[2], int count, qboolean world, kplight_t *light, const char **bad);
-// the blocks of text (the map entities' syntax): calls each (pairs, count, user) in order, with count -1 for a block of
-// more than KL_MAX_PAIRS pairs; the blocks' count, or -1 for text that is not blocks (a block not closed, anything but
-// space outside them). Reads no more than text's terminating 0
-int			KL_ParseBlocks (const char *text, int (*each) (const char *const (*pairs)[2], int count, void *user),
-				void *user);
+// one block's pairs, as KL_ParseBlocks hands them over
+typedef void (*klblockfn_t) (const char *const (*pairs)[2], int count, void *user);
+// the blocks of text, ended where the game library's reader of a map's entities ends them (a token that starts with '{'
+// opens a block, a key that starts with '}' closes it). Calls each (pairs, count, user) in order, with count -1 for a
+// block of more than KL_MAX_PAIRS pairs or with a word or string of MAX_TOKEN_CHARS characters or more. Answers the
+// blocks' count, or -1 for text that is not blocks (a block not closed, a value that starts with '}', anything but
+// space outside them), for which each is never called. each NULL: counts only. pairs, and a *bad KL_FromPairs takes
+// from them, last only until each returns. Reads no more than text's terminating 0
+int			KL_ParseBlocks (const char *text, klblockfn_t each, void *user);
 
 #endif

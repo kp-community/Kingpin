@@ -27,8 +27,9 @@ See the GNU General Public License for more details.
 //                   leading '/', a control byte, DEL and a byte above 127 refused, on a point
 //                   light too
 //                   a map's light: attach world only, aim attach only, no view_offset; its      world
-//                   offset named "origin"
-//   KL_Text         a known light: each word, eight lowercase digits, the cookie's bytes        text_known
+//                   origin within KL_MAX_ORIGIN, named "origin", where an offset stops at 4096
+//   KL_Text         a light whose words all differ: every word, eight lowercase digits, and     text_known
+//                   the cookie's bytes
 //   KL_Text,        every field and the cookie's bytes come back bit for bit; three lights;     round_trip
 //   KL_ParseText    counting only; max refused when the text holds more
 //   KL_Text         a buffer one byte short, of size 0, and a cookie not ended: 0               text_short
@@ -48,9 +49,12 @@ See the GNU General Public License for more details.
 //                   attach, "part N" among them: the values taken and refused                    pairs_attach
 //                   a key twice, an unknown key, count past KL_MAX_PAIRS or below 0              pairs_block
 //                   a map's block: its keys, the editor's ignored, a game library's refused      pairs_world
-//                   a map's aim: angles or mangle, angle's yaw, up and down, a spot's default     pairs_world_aim
+//                   a map's aim: angles, mangle's own order, angle's yaw, up and down, a spot's   pairs_world_aim
+//                   default
 //                   values the rule refuses are kept for KL_Valid to name                         pairs_rule
 //   KL_ParseBlocks  blocks, quoted and bare tokens, comments, an empty value, an empty block      blocks
+//                   a token that starts with '{' opens a block, a key that starts with '}'       blocks_braces
+//                   closes it, a cut string among them
 //                   a token of 127 characters taken; of 128 or more, bare or quoted, refuses     blocks_tokens
 //                   its block and the next is read
 //                   64 pairs taken; 65 refuse the block and the next is read                     blocks_pairs
@@ -155,8 +159,9 @@ static const struct
 	{ "cone", offsetof (kplight_t, cone), 1, KL_MAX_CONE },
 	{ "cone_inner", offsetof (kplight_t, cone_inner), 0, 60 },
 	{ "nearclip", offsetof (kplight_t, nearclip), 0, 900 },
-	{ "beam", offsetof (kplight_t, beam), 0, 16 },
+	{ "beam", offsetof (kplight_t, beam), 0, KL_MAX_BEAM },
 	{ "offset", offsetof (kplight_t, offset), -KL_MAX_LENGTH, KL_MAX_LENGTH },
+	{ "offset", offsetof (kplight_t, offset) + sizeof(float), -KL_MAX_LENGTH, KL_MAX_LENGTH },
 	{ "offset", offsetof (kplight_t, offset) + 2 * sizeof(float), -KL_MAX_LENGTH, KL_MAX_LENGTH },
 	{ "converge", offsetof (kplight_t, converge), 1, 380 },
 	{ "converge", offsetof (kplight_t, converge) + sizeof(float), 40, KL_MAX_RANGE },
@@ -165,10 +170,12 @@ static const struct
 	{ "angles", offsetof (kplight_t, angles) + 2 * sizeof(float), -KL_MAX_ANGLE, KL_MAX_ANGLE },
 	{ "view_offset", offsetof (kplight_t, view_offset), -KL_MAX_LENGTH, KL_MAX_LENGTH },
 	{ "view_offset", offsetof (kplight_t, view_offset) + sizeof(float), -KL_MAX_LENGTH, KL_MAX_LENGTH },
+	{ "view_offset", offsetof (kplight_t, view_offset) + 2 * sizeof(float), -KL_MAX_LENGTH, KL_MAX_LENGTH },
 	{ "flare", offsetof (kplight_t, flare), 0, KL_MAX_FLARE },
 	{ "flare_size", offsetof (kplight_t, flare_size), 1, KL_MAX_FLARE_SIZE },
 	{ "flare_offset", offsetof (kplight_t, flare_offset), -KL_MAX_LENGTH, KL_MAX_LENGTH },
-	{ "flare_offset", offsetof (kplight_t, flare_offset) + sizeof(float), -KL_MAX_LENGTH, KL_MAX_LENGTH }
+	{ "flare_offset", offsetof (kplight_t, flare_offset) + sizeof(float), -KL_MAX_LENGTH, KL_MAX_LENGTH },
+	{ "flare_offset", offsetof (kplight_t, flare_offset) + 2 * sizeof(float), -KL_MAX_LENGTH, KL_MAX_LENGTH }
 };
 
 // Spot's light with no nearclip or cone_inner, or that point light, with the real number r set to v
@@ -302,7 +309,19 @@ static void test_world (void)
 	l.flags = KL_VIEW;
 	TEST_CHECK (Refuses (&l, true, "view_offset"));
 	World (&l);
-	l.offset[1] = KL_MAX_LENGTH + 1;
+	l.offset[1] = 5000;
+	TEST_CHECK (KL_Valid (&l, true, NULL));
+	TEST_CHECK (Refuses (&l, false, "attach"));
+	Spot (&l);
+	l.offset[1] = 5000;
+	TEST_CHECK (Refuses (&l, false, "offset"));
+	World (&l);
+	VectorSet (l.offset, KL_MAX_ORIGIN, -KL_MAX_ORIGIN, KL_MAX_ORIGIN);
+	TEST_CHECK (KL_Valid (&l, true, NULL));
+	l.offset[1] = nextafterf (-KL_MAX_ORIGIN, -INFINITY);
+	TEST_CHECK (Refuses (&l, true, "origin"));
+	l.offset[1] = 0;
+	l.offset[2] = nextafterf (KL_MAX_ORIGIN, INFINITY);
 	TEST_CHECK (Refuses (&l, true, "origin"));
 	World (&l);
 	l.flags = KL_SHADOWS;
@@ -325,38 +344,48 @@ static qboolean WordIs (const char *text, int w, const char *expected)
 	return !strcmp (word, expected);
 }
 
+// every word of a light whose words all differ, so a member written in another's place is seen
 static void test_text_known (void)
 {
+	static const char *const	words[KL_WORDS] =
+	{
+		"00000020", "00000002", "00000003",			// the word count, kind spot, flags shadows and view
+		"3f800000", "3f75c28f", "3f666666",			// color 1 0.96 0.9
+		"44610000", "42700000", "41900000",			// range 900, cone 60, cone_inner 18
+		"41000000", "3e800000", "00000005",			// nearclip 8, beam 0.25, style 5
+		"00000000", "00000007",						// attach entity, part 7
+		"40a00000", "c0c00000", "41880000",			// offset 5 -6 17
+		"00000001",									// aim direction
+		"3fc00000", "40200000", "40600000",			// angles 1.5 2.5 3.5
+		"41200000", "c0e00000", "c0a00000",			// view_offset 10 -7 -5
+		"42200000", "43be0000",						// converge 40 380
+		"40000000", "41100000",						// flare 2, flare_size 9
+		"80000000", "3f000000", "40400000",			// flare_offset -0 0.5 3
+		"00000004"									// the cookie's length
+	};
 	kplight_t	l;
 	char		text[KL_TEXT_MIN + 2 * MAX_QPATH + 1];
-	int			length;
+	int			length, w;
 
 	Spot (&l);
-	strcpy (l.cookie, "a/Z");
-	l.aim = KL_AIM_CONVERGE;
-	l.style = 3;
+	strcpy (l.cookie, "a/Zq");
+	l.attach = KL_ATTACH_ENTITY;
+	l.part = 7;
+	l.aim = KL_AIM_DIRECTION;
+	l.style = 5;
+	l.offset[0] = 5;
+	l.offset[2] = 17;
+	VectorSet (l.angles, 1.5f, 2.5f, 3.5f);
+	l.view_offset[2] = -5;
 	l.flare = 2;
-	VectorSet (l.flare_offset, -0.0f, 1, 0);
+	l.flare_size = 9;
+	VectorSet (l.flare_offset, -0.0f, 0.5f, 3);
+	TEST_CHECK (KL_Valid (&l, false, NULL));
 	length = KL_Text (&l, 1, text, sizeof(text));
-	TEST_CHECK (length == KL_TEXT_MIN + 6 && (int)strlen (text) == length);
-	TEST_CHECK (WordIs (text, 0, "00000020"));
-	TEST_CHECK (WordIs (text, 1, "00000002"));
-	TEST_CHECK (WordIs (text, 2, "00000003"));
-	TEST_CHECK (WordIs (text, 3, "3f800000"));				// color 1
-	TEST_CHECK (WordIs (text, 6, "44610000"));				// range 900
-	TEST_CHECK (WordIs (text, 10, "3e800000"));				// beam 0.25
-	TEST_CHECK (WordIs (text, 11, "00000003"));
-	TEST_CHECK (WordIs (text, 12, "00000001"));				// attach direction
-	TEST_CHECK (WordIs (text, 15, "c0c00000"));				// offset y -6
-	TEST_CHECK (WordIs (text, 17, "00000002"));				// aim converge
-	TEST_CHECK (WordIs (text, 21, "41200000"));				// view_offset x 10
-	TEST_CHECK (WordIs (text, 24, "42200000"));				// converge 40
-	TEST_CHECK (WordIs (text, 25, "43be0000"));				// converge 380
-	TEST_CHECK (WordIs (text, 26, "40000000"));				// flare 2
-	TEST_CHECK (WordIs (text, 27, "41000000"));				// flare_size 8
-	TEST_CHECK (WordIs (text, 28, "80000000"));				// flare_offset x -0
-	TEST_CHECK (WordIs (text, 31, "00000003"));				// the cookie's length
-	TEST_CHECK (!strcmp (text + KL_TEXT_MIN, "612f5a"));	// "a/Z"
+	TEST_CHECK (length == KL_TEXT_MIN + 8 && (int)strlen (text) == length);
+	for (w = 0; w < KL_WORDS; w++)
+		TEST_CHECK (WordIs (text, w, words[w]));
+	TEST_CHECK (!strcmp (text + KL_TEXT_MIN, "612f5a71"));	// "a/Zq"
 }
 
 // a light with every value away from its default and a cookie of most printable characters (no ".." can form: each
@@ -535,6 +564,7 @@ static void test_parse_bytes (void)
 	TEST_CHECK (ParsedWith (KL_TEXT_MIN + 1, 'F') == 0);	// uppercase in the cookie
 	TEST_CHECK (ParsedWith (KL_TEXT_MIN + 1, 'x') == 0);
 	TEST_CHECK (ParsedWith (6 * 8, '0') == 0);				// range 0x04610000: a bad light
+	TEST_CHECK (ParsedWith (12 * 8 + 7, '3') == 0);			// attach world
 	Spot (&l);
 	length = KL_Text (&l, 1, text, sizeof(text));
 	TEST_CHECK (KL_ParseText (text, (size_t)length - 1, NULL, 0) == 0);	// odd
@@ -797,7 +827,7 @@ static void test_pairs_world (void)
 	TEST_CHECK (l.attach == KL_ATTACH_WORLD && l.offset[0] == 10 && l.offset[2] == 30 && l.style == 6);
 	TEST_CHECK (l.angles[PITCH] == -30 && l.angles[YAW] == 45);
 	TEST_CHECK (FromList (lamp, PAIRS (lamp), false, &l, NULL) == 0);		// classname, in a game's text
-	TEST_CHECK (FromList (both, PAIRS (both), true, &l, NULL) == 1 && l.angles[PITCH] == 10 && l.angles[YAW] == 20);
+	TEST_CHECK (FromList (both, PAIRS (both), true, &l, NULL) == 1 && l.angles[YAW] == 10 && l.angles[PITCH] == -20);
 	TEST_CHECK (FromList (aims, PAIRS (aims), true, &l, NULL) == 0);		// one value given twice
 	TEST_CHECK (!One ("attach", "entity", true, &l));
 	TEST_CHECK (!One ("offset", "0 0 0", true, &l));
@@ -811,10 +841,17 @@ static void test_pairs_world (void)
 		true, &l));
 }
 
-// a map's light aims by its angles or mangle, else its angle (-1 up, -2 down), else a spot straight down
+// a map's light aims by its angles (pitch yaw roll, pitch down) or mangle (yaw pitch roll, pitch up), else its angle
+// (-1 up, -2 down), else a spot straight down
 static void test_pairs_world_aim (void)
 {
 	kplight_t	l;
+
+	TEST_CHECK (One ("mangle", "30 -90 10", true, &l) && l.angles[PITCH] == 90 && l.angles[YAW] == 30
+		&& l.angles[ROLL] == 10);
+	TEST_CHECK (One ("mangle", "0 90 0", true, &l) && l.angles[PITCH] == -90);
+	TEST_CHECK (One ("angles", "90 30 10", true, &l) && l.angles[PITCH] == 90 && l.angles[YAW] == 30);
+	TEST_CHECK (!One ("mangle", "0 0", true, &l));
 
 	TEST_CHECK (One ("angle", "45", true, &l) && l.angles[PITCH] == 0 && l.angles[YAW] == 45);
 	TEST_CHECK (One ("angle", "-1", true, &l) && l.angles[PITCH] == -90 && l.angles[YAW] == 0);
@@ -852,6 +889,7 @@ static void test_pairs_rule (void)
 		TEST_CHECK (Refuses (&l, false, cases[i].bad));
 	}
 	TEST_CASE_ (NULL);
+	TEST_CHECK (One ("angle", "400", true, &l) && Refuses (&l, true, "angles"));	// a map's angle names its aim
 	TEST_CHECK (!One ("cookie", "0123456789012345678901234567890123456789012345678901234567890123", false, &l));
 	TEST_CHECK (One ("cookie", "012345678901234567890123456789012345678901234567890123456789012", false, &l));
 }
@@ -865,7 +903,7 @@ typedef struct
 	char	last[8][2][MAX_TOKEN_CHARS];
 } handed_t;
 
-static int Hand (const char *const (*pairs)[2], int count, void *user)
+static void Hand (const char *const (*pairs)[2], int count, void *user)
 {
 	handed_t	*h = user;
 	int			j;
@@ -880,7 +918,6 @@ static int Hand (const char *const (*pairs)[2], int count, void *user)
 		}
 	}
 	h->calls++;
-	return 0;
 }
 
 static int Blocks (const char *text, handed_t *h)
@@ -905,6 +942,30 @@ static void test_blocks (void)
 	TEST_CHECK (Blocks (" \n\t ", &h) == 0 && !h.calls);
 	TEST_CHECK (Blocks ("// nothing", &h) == 0);
 	TEST_CHECK (KL_ParseBlocks ("{ a b } { c d }", NULL, NULL) == 2);
+}
+
+// a block opens at a token that starts with '{' and closes at a key that starts with '}', as the game library's reader
+// of a map's entities ends them, so the two always agree where each block lies
+static void test_blocks_braces (void)
+{
+	char		text[MAX_TOKEN_CHARS + 32];
+	char		string[MAX_TOKEN_CHARS + 8];
+	handed_t	h;
+
+	TEST_CHECK (Blocks ("{ a b }x { c d }", &h) == 2 && h.counts[0] == 1 && h.counts[1] == 1);
+	TEST_CHECK (Blocks ("{x a b }", &h) == 1 && h.counts[0] == 1 && !strcmp (h.first[0][0], "a"));
+	TEST_CHECK (Blocks ("{ a b }}", &h) == 1 && h.counts[0] == 1);
+	TEST_CHECK (Blocks ("\"{\" a b }x", &h) == 1 && h.counts[0] == 1);
+	TEST_CHECK (Blocks ("{ a b \"}", &h) == 1 && h.counts[0] == 1);		// an open quote before the last brace
+	TEST_CHECK (Blocks ("{ a b \"}x\"", &h) == 1 && h.counts[0] == 1);		// a quoted key that starts with '}'
+	// a cut string that starts with '}' closes the block too
+	memset (string, 'x', sizeof(string));
+	string[0] = '}';
+	string[MAX_TOKEN_CHARS + 2] = 0;
+	snprintf (text, sizeof(text), "{ a b \"%s\" }", string);
+	TEST_CHECK (Blocks (text, &h) == -1);
+	snprintf (text, sizeof(text), "{ a b \"%s\" { c d }", string);
+	TEST_CHECK (Blocks (text, &h) == 2 && h.counts[0] == 1 && h.counts[1] == 1);
 }
 
 // a block with a token of length characters, bare or quoted, as its first pair's key or value, then a block of one
@@ -970,7 +1031,7 @@ static void test_blocks_not (void)
 	static const char	*texts[] =
 	{
 		"x { a b }", "{ a b } x", "{ a b } }", "{ a }", "{ a b", "{ a b c", "{ a \"b }", "{ a b } { c \"d",
-		"{a b }", "{ a b }}", "\"{\" a b }x", "{ a b } /", "{ \"a\" \"}\" }"
+		"{ a b } /", "{ \"a\" \"}\" }", "{ a }x }", "{ a \"}x\" }"
 	};
 	handed_t			h;
 	size_t				i;
@@ -989,12 +1050,11 @@ typedef struct
 	int			taken;
 } flashlight_t;
 
-static int Flashlight (const char *const (*pairs)[2], int count, void *user)
+static void Flashlight (const char *const (*pairs)[2], int count, void *user)
 {
 	flashlight_t	*f = user;
 
 	f->taken = KL_FromPairs (pairs, count, false, &f->light, NULL) && KL_Valid (&f->light, false, NULL);
-	return 0;
 }
 
 static void test_blocks_flashlight (void)
@@ -1035,6 +1095,7 @@ TEST_LIST = {
 	{ "pairs_world_aim", test_pairs_world_aim },
 	{ "pairs_rule", test_pairs_rule },
 	{ "blocks", test_blocks },
+	{ "blocks_braces", test_blocks_braces },
 	{ "blocks_tokens", test_blocks_tokens },
 	{ "blocks_pairs", test_blocks_pairs },
 	{ "blocks_not", test_blocks_not },
