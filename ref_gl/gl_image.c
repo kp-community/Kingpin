@@ -372,8 +372,8 @@ static void GL_SetAnisotropy (void)
 	qglTexParameterf (GL_TEXTURE_2D, GLC_TEXTURE_MAX_ANISOTROPY, a);
 }
 
-// the bound texture's filters and the anisotropy they allow
-static void GL_SetFilter (int min, int mag)
+// sets the bound texture's filters and the anisotropy those filters allow
+void GL_SetFilter (int min, int mag)
 {
 	qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, min);
 	qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, mag);
@@ -405,6 +405,8 @@ void GL_UpdateAnisotropy (void)
 	GLQ_Flush ();
 	for (i=0, glt=gltextures ; i<numgltextures ; i++, glt++)
 	{
+		if (!glt->texnum)
+			continue;		// a free slot; texture 0 is the cinematics' frame
 		if (glt->type != it_pic && glt->type != it_sky)
 		{
 			GL_BindExact (glt->texnum);
@@ -440,6 +442,8 @@ void GL_TextureMode (char *modename)
 	// re-filter every mipmapped texture; an image with its own fixed filter keeps it
 	for (index = 0, image = gltextures ; index < numgltextures ; index++, image++)
 	{
+		if (!image->texnum)
+			continue;		// a free slot; texture 0 is the cinematics' frame
 		if (image->type == it_pic || image->type == it_sky)
 			continue;
 		GL_BindExact (image->texnum);

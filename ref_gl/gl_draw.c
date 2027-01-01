@@ -633,9 +633,8 @@ void Draw_StretchRaw (int x, int y, int width, int height, int cols, int rows, b
 	}
 	qglTexImage2D (GL_TEXTURE_2D, 0, 3, 256, 256, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgbaFrame);
 
-	// unfiltered, so video frames stay crisp
-	qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-	qglTexParameterf (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+	// unfiltered and without anisotropy, so video frames stay crisp
+	GL_SetFilter (GL_NEAREST, GL_NEAREST);
 
 	q = Draw_Rect (x, y, width, height);
 	q.sh = 1;
