@@ -1071,7 +1071,7 @@ qboolean Cmd_FromServer (void)
 	return cmd_from_server;
 }
 
-// says that what can only be used locally, showing the refused command line
+// prints "<what> can only be used locally" with the refused command line, and logs the cmd.refused event
 static void Cmd_PrintRefusal (const char *what, const char *cmd, const char *args)
 {
 	char	c[MAX_QPATH], a[CMD_REFUSED_ARGS];

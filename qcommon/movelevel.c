@@ -242,7 +242,7 @@ static qboolean Movelevel_NoPrediction (const char *module, const char *reason, 
 	return false;
 }
 
-// the load's event, and on the server its line, what it loaded or refused (the client's line says why it does not predict)
+// logs the load's event; on the server it also prints what was loaded or refused (the client prints its own line when it does not predict)
 static void Movelevel_LoadEnd (const mlload_t *load, qboolean loaded)
 {
 	char	hex[SHA256_HEX] = "none";

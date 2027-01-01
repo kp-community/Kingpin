@@ -663,7 +663,7 @@ static void Host_Assets_f (void)
 	Assets_Register ();
 }
 
-// host_reassemble: the registration asks for the list to be assembled again; says what the call returned
+// host_reassemble: the registration asks for the list to be assembled again; prints what the call returned
 static void Host_Reassemble_f (void)
 {
 	Com_Printf ("host_reassemble %d\n", KP_AssetSourcesReassemble ());

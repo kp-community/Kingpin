@@ -18,7 +18,7 @@ See the GNU General Public License for more details.
  * Syntax: `key = value[, value]` per line, `#` starts a comment, keys are words separated by single spaces (case and extra
  * spaces ignored), `layer NAME:` starts a block. Keys outside a block are the set keys (`use`, `variation`) and the defaults of every layer;
  * a file without blocks is one layer. At most 256 lines and 64 KB, an optional UTF-8 byte order mark. Every error is
- * reported once with its line, and a file with an error is rejected whole (the caller says so and plays the original).
+ * reported once with its line, and a file with an error is rejected whole (the caller prints why and plays the original).
  */
 #include <ctype.h>
 #include <math.h>

@@ -1311,7 +1311,7 @@ static void Alter (skc_t *k, const char *path)
 }
 
 // the store slot an entry the options fetch goes into: -1 when the store holds the whole of it already (it is held),
-// -2 when there is no room to keep it (the fault is said)
+// -2 when there is no room to keep it (the fault is logged)
 static int FetchSlot (skc_t *k, const kpnp_client_event *ev, const char *shown)
 {
 	const byte			*hash = ev->u.file_want.hash.b;
@@ -1838,7 +1838,7 @@ qboolean Svkpnp_Plays (int number)
 	return sk[number].client && sk[number].entered && !sk[number].closing && !sk[number].opt.idle;
 }
 
-// false: the library has no room now, ask again; any other refusal is said and the item passed over
+// false: the library has no room now, ask again; any other refusal is logged and the item passed over
 static qboolean Sent (skc_t *k, const char *what, kpnp_result r)
 {
 	if (r == KPNP_E_BUFFER)

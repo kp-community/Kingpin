@@ -1741,6 +1741,7 @@ void SV_Shutdown (char *finalmsg, qboolean reconnect)
 	if (sv.demofile)
 		fclose (sv.demofile);
 	SV_LevelFree ();
+	KPLog_OnceClear (LO_SERVER_LEVEL);
 	memset (&sv, 0, sizeof(sv));
 	SV_DemoEnd ();
 	Com_SetServerState (sv.state);

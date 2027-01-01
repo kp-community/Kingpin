@@ -786,7 +786,7 @@ rmodel_t *RM_Load (rm_arena_t *arena, const char *name, const byte *file, int le
 ==================
 R_Malloc / R_Calloc / R_Realloc
 
-Allocation that is checked once: the renderer has no way to go on without the block, so a failure is fatal and says what was asked for.
+Allocation that is checked once: the renderer has no way to go on without the block, so a failure is fatal and names what was asked for.
 ==================
 */
 static _Noreturn void R_AllocFailed (const char *tag, size_t size)

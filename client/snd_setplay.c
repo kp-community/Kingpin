@@ -358,7 +358,7 @@ void S_SetRegistration (void)
 		S_SetDetach (S_SfxAt (i));
 }
 
-// S_AddLoopSounds: an entity loop sound plays its plain file; one line per sound says so
+// S_AddLoopSounds: an entity loop sound plays its plain file; prints that once per sound
 void S_SetLoopNote (sfx_t *sfx)
 {
 	if (sfx->kp_loopwarned)

@@ -21,22 +21,22 @@ See the GNU General Public License for more details.
  * memory sources in front of the list: one supplies example_hello.cfg (a script) as a local asset; the other, which is
  * asked only for the names that begin with pics/, supplies pics/example_logo.tga (an image's encoded bytes) as a local
  * asset, and pics/example_made.tga, which it makes from pics/example_second.tga, an asset of a source behind it, that
- * it reads through its read, declaring the lesser of the read's origin and its own. The command example_origin says
+ * it reads through its read, declaring the lesser of the read's origin and its own. The command example_origin prints
  * whose text runs it, and example_assets reports the two images. Like the frame event's
  * SceneAssembled, its AssetSourcesAssembling also links every other call of the point: it reads each entry of the list
  * with KP_AssetSourceInfo, makes a move that changes nothing, asks for a folder and a pack that are not there and for a
  * join outside the list, which are refused, and asks the rank of the asset it reads from; the command example_detach
  * reaches KP_AssetSourcesRemove (the tests do not run it: they look at the registration upstream removes after Shutdown). The command example_reassemble calls KP_AssetSourcesReassemble and
- * says what it returned; example_refuse WHERE... makes the module call it once from each place it names
- * (mapregistering, hud, gamefolder, sourceschanged), where upstream refuses it, and say what it returned; the places
+ * prints what it returned; example_refuse WHERE... makes the module call it once from each place it names
+ * (mapregistering, hud, gamefolder, sourceschanged), where upstream refuses it, and print what it returned; the places
  * setgame_gamefolder and setgame_sourceschanged make it change the game folder from there, which upstream refuses too
- * (the line says 0 when the folder is as it was). With entity pose data it also poses an entry of its own in
+ * (it prints 0 when the folder is as it was). With entity pose data it also poses an entry of its own in
  * SceneAssembled with a one-piece pose and sends one pose that must be refused, and in MapRegistering asks the renderer for
  * a model as a frame shows it and gives it a binding of each point to its own piece, and a binding for another handle,
  * which must be refused: each prints one "downstream: example pose" line. Each time a renderer is loaded, the module
- * makes a picture from pixels with re.RegisterImageRGBA where the renderer offers that slot, and says whether it did.
+ * makes a picture from pixels with re.RegisterImageRGBA where the renderer offers that slot, and prints whether it did.
  * In SceneAssembled it also adds a light of its own at the view and dims the first light a server entity carries, and
- * says once that it added its light ("downstream: example light added").
+ * prints once that it added its light ("downstream: example light added").
  */
 #include "qcommon/qcommon.h"
 #include "qcommon/kpmodule.h"
@@ -210,7 +210,7 @@ static void EXAMPLE_Detach_f (void)
 	EXAMPLE_AssetHandle = 0;
 }
 
-// example_reassemble: the list is assembled again, and the command says what the call returned
+// example_reassemble: the list is assembled again, and the command prints what the call returned
 static void EXAMPLE_Reassemble_f (void)
 {
 	if (Cmd_FromServer ())		// any server can send it: it is the player's alone
@@ -425,7 +425,7 @@ static void EXAMPLE_Shutdown (void)
 #endif
 }
 
-// makes a 2 by 1 picture from pixels where the renderer offers the slot (within re.size, not NULL), and says what
+// makes a 2 by 1 picture from pixels where the renderer offers the slot (within re.size, not NULL), and prints what
 // happened
 static void EXAMPLE_ImageMake (void)
 {

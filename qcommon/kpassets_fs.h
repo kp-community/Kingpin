@@ -48,7 +48,7 @@ typedef struct
 	int		(*NameOK) (const char *name);							// 1 when a module source may be asked for name (a game name)
 	int		(*ServerSeen) (const char *name, int config);			// 1 when a server-origin module asset of this name is found: a type the game
 																	// downloads, and with config a config file too
-	// opens a folder or a pack file a module named, with its own checks (a line says why not); 1 and *entry filled, the
+	// opens a folder or a pack file a module named, with its own checks (prints why not); 1 and *entry filled, the
 	// caller's until it hands it back to Unmount. server: every file of it is a server's (a pack is filtered as one that
 	// arrived by download)
 	int		(*Mount) (int kind, const char *path, int server, kpupstreamentry_t *entry);

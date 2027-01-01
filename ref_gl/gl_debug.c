@@ -23,7 +23,7 @@ See the GNU General Public License for more details.
  * thread the log may be written from). 1: severity high and medium; 2: low and notifications too (at the info level).
  *
  * A message that repeats (the same source, type, severity, id and text, every frame) is logged GLD_REPEATS times and then
- * counted only: the log says so once, and the totals go to the log when the renderer shuts down.
+ * counted only: that is logged once, and the totals go to the log when the renderer shuts down.
  *
  * The KP_GL_CHECKS build (test-only, CMakeLists.txt) also reads KP_GL_CORE: with it set to 1 the window adapters ask for an
  * OpenGL 3.3 core debug context, every message is taken, and each error is also printed to the console as a "gl debug:" line,
@@ -229,7 +229,7 @@ static int GLD_RequestedLevel (void)
 GLD_Init
 
 After the context exists (R_Init, with the other entry points): hooks the driver's debug output when gl_debug asks for it and the
-driver has it. Says on the console which. gl_debug is read here only: a change takes effect at vid_restart.
+driver has it. Prints to the console whether it did. gl_debug is read here only: a change takes effect at vid_restart.
 */
 void GLD_Init (void)
 {

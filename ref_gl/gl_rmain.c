@@ -2020,6 +2020,9 @@ void R_Shutdown (void)
 	gl_config.vendor_string = gl_config.renderer_string = gl_config.version_string = gl_config.extensions_string = NULL;
 
 	CR_Stop ();
+
+	KPLog_OnceClear (LO_CLIENT_LEVEL);
+	KPLog_OnceClear (LO_RUN);
 }
 
 

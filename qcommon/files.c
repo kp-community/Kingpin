@@ -1185,7 +1185,7 @@ const char *FS_GamedirProblem (const char *dir)
 /*
 ("redownload" of a PAK, community patch readme "PAK update downloading"): a PAK that was downloaded while the old one was in use
 is saved as pakN.pak.new. Before the PAKs are opened, the old one is moved to pakN.pak.bak (.bak1 ... when taken: never deleted) and the new
-one takes its name. Said on the console.
+one takes its name. Printed on the console.
 */
 static void FS_ApplyPendingPak (const char *pakfile)
 {
@@ -1730,7 +1730,7 @@ static int FS_UpLimit (int kind)
 }
 
 // the path a module named, as the game's own folders are: with no trailing '/' or '\', an absolute path as it is, any other
-// below the base folder. 1 and the result in out; else 0 and a line says why: no path, a path of separators only or a bare drive
+// below the base folder. 1 and the result in out; else 0 and prints why: no path, a path of separators only or a bare drive
 // ("C:"), or one over FS_UpLimit (kind) on the result
 static int FS_UpResolve (int kind, const char *path, char *out, size_t size)
 {
@@ -1771,8 +1771,8 @@ static qboolean FS_IsFolder (const char *path)
 }
 
 // opens the folder or pak a module named: the path as the game's own are (the names on disk, no longer than a game folder's, no
-// control characters), a path that is not absolute taken from the base folder, a pak by FS_LoadPackFile with its checks. A line
-// says why not
+// control characters), a path that is not absolute taken from the base folder, a pak by FS_LoadPackFile with its checks;
+// prints why not on failure
 static int FS_UpMount (int kind, const char *path, int server, kpupstreamentry_t *e)
 {
 	char			disk[MAX_OSPATH];

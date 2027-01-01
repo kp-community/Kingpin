@@ -24,7 +24,7 @@ See the GNU General Public License for more details.
 
 #define SRVL_MAX_LINE	256
 
-static void Say (srvl_report_t report, void *ctx, int line, const char *msg)
+static void Report (srvl_report_t report, void *ctx, int line, const char *msg)
 {
 	if (report)
 		report (ctx, line, msg);
@@ -146,7 +146,7 @@ int SRVL_Parse (const char *text, int len, srvl_entry_t *out, int maxout, int *t
 				hasnul = 1;
 		if (hasnul)
 		{
-			Say (report, ctx, line, "contains a NUL byte; the line is ignored");
+			Report (report, ctx, line, "contains a NUL byte; the line is ignored");
 			continue;
 		}
 		if ((c = strstr (buf, "//")) != NULL)
@@ -163,17 +163,17 @@ int SRVL_Parse (const char *text, int len, srvl_entry_t *out, int maxout, int *t
 		if (!*s)
 		{
 			if (toolong)
-				Say (report, ctx, line, "line too long; ignored");
+				Report (report, ctx, line, "line too long; ignored");
 			continue;
 		}
 		if (strlen (s) >= SRVL_MAX_ADDR)
 		{
-			Say (report, ctx, line, "entry too long; ignored");
+			Report (report, ctx, line, "entry too long; ignored");
 			continue;
 		}
 		if (strpbrk (s, " \t"))
 		{
-			Say (report, ctx, line, "more than one word on the line (expected ip:port); ignored");
+			Report (report, ctx, line, "more than one word on the line (expected ip:port); ignored");
 			continue;
 		}
 		why = CheckAddr (s);
@@ -183,7 +183,7 @@ int SRVL_Parse (const char *text, int len, srvl_entry_t *out, int maxout, int *t
 
 			strcpy (msg, why);
 			strcat (msg, "; ignored");
-			Say (report, ctx, line, msg);
+			Report (report, ctx, line, msg);
 			continue;
 		}
 		// a repeated entry
@@ -198,7 +198,7 @@ int SRVL_Parse (const char *text, int len, srvl_entry_t *out, int maxout, int *t
 		}
 		if (i < nstored)
 		{
-			Say (report, ctx, line, "repeats an earlier line; ignored");
+			Report (report, ctx, line, "repeats an earlier line; ignored");
 			continue;
 		}
 		nvalid++;
@@ -585,7 +585,7 @@ int SRVL_MasterParseList (const char *data, int len, srvl_entry_t *out, int maxo
 		*final = 0;
 	if (!data || len < 2 || data[0] != '\\')
 	{
-		Say (report, ctx, 0, "the master's reply does not start with a backslash; no list");
+		Report (report, ctx, 0, "the master's reply does not start with a backslash; no list");
 		return 0;
 	}
 	pos = 1;
@@ -600,7 +600,7 @@ int SRVL_MasterParseList (const char *data, int len, srvl_entry_t *out, int maxo
 		ke = pos;
 		if (ke - ks >= (int)sizeof(key))
 		{
-			Say (report, ctx, item, "key too long; the rest of the reply is ignored");
+			Report (report, ctx, item, "key too long; the rest of the reply is ignored");
 			break;
 		}
 		memcpy (key, data + ks, ke - ks);
@@ -623,7 +623,7 @@ int SRVL_MasterParseList (const char *data, int len, srvl_entry_t *out, int maxo
 			continue;			// queryid and other keys: not a server
 		if (ve - vs >= (int)sizeof(val) || ve - vs < 1)
 		{
-			Say (report, ctx, item, "address missing or too long; ignored");
+			Report (report, ctx, item, "address missing or too long; ignored");
 			continue;
 		}
 		memcpy (val, data + vs, ve - vs);
@@ -641,7 +641,7 @@ int SRVL_MasterParseList (const char *data, int len, srvl_entry_t *out, int maxo
 				char	msg[200];
 
 				sprintf (msg, "\"%.64s\": %s; ignored", val, why);
-				Say (report, ctx, item, msg);
+				Report (report, ctx, item, msg);
 				continue;
 			}
 		}
@@ -650,7 +650,7 @@ int SRVL_MasterParseList (const char *data, int len, srvl_entry_t *out, int maxo
 				break;
 		if (i < nstored)
 		{
-			Say (report, ctx, item, "repeated address; ignored");
+			Report (report, ctx, item, "repeated address; ignored");
 			continue;
 		}
 		nvalid++;

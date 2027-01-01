@@ -600,7 +600,7 @@ static int				sample_running;
 static void Sample_Start (void)
 {
 	ri.Con_Printf (PRINT_ALL, "r_sample: not available on this platform\n");
-	sample_running = 1;		// said once
+	sample_running = 1;		// printed once
 }
 
 static void Sample_Dump (void)

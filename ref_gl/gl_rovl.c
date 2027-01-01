@@ -41,7 +41,7 @@ See the GNU General Public License for more details.
  *   WL_Prepare        (gl_rworld.c) uploads the raw style-slot textures of the overlay pages (OVL_SlotImage).
  *   OVL_Finish        end of Mod_LoadBrushModel: the leaves each surface touches; the summary line.
  * Per frame: OVL_Frame (R_DrawWorld) sets or clears SURF_HIDDEN_OVL on the hidden faces: the overlay is drawn only while the world
- * lighting shader path is selected (WL_Mode); otherwise the whole map draws as 1999 and one line says so.
+ * lighting shader path is selected (WL_Mode); otherwise the whole map draws as 1999 and one line is printed about it.
  */
 #define R_LOG_AREA	LA_MAP		// this file's prints are in this log area (R_Printf, gl_local.h)
 #include "gl_local.h"
@@ -266,7 +266,7 @@ static struct
 	char			ignored[160];	// features of the file this version does not apply (announced once)
 	int				usable;			// loaded completely and the world lighting shader exists
 	int				active;			// SURF_HIDDEN_OVL set on the hidden faces (the overlay is drawn)
-	int				off_said;
+	int				off_printed;
 	int				drawn, drawn_frame;	// overlay surfaces drawn by the last world draw
 	int				fogmode;		// asset.extras.kingpin.fog: OVL_FOG_MAP (absent: the map's own fog), OVL_FOG_SET (fogcolor, fogdensity), OVL_FOG_OFF
 	float			fogcolor[3], fogdensity;
@@ -389,7 +389,7 @@ static cvar_t	*r_overlay_relief;		// 0 = draw no relief (the A/B switch); 1 (def
 static cvar_t	*r_overlay_reliefmax;	// the largest side of a relief normal map's upload (read at load; default 2048)
 static cvar_t	*r_overlay_detail;		// 0 = draw no detail (the A/B switch: relief stays); 1 (default)
 static char	ovl_err[320];
-// a refusal (or NOT USED) is said at the first world frame after the load, not during it: CL_PrepRefresh and SCR_EndLoadingPlaque
+// a refusal (or NOT USED) is printed at the first world frame after the load, not during it: CL_PrepRefresh and SCR_EndLoadingPlaque
 // clear the notify lines (Con_ClearNotify) after the map has loaded, so a line printed during the load was only in the console, never on screen
 static char	ovl_notice[480];
 static cvar_t	*r_overlay_diag;	// development: 1 = hide the faces but draw no overlay surface (the holes are a mask of where it draws);
@@ -649,24 +649,21 @@ static int OVL_Refuse (const char *fmt, ...)
 	return 0;
 }
 
-// the pending notice, now (PRINT_ALL: in normal play, not only with developer 1)
-static void OVL_SayNotice (void)
+// prints the pending notice as a warning, so it shows in normal play and in the notify lines
+static void OVL_PrintNotice (void)
 {
 	if (!ovl_notice[0])
 		return;
-	if (ri.Log_Printf)	// a warning, so it shows in the notify lines (console.c shows info there only for the game)
-		ri.Log_Printf (R_LOG_AREA, LL_WARN, "%s", ovl_notice);
-	else
-		ri.Con_Printf (PRINT_ALL, "%s", ovl_notice);
+	ri.Log_Printf (R_LOG_AREA, LL_WARN, "%s", ovl_notice);		// not RLOGF: hosts whose log_max is zeroed (replay, tests) still capture direct Log_Printf warnings
 	ovl_notice[0] = 0;
 }
 
-// one line, said by OVL_Frame at the first world frame after the load (a notice of an earlier load that never drew is said first)
+// one line, printed by OVL_Frame at the first world frame after the load (a notice of an earlier load that never drew is printed first)
 static void OVL_Notice (const char *fmt, ...)
 {
 	va_list		ap;
 
-	OVL_SayNotice ();
+	OVL_PrintNotice ();
 	va_start (ap, fmt);
 	_vsnprintf (ovl_notice, sizeof(ovl_notice) - 2, fmt, ap);
 	va_end (ap);
@@ -2131,7 +2128,7 @@ void OVL_Begin (model_t *mod, const byte *bsp, int bsplen, const bspinfo_t *info
 	const char		*kp, *pos, *val;
 	cgltf_size		ci;
 
-	OVL_SayNotice ();		// a notice of the map before that was never drawn
+	OVL_PrintNotice ();		// a notice of the map before that was never drawn
 	OVL_Clear ();
 	DRIP_Clear ();			// the emitters of the map before
 	ovl.whitepage = -1;
@@ -4201,7 +4198,7 @@ static int OVL_RippleProgram (void)
 // R_Shutdown: GLP_FreeAll deletes the programs; here they are only forgotten (a vid_restart builds them again with the map)
 void OVL_Shutdown (void)
 {
-	OVL_SayNotice ();
+	OVL_PrintNotice ();
 	memset (&ovl_wprog, 0, sizeof(ovl_wprog));
 	ovl_wprog_built = ovl_wprog_ok = 0;
 	memset (&ovl_rprog, 0, sizeof(ovl_rprog));
@@ -5431,7 +5428,7 @@ void OVL_Finish (model_t *mod)
 		else if (ovl.nlights && ovl.nripple)
 			Com_sprintf (lights, sizeof(lights), ", %d lights (water highlights only)", ovl.nlights);
 		else if (ovl.nlights)
-			Com_sprintf (lights, sizeof(lights), ", %d lights not applied", ovl.nlights);	// KHR_lights_punctual (said once, here)
+			Com_sprintf (lights, sizeof(lights), ", %d lights not applied", ovl.nlights);	// KHR_lights_punctual (printed once, here)
 		Com_sprintf (r_logstats.map.overlay_file, sizeof(r_logstats.map.overlay_file), "%s", ovl.file);	// gl_logstats.c
 		r_logstats.map.overlay_pieces = ovl.npieces;
 		r_logstats.map.overlay_surfs = ovl.nsurfs;
@@ -5440,7 +5437,7 @@ void OVL_Finish (model_t *mod)
 		r_logstats.map.overlay_lights_ignored = ovl.nlights;
 		if (ovl.usable)	// a used overlay is fields of the map.load event (gl_logstats.c); this line is debug
 			R_Printf (PRINT_DEVELOPER, "map overlay: %s: %d pieces, %d surfaces, %d faces hidden%s\n", ovl.file, ovl.npieces, ovl.nsurfs, ovl.nhideset, lights);
-		else		// as a refusal: said at the first world frame
+		else		// as a refusal: printed at the first world frame
 			OVL_Notice ("map overlay: %s: %d pieces, %d surfaces, %d faces hidden%s%s\n", ovl.file, ovl.npieces, ovl.nsurfs, ovl.nhideset, lights,
 				RW_WorldShaderReady () ? "; NOT USED: the water program did not build, the map draws as 1999"
 				: "; NOT USED: the world lighting shader path is not available, the map draws as 1999");
@@ -5533,7 +5530,7 @@ void OVL_Finish (model_t *mod)
 		ovl.lm[i].rgb = NULL;
 	}
 	ovl.active = 0;
-	ovl.off_said = 0;
+	ovl.off_printed = 0;
 }
 
 // Mod_Free of a brush model: the overlay's memory (the surface array was malloc'd here). A model refused after
@@ -5572,7 +5569,7 @@ void OVL_Frame (void)
 {
 	int		want;
 
-	OVL_SayNotice ();		// after the load's Con_ClearNotify, so the line shows on screen
+	OVL_PrintNotice ();		// after the load's Con_ClearNotify, so the line shows on screen
 	ovl.drawn = 0;
 	ovl.naq = 0;
 	ovl.nrq = 0;
@@ -5586,9 +5583,9 @@ void OVL_Frame (void)
 	if (!want)
 	{
 		R_Printf (PRINT_ALL, "map overlay: off while a setting turns the world lighting shader off (gl_dynamic 0, gl_lightmap, gl_saturatelighting, r_fullbright or gl_monolightmap): the map draws as 1999\n");
-		ovl.off_said = 1;
+		ovl.off_printed = 1;
 	}
-	else if (ovl.off_said)
+	else if (ovl.off_printed)
 		R_Printf (PRINT_ALL, "map overlay: on again\n");
 }
 

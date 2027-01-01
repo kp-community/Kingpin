@@ -179,7 +179,7 @@ static int SV_AntilagReach (void)
 	return acked < held ? acked : held;
 }
 
-// how far back a shot reaches, in ms; a value above the reach works as the reach, said once per change
+// how far back a shot reaches, in ms; a value above the reach works as the reach, printed once per change
 static int SV_AntilagCap (void)
 {
 	int		cap, reach;

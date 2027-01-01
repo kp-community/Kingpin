@@ -737,7 +737,7 @@ void LoadTGA (char *name, byte **pic, int *width, int *height)
 
 	if (gl_tjob)
 	{
-		// the main thread loads it, and says what is wrong with it
+		// the main thread loads it, and prints what is wrong with it
 		gl_tjob->failed = 1;
 		free (*pic);
 		*pic = NULL;
@@ -2688,7 +2688,7 @@ void GL_ImageJobDone (gl_imgjob_t *job)
 
 	if (job->failed || !job->res.pixels)
 	{
-		// a file the thread could not decode: loaded here, which says what is wrong with it
+		// a file the thread could not decode: loaded here, which prints what is wrong with it
 		GL_ImageJobFree (job);
 		GL_ResolveImage (image->name, (int)strlen (image->name), &job->res);
 	}

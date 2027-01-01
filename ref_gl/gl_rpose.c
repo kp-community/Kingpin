@@ -46,29 +46,20 @@ typedef struct rm_pose_s
 
 static unsigned		s_handle_counter;
 
-// what is said once per reason until the models are freed (a map registration), at the debug level: the reasons of
-// rp_reason_t, these, and one for each way the join search gives up (RP_JOIN_ results -1 down to RP_JOIN_LIST_FULL)
+// the pose lines, numbered by reason (rp_reason_t), then these, then one for each way the join search gives up
+// (RP_JOIN_ results -1 down to RP_JOIN_LIST_FULL)
 enum { POSE_LOG_HOST = RP_NUM_REASONS, POSE_LOG_BODY, POSE_LOG_POINTS, POSE_LOG_MEMORY, POSE_LOG_JOINS };
-#define POSE_LOG_COUNT	(POSE_LOG_JOINS - RP_JOIN_LIST_FULL)
-_Static_assert (POSE_LOG_COUNT <= 64, "one bit of s_logged for each line");
-static uint64_t		s_logged;
 
-static void Pose_Say (int which, const char *what, const char *why)
+// prints line which at the debug level, once until the next map registration
+static void Pose_Print (int which, const char *what, const char *why)
 {
-	if (s_logged & ((uint64_t)1 << which))
-		return;
-	s_logged |= (uint64_t)1 << which;
-	RLOGF (LA_MODEL, LL_DEBUG, "pose: %s: %s\n", what, why);
-}
-
-static void Pose_SayAgain (void)
-{
-	s_logged = 0;
+	if (KPLog_Once (LO_CLIENT_LEVEL, "pose", which))
+		RLOGF (LA_MODEL, LL_DEBUG, "pose: %s: %s\n", what, why);
 }
 
 static void Pose_Refuse (rp_reason_t why, const char *what)
 {
-	Pose_Say ((int)why, what, RP_ReasonText (why));
+	Pose_Print ((int)why, what, RP_ReasonText (why));
 }
 
 static rmodel_t *Pose_ModelOf (const struct model_s *model)
@@ -148,7 +139,7 @@ static rm_pose_data_t *Pose_Data (rmodel_t *rm)
 	{
 		if (pd)
 			Pose_FreeData (pd);
-		Pose_Say (POSE_LOG_MEMORY, "model", "no memory");
+		Pose_Print (POSE_LOG_MEMORY, "model", "no memory");
 		return NULL;
 	}
 	pd->bind_top = -1;
@@ -276,7 +267,7 @@ void R_SetEntityPoses (const rposes_t *poses)
 	s_set_serial++;
 	if (!(ri.caps & REFEX_HOST_ENTITY_ANIM))
 	{
-		Pose_Say (POSE_LOG_HOST, "set", "the host does not declare entity anim");
+		Pose_Print (POSE_LOG_HOST, "set", "the host does not declare entity anim");
 		return;
 	}
 	why = RP_SetCheck (poses);
@@ -354,7 +345,6 @@ void RM_PoseFree (rmodel_t *rm)
 		return;
 	Pose_FreeData (rm->pose);
 	rm->pose = NULL;
-	Pose_SayAgain ();
 }
 
 // the three arrays of the frame's points [first, first + n)
@@ -585,7 +575,7 @@ refused:
 	b->num_models = 1;
 	b->num_points = rm->num_poseverts;
 	b->num_frames = rm->num_frames;
-	Pose_Say (POSE_LOG_BODY, "joins", "a model named with the asked one cannot be used, so there are no joins");
+	Pose_Print (POSE_LOG_BODY, "joins", "a model named with the asked one cannot be used, so there are no joins");
 	return 0;
 }
 
@@ -735,7 +725,7 @@ static int Pose_Seams (const pose_body_t *b, pose_search_t *s, const rp_seam_t *
 		return -1;
 	if (!Pose_SearchAlloc (s, b->num_points, nf, work))
 	{
-		Pose_Say (POSE_LOG_MEMORY, "joins", "no memory, so there are no joins");
+		Pose_Print (POSE_LOG_MEMORY, "joins", "no memory, so there are no joins");
 		return -1;
 	}
 	Pose_SearchFill (s, b, frames, nf);
@@ -755,7 +745,7 @@ static int Pose_Seams (const pose_body_t *b, pose_search_t *s, const rp_seam_t *
 	}
 	if (count < 0)
 	{
-		Pose_Say (POSE_LOG_JOINS - 1 - count, "no joins for a body", RP_JoinStopText (count));
+		Pose_Print (POSE_LOG_JOINS - 1 - count, "no joins for a body", RP_JoinStopText (count));
 		count = 0;
 	}
 	Pose_KeepSeams (pd, b, s->seams, count);
@@ -812,7 +802,7 @@ int R_ModelPosePoints (const rpose_query_t *query, rpose_points_t *out)
 	if (!pd || query->frame < 0 || query->frame >= rm->num_frames || query->oldframe < 0 || query->oldframe >= rm->num_frames
 		|| !(query->backlerp >= 0.0f && query->backlerp <= 1.0f))
 	{
-		Pose_Say (POSE_LOG_POINTS, "points", "no pose data, or a frame or backlerp outside the model's");
+		Pose_Print (POSE_LOG_POINTS, "points", "no pose data, or a frame or backlerp outside the model's");
 		return 0;
 	}
 	with_ok = Pose_Body (query, rm, pd, &body);
@@ -843,5 +833,4 @@ void RM_PoseShutdown (void)
 	free (s_qpts);
 	s_qpts = NULL;
 	s_qcap = 0;
-	Pose_SayAgain ();
 }

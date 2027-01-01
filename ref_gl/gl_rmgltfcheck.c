@@ -212,7 +212,7 @@ static int Check_DataUri (const gltf_load_t *in, const cgltf_image *im, const ch
 	return 1;
 }
 
-// a file image that is not there: the slot is drawn without it (the material's factors alone), said once on the real load
+// a file image that is not there: the slot is drawn without it (the material's factors alone), printed once on the real load
 static void Check_ImageMissing (const gltf_load_t *in, const cgltf_image *im, const char *slot, const cgltf_material *m, const char *path)
 {
 	if (!in->arena->sizing)

@@ -264,7 +264,7 @@ static void test_server_no_module (void)
 	TEST_CHECK (Same_Step (&a, &b) && a.s.origin[0] != 80);
 }
 
-// a module that is missing, too large or refused leaves Pmove, with a line and an event that say why
+// a module that is missing, too large or refused leaves Pmove; a line is printed and an event logged, each with the reason
 static void test_server_refused (void)
 {
 	static const char	*whys[] = { "not found", "more than", "refused" };
@@ -365,7 +365,7 @@ static void test_local_client (void)
 
 // a step that traps holds the player in place: Pmove's answer with no time passed (the box, view height, ground and water
 // where the player stands, the view angles from the command), the state and command kept, the same through the server's
-// and the client's function; a line says so at the first failure and each time the count doubles
+// and the client's function; a line is printed at the first failure and each time the count doubles
 static void test_failed_step (void)
 {
 	static const struct
@@ -556,7 +556,7 @@ typedef struct
 	const char	*why;
 } selectcase_t;
 
-// every way a level's movement is not predicted: no prediction, a line that says why, and the reason for the caller
+// every way a level's movement is not predicted: no prediction, a line that prints why, and the reason for the caller
 static void test_select_refused (void)
 {
 	static const selectcase_t	cases[] = {

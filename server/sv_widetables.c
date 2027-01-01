@@ -44,7 +44,6 @@ static struct
 	int			brush_models;				// the map's
 	int			size[RT_NUM];				// entries of each table: the classic size, the brush models' need, or declared
 	char		(*names[RT_NUM])[MAX_QPATH];	// the entries from the classic size on, or NULL
-	byte		*warned;					// one per model entry: SV_TableFirstWarning
 } wt = { .answer = -1 };
 
 /*
@@ -74,14 +73,14 @@ static qboolean WT_Reserved (restable_t t, int index)
 		&& (wt.declared || WT_Size (RT_MODELS) > MAX_MODELS);
 }
 
-// resizes a block from `from` to `to` entries of unit bytes each and zeroes the new ones; NULL, with the block as it is,
-// when there is no memory
-static void *WT_Resize (void *block, size_t from, size_t to, size_t unit)
+// resizes a block of names from `from` to `to` entries and zeroes the new ones; NULL, with the block as it is, when
+// there is no memory
+static void *WT_Resize (void *block, size_t from, size_t to)
 {
-	byte	*p = SV_LevelRealloc (block, to * unit);
+	byte	*p = SV_LevelRealloc (block, to * MAX_QPATH);
 
 	if (p)
-		memset (p + from * unit, 0, (to - from) * unit);
+		memset (p + from * MAX_QPATH, 0, (to - from) * MAX_QPATH);
 	return p;
 }
 
@@ -91,7 +90,6 @@ static void WT_Free (void)
 
 	for (t = RT_MODELS; t <= RT_MODELSKINS; t++)
 		free (wt.names[t]);
-	free (wt.warned);
 	memset (&wt, 0, sizeof(wt));
 	wt.answer = -1;
 }
@@ -117,19 +115,11 @@ static qboolean WT_Grow (const int want[RT_NUM])
 	}
 	if (!SV_TablesFit (to, WT_ExtraEntries (), 0))
 		return false;
-	if (to[RT_MODELS] > WT_Size (RT_MODELS))
-	{
-		block = WT_Resize (wt.warned, WT_Size (RT_MODELS), to[RT_MODELS], 1);
-		if (!block)
-			return false;
-		wt.warned = block;
-	}
 	for (t = RT_MODELS; t <= RT_MODELSKINS; t++)
 	{
 		if (to[t] == WT_Size ((restable_t)t))
 			continue;
-		block = WT_Resize (wt.names[t], WT_Past ((restable_t)t, WT_Size ((restable_t)t)), WT_Past ((restable_t)t, to[t]),
-			MAX_QPATH);
+		block = WT_Resize (wt.names[t], WT_Past ((restable_t)t, WT_Size ((restable_t)t)), WT_Past ((restable_t)t, to[t]));
 		if (!block)
 			return false;
 		wt.names[t] = block;
@@ -279,11 +269,10 @@ qboolean SV_WideTablesBegin (qboolean can_serve, int brush_models)
 	wt.brush_models = brush_models > 0 ? brush_models : 0;
 	for (t = RT_MODELS; t <= RT_MODELSKINS; t++)
 		wt.size[t] = RT_ClassicSize ((restable_t)t);
-	wt.warned = WT_Resize (NULL, 0, MAX_MODELS, 1);
 	// a map whose brush models do not fit a classic model table holds them from the start: index 0, the map and the
 	// reserved index with them
 	want[RT_MODELS] = wt.brush_models + 3;
-	if (!wt.warned || (wt.brush_models > RT_LAST_CLASSIC_BRUSH && !WT_Grow (want)))
+	if (wt.brush_models > RT_LAST_CLASSIC_BRUSH && !WT_Grow (want))
 	{
 		WT_Free ();
 		return false;
@@ -340,8 +329,8 @@ qboolean SV_TablesFit (const int sizes[RT_NUM], int64_t extra_entries, int64_t e
 		&& WT_ValueBytes () + extra_bytes <= KPNP_TABLE_BYTES;
 }
 
-// a table that is full ends the level, with the words that say why: a map whose brush models alone fill a classic model
-// table lacks the game's declaration (or the server's way to serve it)
+// a table that is full ends the level, and the error gives the reason: a map whose brush models alone fill a classic
+// model table lacks the game's declaration (or the server's way to serve it)
 void SV_TableFull (restable_t t)
 {
 	if (t == RT_MODELS && wt.size[RT_MODELS] > MAX_MODELS && !wt.declared)
@@ -410,14 +399,6 @@ qboolean SV_TableSet (restable_t t, int index, const char *value)
 	strcpy (wt.names[t][index - RT_ClassicSize (t)], value);
 	if (!quiet)
 		SV_KpnpTableEntry (t, index);
-	return true;
-}
-
-qboolean SV_TableFirstWarning (int index)
-{
-	if (index < 0 || index >= SV_TableSize (RT_MODELS) || !wt.warned || wt.warned[index])
-		return false;
-	wt.warned[index] = true;
 	return true;
 }
 

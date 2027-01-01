@@ -2058,12 +2058,12 @@ rmodel_t *RM_LoadGltf (rm_arena_t *arena, const char *name, const rmodel_t *orig
 }
 
 //=============================================================================
-// how the glTF colours of a replacement are drawn, said once at load (after the properties are resolved)
+// how the glTF colours of a replacement are drawn, printed once at load (after the properties are resolved)
 
 void RM_GltfColourCheck (const rmodel_t *rm, const char *name)
 {
 	char	label[MAX_QPATH + 8];
-	int		m, k, said_note = 0;
+	int		m, k, note_printed = 0;
 
 	if (!rm->gltf || rm->num_materials <= 0 || !rm->mats)
 		return;
@@ -2076,7 +2076,7 @@ void RM_GltfColourCheck (const rmodel_t *rm, const char *name)
 		int						used = 0, white, own;
 
 		if (mp->shading == RMP_SHADING_PBR)
-			continue;			// a pbr material's colours (RM_PbrCheck says how they are drawn)
+			continue;			// a pbr material's colours (RM_PbrCheck prints how they are drawn)
 		for (k = 0; k < rm->num_meshes; k++)
 			if (rm->meshes[k].material == m + 1)
 				used = 1;
@@ -2089,9 +2089,9 @@ void RM_GltfColourCheck (const rmodel_t *rm, const char *name)
 			RM_Diag (RMD_WARN, label, 0, "material '%s': baseColorFactor (%.3g, %.3g, %.3g, %.3g) is not drawn: %s (write 'skin = embedded' in the model's .props to draw the glTF base colour)",
 				mat->name[0] ? mat->name : "(unnamed)", mat->base[0], mat->base[1], mat->base[2], mat->base[3],
 				mp->skin == RMP_SKIN_PATH ? "its skin = PATH image replaces the glTF base colour" : "the original's skin is drawn (skin = engine)");
-		if (own && (mat->image_ofs >= 0 || !white) && !said_note)
+		if (own && (mat->image_ofs >= 0 || !white) && !note_printed)
 		{
-			said_note = 1;
+			note_printed = 1;
 			RM_Diag (RMD_NOTE, label, 0, "material '%s': its glTF base colour is drawn in the 1999 colour path (sRGB values as display values, brightened like a skin by gamma and intensity, 1999 lighting): see the guide, Models, Colour",
 				mat->name[0] ? mat->name : "(unnamed)");
 		}

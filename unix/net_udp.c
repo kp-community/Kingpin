@@ -355,7 +355,7 @@ void NET_SendPacket (netsrc_t sock, int length, void *data, netadr_t to)
 		if (err == EADDRNOTAVAIL && to.type == NA_BROADCAST)
 			return;
 
-		// fast-downloads: the client continues after a send error too (said on the console), as dedicated servers do
+		// fast-downloads: the client continues after a send error too (printed on the console), as dedicated servers do
 		Com_Printf ("NET_SendPacket ERROR: %s to %s\n", strerror (err), NET_AdrToString (to));
 	}
 }
@@ -369,7 +369,7 @@ void NET_SendPacket (netsrc_t sock, int length, void *data, netadr_t to)
 NET_IPSocket
 
 A non-blocking UDP socket with broadcast, bound to the address net_interface names ("localhost" or nothing: every
-address) and the port; -1 (said on the console) if any step fails.
+address) and the port; -1 (printed on the console) if any step fails.
 ====================
 */
 static int NET_IPSocket (char *net_interface, int port)

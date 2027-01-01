@@ -69,7 +69,8 @@ typedef struct
 	int				declares;	// the line is part of the animation declaration (a text with none declares nothing)
 } frm_keyword_t;
 
-static void Frm_Say (char *msg, int msgsize, const char *label, int lineno, const char *reason)
+// an error's message for the caller: "<label> line N: reason"
+static void Frm_Error (char *msg, int msgsize, const char *label, int lineno, const char *reason)
 {
 	if (msgsize > 0)
 		snprintf (msg, msgsize, "%s line %i: %s", label, lineno, reason);
@@ -85,7 +86,7 @@ static int Frm_Fail (frm_work_t *w, const frm_line_t *l, const char *fmt, ...)
 	va_start (ap, fmt);
 	vsnprintf (reason, sizeof(reason), fmt, ap);
 	va_end (ap);
-	Frm_Say (w->msg, w->msgsize, l->label, l->lineno, reason);
+	Frm_Error (w->msg, w->msgsize, l->label, l->lineno, reason);
 	return 0;
 }
 
@@ -273,7 +274,7 @@ void FRM_SoundMissing (const frm_sound_t *s, char *msg, int msgsize)
 	char	reason[FRM_MAX_REASON];
 
 	snprintf (reason, sizeof(reason), "%s: sound/%s does not exist", s->mute ? "mute sound" : "event", s->name);
-	Frm_Say (msg, msgsize, s->label, s->line, reason);
+	Frm_Error (msg, msgsize, s->label, s->line, reason);
 }
 
 //=============================================================================

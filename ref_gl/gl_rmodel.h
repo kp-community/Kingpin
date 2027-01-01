@@ -465,7 +465,7 @@ int			RM_FileNormal (const rmodel_t *rm, int f, int pv);
 // the .glb supplies the geometry, texcoords and per-frame positions. Returns NULL (err filled, a one-line reason in err->drop_msg) when
 // the file is damaged, unsupported or does not fit the original (frame count); the caller then uses the original.
 rmodel_t	*RM_LoadGltf (rm_arena_t *arena, const char *name, const rmodel_t *orig, const byte *glb, int len, int verbose, rm_error_t *err);
-// after RM_PropsResolve, says how the replacement's glTF colours are drawn: a base colour factor the resolved skin does not show (warning),
+// after RM_PropsResolve, prints how the replacement's glTF colours are drawn: a base colour factor the resolved skin does not show (warning),
 // and the colour path of what is shown (note)
 void		RM_GltfColourCheck (const rmodel_t *rm, const char *name);
 

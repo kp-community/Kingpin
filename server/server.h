@@ -679,10 +679,8 @@ int SV_TableFreeIndex (restable_t t);
 // sets an entry (in the classic range, the configuration string) and sends it to every client unless the level is
 // loading. false, with nothing changed, for an index SV_TableHolds refuses or a value of MAX_QPATH bytes or more
 qboolean SV_TableSet (restable_t t, int index, const char *value);
-// true the first time in a level it is called for this model: SV_SkinIndex's warning prints once
-qboolean SV_TableFirstWarning (int index);
-// table t is full: the level ends (ERR_DROP), with the words that say why (a map whose brush models fill a classic model table
-// and a game that declared nothing, or whose declaration was refused with UNAVAILABLE, are told so)
+// table t is full: the level ends (ERR_DROP) and the error gives the reason. A map whose brush models fill a classic
+// model table gets a reason of its own when the game declared nothing or its declaration was refused with UNAVAILABLE
 void SV_TableFull (restable_t t);
 void SV_WideTablesWrite (FILE *f);						// the save trailer of a level with wide tables (nothing otherwise)
 // reads the trailer, growing the tables to the file's sizes as a second SizesDeclare would; false (the save is refused)

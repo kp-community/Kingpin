@@ -42,7 +42,6 @@ static ranim_req_t	cl_anim_reqs[RANIM_MAX_REQS];	// this frame's requests (entit
 static unsigned		cl_anim_req_hash[RANIM_MAX_REQS];	// the table each request was made from: a part with another table does not take it
 static int		cl_anim_numreqs;
 static int		cl_anim_vw_model;		// the model index the view weapon's tracker was observed with
-static int		cl_anim_warned;			// a part with another table was reported
 
 static FILE		*cl_anim_file;
 static char		cl_anim_filename[1024];			// not MAX_OSPATH (128): a long path was cut, never compared equal and so reopened (and failed) on every line, which sent it to the console
@@ -187,11 +186,8 @@ int CL_AnimPartHandle (int handle, struct model_s *model)
 	def = (model && re.ModelAnimDef) ? re.ModelAnimDef (model) : NULL;
 	if (def && def->hash != cl_anim_req_hash[handle - 1])
 	{
-		if (!cl_anim_warned)
-		{
-			cl_anim_warned = 1;
+		if (KPLog_Once (LO_CLIENT_LEVEL, "cl.anim.table", 0))
 			Com_DPrintf ("a part of an animated set declares another animation table than its first part: it is drawn from the plain frames\n");
-		}
 		return 0;
 	}
 	return handle;
@@ -414,7 +410,6 @@ void CL_AnimClear (void)
 	cl_anim_nlist = 0;
 	cl_anim_numreqs = 0;
 	cl_anim_vw_model = 0;
-	cl_anim_warned = 0;
 	if (cl_anim_file)
 	{
 		fclose (cl_anim_file);
