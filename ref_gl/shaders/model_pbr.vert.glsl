@@ -1,9 +1,8 @@
 // A model with a pbr material: its pose, and the position, normal and texture coordinates for the pixel's shading.
-varying vec3 v_model_position;
-varying vec3 v_model_normal;
-varying vec2 v_st;
-
-invariant gl_Position;
+out vec3 v_model_position;
+out vec3 v_model_normal;
+out vec2 v_st;
+out float v_fog_depth;
 
 void main ()
 {
@@ -15,7 +14,7 @@ void main ()
 #endif
 	v_model_position = pos;
 	v_model_normal = n;
-	v_st = a_texcoord0;
-	gl_Position = gl_ModelViewProjectionMatrix * vec4 (pos, 1.0);
-	fog_vertex (gl_ModelViewMatrix * vec4 (pos, 1.0));
+	v_st = kp_TexCoord0;
+	gl_Position = kp_TransformPoint (pos);
+	v_fog_depth = kp_FogDepth (pos);
 }

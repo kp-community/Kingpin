@@ -1,10 +1,10 @@
 // Pose: a skeletal model, each vertex blended from four joints of the draw's palette.
-attribute vec4 a_joints;
-attribute vec4 a_weights;
+layout(location = 7) in vec4 a_joints;
+layout(location = 8) in vec4 a_weights;
 uniform vec3 u_frame_offset;
 uniform vec4 u_joints[3 * PALETTE_SIZE];
 #ifdef NORMAL_MAP
-attribute vec4 a_tangent;
+layout(location = 12) in vec4 a_tangent;
 #endif
 
 vec4 skin_row0, skin_row1, skin_row2;
@@ -28,7 +28,7 @@ void pose_begin ()
 
 vec3 pose_position ()
 {
-	vec4 bp = vec4 (a_position.xyz, 1.0);
+	vec4 bp = vec4 (kp_Position, 1.0);
 	PRECISE vec3 pos = vec3 (dot (skin_row0, bp), dot (skin_row1, bp), dot (skin_row2, bp)) + u_frame_offset;
 	return pos;
 }

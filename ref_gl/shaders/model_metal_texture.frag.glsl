@@ -7,7 +7,7 @@ float metal_value, shininess_value;
 
 void metal_begin (vec2 st)
 {
-	vec4 mrt = texture2D (s_tex2, metal_texcoord (st));
+	vec4 mrt = texture (s_tex2, metal_texcoord (st));
 	float rgh = max (mrt.g * u_roughness_factor, 0.05);
 	metal_value = mrt.b * u_material.x;
 	shininess_value = clamp (2.0 / (rgh * rgh * rgh * rgh) - 2.0, 2.0, 1024.0);

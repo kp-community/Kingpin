@@ -1,12 +1,11 @@
 // A lit model, its shell and its reflection pass.
 uniform float u_alpha;
-varying vec4 v_color;
-varying vec2 v_st;
+out vec4 v_color;
+out vec2 v_st;
+out float v_fog_depth;
 #ifdef GLTF_MATERIAL
-varying vec4 v_back_color;
+out vec4 v_back_color;
 #endif
-
-invariant gl_Position;
 
 void main ()
 {
@@ -23,6 +22,6 @@ void main ()
 #ifdef HIGHLIGHT
 	highlight_varyings (pos, n);
 #endif
-	gl_Position = gl_ModelViewProjectionMatrix * vec4 (outpos, 1.0);
-	fog_vertex (gl_ModelViewMatrix * vec4 (outpos, 1.0));
+	gl_Position = kp_TransformPoint (outpos);
+	v_fog_depth = kp_FogDepth (outpos);
 }

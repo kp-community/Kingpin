@@ -1,11 +1,11 @@
 // The highlight of one light on the material, and the environment's reflection.
 uniform vec3 u_eye;
-varying vec3 v_model_normal;
-varying vec3 v_model_position;
+in vec3 v_model_normal;
+in vec3 v_model_position;
 #ifdef ENVIRONMENT
 uniform sampler2D s_tex1;
-varying vec3 v_eye_normal;
-varying vec3 v_eye_position;
+in vec3 v_eye_normal;
+in vec3 v_eye_position;
 #endif
 
 // adds the light's highlight to c; returns the Fresnel term
@@ -27,7 +27,7 @@ vec3 environment_add (vec3 c, vec3 base, vec3 fresnel)
 	vec3 f0 = mix (vec3 (0.04), base, metal ());
 	vec3 er = reflect (normalize (v_eye_position), normalize (v_eye_normal));
 	float em = 2.0 * sqrt (er.x * er.x + er.y * er.y + (er.z + 1.0) * (er.z + 1.0));
-	vec3 env = texture2D (s_tex1, er.xy / em + 0.5).rgb;
+	vec3 env = texture (s_tex1, er.xy / em + 0.5).rgb;
 	return mix (c, f0 * env * props_environment_gain (), environment_weight (fresnel));
 #else
 	return c;

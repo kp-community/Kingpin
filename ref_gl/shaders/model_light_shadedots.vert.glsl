@@ -13,7 +13,7 @@ float shadedot_value (float idx)
 
 vec3 light_front (vec3 n)
 {
-	return u_shade * shadedot_value (a_position.w);
+	return u_shade * shadedot_value (kp_Vertex.w);
 }
 
 vec3 light_back (vec3 n)

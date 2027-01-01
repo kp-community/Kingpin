@@ -7,11 +7,9 @@
 #define PRECISE
 #endif
 
-attribute vec4 a_position;
-attribute vec4 a_position_old;
-attribute vec4 a_normal;
-attribute vec4 a_normal_old;
-attribute vec2 a_texcoord0;
+layout(location = 1) in vec4 a_old_position;
+layout(location = 2) in vec4 a_normal;
+layout(location = 3) in vec4 a_old_normal;
 
 uniform vec3 u_rotation[3];
 uniform vec3 u_origin;

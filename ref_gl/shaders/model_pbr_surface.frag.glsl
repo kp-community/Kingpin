@@ -9,8 +9,8 @@ float pbr_alpha, pbr_roughness, pbr_a2;
 
 void pbr_surface_begin (vec2 st)
 {
-	vec4 bc = texture2D (s_tex0, base_texcoord (st)) * u_base_factor;
-	vec4 mrt = texture2D (s_tex2, metal_texcoord (st));
+	vec4 bc = texture (s_tex0, base_texcoord (st)) * u_base_factor;
+	vec4 mrt = texture (s_tex2, metal_texcoord (st));
 	float metal = clamp (mrt.b * u_pbr_factors.x, 0.0, 1.0);
 	vec3 c = bc.rgb;
 	pbr_roughness = clamp (mrt.g * u_pbr_factors.y, 0.045, 1.0);

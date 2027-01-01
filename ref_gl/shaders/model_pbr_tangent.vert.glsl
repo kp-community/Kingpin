@@ -1,5 +1,5 @@
 // The normal map's tangent frame at the vertex.
-varying vec4 v_tangent;
+out vec4 v_tangent;
 
 // a morph model without tangent deltas keeps the base tangent: made perpendicular to this frame's normal (Gram-Schmidt) and given the
 // normal's length again (the MikkTSpace frame is interpolated unnormalised, with T and N of one length per vertex)

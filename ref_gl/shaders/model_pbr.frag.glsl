@@ -1,9 +1,10 @@
 // A model with a pbr material: shaded per pixel in linear light, encoded to display.
 uniform float u_alpha;
 uniform vec3 u_eye;
-varying vec3 v_model_position;
-varying vec3 v_model_normal;
-varying vec2 v_st;
+in vec3 v_model_position;
+in vec3 v_model_normal;
+in vec2 v_st;
+in float v_fog_depth;
 
 void main ()
 {
@@ -16,5 +17,7 @@ void main ()
 	pbr_ambient_terms (n, v, pbr_occlusion (v_st));
 	pbr_ceiling ();
 	vec3 color = material_emission (diffuse_sum + specular_sum, v_st);
-	gl_FragColor = fog_apply (vec4 (to_display (color), pbr_alpha * u_alpha));
+	vec4 c = vec4 (to_display (color), pbr_alpha * u_alpha);
+	kp_AlphaTest (c.a);
+	kp_FragColor = kp_Fog (c, v_fog_depth);
 }

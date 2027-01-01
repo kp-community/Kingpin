@@ -1,7 +1,9 @@
 // A shell: its constant colour.
-varying vec4 v_color;
+in vec4 v_color;
+in float v_fog_depth;
 
 void main ()
 {
-	gl_FragColor = fog_apply (v_color);
+	kp_AlphaTest (v_color.a);
+	kp_FragColor = kp_Fog (v_color, v_fog_depth);
 }

@@ -34,6 +34,6 @@ vec3 material_emission (vec3 c, vec2 st)
 {
 	vec3 emc = u_emission;
 	if (u_use_emission_map > 0.5)
-		emc *= texture2D (s_tex3, texture_transform (u_emission_transform, st)).rgb;
+		emc *= texture (s_tex3, texture_transform (u_emission_transform, st)).rgb;
 	return c + emc;
 }

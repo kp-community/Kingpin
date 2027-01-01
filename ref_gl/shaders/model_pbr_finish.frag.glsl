@@ -17,7 +17,7 @@ void pbr_ambient_terms (vec3 n, vec3 v, float occlusion)
 	{
 		vec3 r = reflect (-v, n);
 		vec3 rw = vec3 (dot (u_rotation[0], r), dot (u_rotation[1], r), dot (u_rotation[2], r));
-		envshape = texture2D (s_tex1, vec2 (rw.y * 0.5 + 0.5, 0.5 - rw.z * 0.5), pbr_roughness * u_env_params.z).rgb * u_env_params.y;
+		envshape = texture (s_tex1, vec2 (rw.y * 0.5 + 0.5, 0.5 - rw.z * 0.5), pbr_roughness * u_env_params.z).rgb * u_env_params.y;
 	}
 	specular_sum += (pbr_f0 * ab.x + ab.y) * u_terminator_ambient * envshape * occlusion * u_env_params.x;
 }

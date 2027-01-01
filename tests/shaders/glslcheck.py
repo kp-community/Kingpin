@@ -44,10 +44,10 @@ INTERFACE = re.compile(
     re.MULTILINE,
 )
 INTERPOLATION = {"flat", "noperspective", "centroid"}
-# What gl_program.c's GLP_FmaDefines gives a driver that has fma, as the check compiles it: glslang supports
-# GL_ARB_gpu_shader5 only in part and has no fma before GLSL 4.00, so a macro of the same form stands in for fma and the
-# KP_FMA branches are still compiled.
-FMA = "#define KP_FMA 1\n#define fma(a, b, c) ((a) * (b) + (c))\n"
+# What gl_program.c's GLP_FmaDefines gives a driver that has fma, as the check compiles it: glslang takes the extension
+# line (the model programs need it for "precise") but has no fma before GLSL 4.00, so a macro of the same form stands in
+# for fma and the KP_FMA branches are still compiled.
+FMA = "#extension GL_ARB_gpu_shader5 : enable\n#define KP_FMA 1\n#define fma(a, b, c) ((a) * (b) + (c))\n"
 # a post pass's own fragment text, which a module gives (kppost.h): here the least one, after the pass prelude
 MODULE_FRAGMENT = "void main ()\n{\n\tkp_FragColor = kp_Sample (kp_UV);\n}\n"
 
@@ -118,11 +118,7 @@ MODEL_FLAGS = {
     "PROPS": 4096,
     "DLIGHTS": 8192,
     "GLTF_MATERIAL": 16384,
-    "FMA": 1 << 15,  # not a key bit: the driver has fma, so the fma lines come first (GLP_FmaDefines)
 }
-# What GLP_FmaDefines gives in front of a GLSL 1.20 model program's defines; glslang takes the extension line there,
-# and the model parts need it for "precise".
-MODEL_FMA = "#extension GL_ARB_gpu_shader5 : enable\n#define KP_FMA 1\n"
 
 
 def model_valid(light: str, on: frozenset[str]) -> bool:
@@ -150,8 +146,7 @@ def palette_define(key: int, bit: int) -> str:
 def model_defines(key: int) -> str:
     """gl_rmgpu.c's RMG_ProgramDefines."""
     return (
-        (MODEL_FMA if key & MODEL_FLAGS["FMA"] else "")
-        + ("#define HIGHLIGHT\n" if key & 128 else "")
+        ("#define HIGHLIGHT\n" if key & 128 else "")
         + ("#define ENVIRONMENT\n" if key & 256 else "")
         + ("#define GLTF_MATERIAL\n" if key & 16384 else "")
         + palette_define(key, 1024)
@@ -268,20 +263,18 @@ def pbr_parts(key: int) -> Parts:
 
 
 def pbr_variants() -> tuple[tuple[str, Parts], ...]:
-    """gl_rmgpu.c's RMG_PbrProgram: every combination RMG_PbrKey can give (three frames only without skin), with and
-    without the fma lines."""
+    """gl_rmgpu.c's RMG_PbrProgram: every combination RMG_PbrKey can give (three frames only without skin)."""
     return tuple(
-        (lead + ("#define NORMAL_MAP\n" if key & 4 else "") + palette_define(key, 1), pbr_parts(key))
+        (("#define NORMAL_MAP\n" if key & 4 else "") + palette_define(key, 1), pbr_parts(key))
         for key in range(16)
         if not key & 1 or not key & 2
-        for lead in ("", MODEL_FMA)
     )
 
 
 def parts_program(name: str, variants: tuple[tuple[str, Parts], ...]) -> Program:
-    """A GLSL 1.20 program with the fog part, each of whose variants gives its defines and its part files."""
+    """A GLSL 3.30 program each of whose variants gives its defines and its part files."""
     defines, parts = zip(*variants, strict=True)
-    return Program(name, 120, "", "", fog=True, variants=defines, parts=parts)
+    return Program(name, 330, "", "", fog=False, variants=defines, parts=parts)
 
 
 PROGRAMS = (
