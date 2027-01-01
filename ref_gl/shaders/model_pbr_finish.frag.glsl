@@ -1,12 +1,14 @@
 // The pbr ambient terms and the ceiling on the diffuse light.
 uniform sampler2D s_tex1;
-uniform vec4 u_env_params;	// x environment strength, y 1 / its mean luminance (0: none), z its mip levels - 1 (here), w occlusion strength (model_pbr_occlusion_map)
+// x environment strength, y 1 / its mean luminance (0: none), z its mip levels - 1 (here), w occlusion strength
+// (model_pbr_occlusion_map)
+uniform vec4 u_env_params;
 uniform vec3 u_terminator_ambient;
 uniform vec3 u_rotation[3];
 
-// the ambient terms, with the occlusion (glTF 2.0 3.9.4: the ambient light only); the ambient specular term: the split-sum fit
-// on the ambient level at the terminator, shaped by the environment (env = engine / PATH: the image divided by its mean linear luminance,
-// along the world-space reflection vector by the mapping of the reflection pass, blurred by a LOD bias that grows with roughness; env = none: uniform)
+// The ambient light's diffuse and specular terms, both scaled by the occlusion (glTF 2.0 3.9.4: occlusion dims the ambient light only).
+// The specular term is the split-sum fit on the ambient level at the terminator. With an environment image it is shaped by the image:
+// divided by its mean luminance, looked up along the world-space reflection as the reflection pass does, and blurred more as roughness grows.
 void pbr_ambient_terms (vec3 n, vec3 v, float occlusion)
 {
 	float nv = clamp (dot (n, v), 0.0, 1.0);

@@ -31,7 +31,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SHADERS = ROOT / "ref_gl" / "shaders"
-PALETTE = 64  # RM_PaletteSize's default (ref_gl/gl_rmskel.c), the PAL of a SKIN variant
+PALETTE = 64  # RM_PaletteSize's default (ref_gl/gl_rmskel.c), a skin variant's PALETTE_SIZE
 MAX_DLIGHTS = 32  # ref_gl/ref.h
 CONDITION = re.compile(r"^[ \t]*#[ \t]*(?:el)?if(?:n?def)?\b([^\n]*)", re.MULTILINE)  # what an #if line tests
 DEFINE_NAME = re.compile(r"\b[A-Z][A-Z0-9_]*\b")
@@ -44,10 +44,10 @@ INTERFACE = re.compile(
     re.MULTILINE,
 )
 INTERPOLATION = {"flat", "noperspective", "centroid"}
-# What gl_program.c's GLP_FmaDefines gives a driver that has fma, as the check compiles it: glslang takes the extension
-# line (the model programs need it for "precise") but has no fma before GLSL 4.00, so a macro of the same form stands in
-# for fma and the KP_FMA branches are still compiled.
-FMA = "#extension GL_ARB_gpu_shader5 : enable\n#define KP_FMA 1\n#define fma(a, b, c) ((a) * (b) + (c))\n"
+# What gl_program.c's GLP_FmaDefines gives a driver that has fma, as the check compiles it. The extension line is left
+# out, and two macros stand in for what it adds: fma, and "precise" (the model programs' position results). glslang
+# versions differ in how much of GL_ARB_gpu_shader5 they take in GLSL 3.30. The KP_FMA branches are still compiled.
+FMA = "#define KP_FMA 1\n#define fma(a, b, c) ((a) * (b) + (c))\n#define precise\n"
 # a post pass's own fragment text, which a module gives (kppost.h): here the least one, after the pass prelude
 MODULE_FRAGMENT = "void main ()\n{\n\tkp_FragColor = kp_Sample (kp_UV);\n}\n"
 
@@ -166,8 +166,8 @@ def pose_part(skin: int, three_frames: int) -> str:
     return POSE_PARTS[2 if skin else 1 if three_frames else 0]
 
 
-def pose_parts(key: int, props: int) -> list[str]:
-    """gl_rmgpu.c's RMG_PoseParts."""
+def position_parts(key: int, props: int) -> list[str]:
+    """gl_rmgpu.c's RMG_PositionParts."""
     return [
         "model_inputs.vert",
         pose_part(key & 1024, key & 2048),
@@ -179,7 +179,7 @@ def pose_parts(key: int, props: int) -> list[str]:
 def surface_vertex_parts(key: int) -> list[str]:
     """RMG_SurfaceVertexParts."""
     light = key & 3
-    parts = pose_parts(key, (key >> 12) & 1)
+    parts = position_parts(key, (key >> 12) & 1)
     if light in (0, 3):
         parts.append("model_light_smooth_term.vert")
     parts.append(LIGHT_PARTS[light])
@@ -208,7 +208,7 @@ def model_parts(key: int) -> Parts:
     shell's), else bit 2 the shell kind."""
     if key & 0x60:
         shadow = ("model_shadow_md2", "model_shadow_mdx", "model_shadow_mdx_directional")[((key >> 5) & 3) - 1]
-        return (*pose_parts(key, 0), shadow + ".vert", "model_shadow.vert"), ("model_shadow.frag",)
+        return (*position_parts(key, 0), shadow + ".vert", "model_shadow.vert"), ("model_shadow.frag",)
     if key & 4:
         return (*surface_vertex_parts(key), "model_surface.vert"), ("model_shell.frag",)
     return (*surface_vertex_parts(key), "model_surface.vert"), (*surface_fragment_parts(key), "model_surface.frag")
@@ -246,7 +246,7 @@ def model_variants() -> tuple[tuple[str, Parts], ...]:
 
 def pbr_parts(key: int) -> Parts:
     """gl_rmgpu.c's RMG_PbrProgramParts."""
-    vert = ["model_inputs.vert", pose_part(key & 1, key & 2)] + (["model_pbr_tangent.vert"] if key & 4 else [])
+    vert = ["model_inputs.vert", pose_part(key & 1, key & 2)] + (["model_pbr_normal_map.vert"] if key & 4 else [])
     frag = [
         "model_texture_transform.frag",
         "model_color_space.frag",
@@ -273,8 +273,8 @@ def pbr_variants() -> tuple[tuple[str, Parts], ...]:
 
 def parts_program(name: str, variants: tuple[tuple[str, Parts], ...]) -> Program:
     """A GLSL 3.30 program each of whose variants gives its defines and its part files."""
-    defines, parts = zip(*variants, strict=True)
-    return Program(name, 330, "", "", fog=False, variants=defines, parts=parts)
+    define_lines, parts = zip(*variants, strict=True)
+    return Program(name, 330, "", "", fog=False, variants=define_lines, parts=parts)
 
 
 PROGRAMS = (

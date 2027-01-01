@@ -1,4 +1,4 @@
-// A shell: its constant colour.
+// A shell: the vertex colour, with no texture.
 in vec4 v_color;
 in float v_fog_depth;
 

@@ -1,4 +1,6 @@
-// The sRGB decode (IEC 61966-2-1), continued above 1 by its power segment
+// Colour space: sRGB to linear light and back.
+
+// the sRGB decode (IEC 61966-2-1), continued above 1 by its power segment
 vec3 to_linear (vec3 x)
 {
 	vec3 lo = x / 12.92;

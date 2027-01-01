@@ -18,7 +18,8 @@ void pose_begin ()
 
 vec3 pose_position ()
 {
-	PRECISE vec3 pos = kp_Position * u_frame_scale + a_old_position.xyz * u_old_frame_scale + a_third_position.xyz * u_third_frame_scale + u_frame_offset;
+	PRECISE vec3 pos = kp_Position * u_frame_scale + a_old_position.xyz * u_old_frame_scale
+		+ a_third_position.xyz * u_third_frame_scale + u_frame_offset;
 	return pos;
 }
 
@@ -35,7 +36,8 @@ vec3 pose_shell_normal ()
 
 vec3 pose_world_normal ()
 {
-	return to_world_axes (a_normal.xyz) * u_normal_weights.x + to_world_axes (a_old_normal.xyz) * u_normal_weights.y + to_world_axes (a_third_normal.xyz) * u_normal_weights.z;
+	return to_world_axes (a_normal.xyz) * u_normal_weights.x + to_world_axes (a_old_normal.xyz) * u_normal_weights.y
+		+ to_world_axes (a_third_normal.xyz) * u_normal_weights.z;
 }
 
 #ifdef NORMAL_MAP

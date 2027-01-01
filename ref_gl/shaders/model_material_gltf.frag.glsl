@@ -1,4 +1,4 @@
-// Material: a glTF one; texture transforms, the facing of the face, emission.
+// Material: glTF. Its texture transforms, which side of a face is its front, and its emission.
 uniform sampler2D s_tex3;
 uniform vec3 u_base_transform[2];
 uniform vec3 u_metal_transform[2];

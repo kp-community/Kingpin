@@ -24,12 +24,11 @@ See the GNU General Public License for more details.
  *         (directional lighting, reflection, shell); a model never drawn that way never pays for it
  * The frame and the old frame are the same buffer bound twice at two offsets (GLA_POSITION / GLA_POSITION_OLD).
  *
- * Programs: a variant's stages are put together from the part files shaders/model_*.glsl, one alternative of one feature per file,
- * chosen by the variant key (no run-time branching on the entity, no dynamic loops; the only non-constant indexing is of uniform arrays).
- * A stage ends with the main of its program kind: a lit model, a shell, a planar shadow, or the pbr program. The programs are GLSL 3.30
- * and take the position, the fog and the alpha test from the prelude's kp_ functions. Every kind poses with the same expressions and
- * computes the position as written ("precise", where the driver has GL_ARB_gpu_shader5), so the reflection pass and the skin pass of a
- * reflective model draw at equal depth (GL_LEQUAL) and agree to the bit. Blending and depth state stay fixed-function.
+ * Programs: each stage of a variant is a list of part files (shaders/model_*.glsl), one alternative of one feature per file, chosen by
+ * the variant key and ending with the main of its program kind: a lit model, a shell, a planar shadow, or the pbr program. The
+ * programs are GLSL 3.30 and take the position, the fog and the alpha test from the prelude's kp_ functions. Every kind poses with
+ * the same part, so a pass drawn over a model at equal depth (the reflection pass, GL_LEQUAL) gets the position of the draw under
+ * it; model_inputs.vert.glsl says how that is kept exact. Blending and depth state are GL state the caller sets (gl_rmdraw.c).
  * The draw sets a program's uniforms from an rmg_draw_t, one function per feature.
  */
 #define R_LOG_AREA	LA_MODEL		// this file's prints are in this log area (R_Printf, gl_local.h)
@@ -87,7 +86,7 @@ typedef struct
 	int			frame_scale, old_frame_scale, third_frame_scale, frame_offset, backlerp, normal_weights, joints;
 } rmg_pose_handles_t;
 
-// a handle field of a struct and the uniform it holds: "u_" and the field's name
+// a handle field of a program's struct and the name of its uniform: "u_" and the field's name
 typedef struct
 {
 	const char	*name;
@@ -106,7 +105,7 @@ static const rmg_handle_name_t rmg_pose_names[] =
 typedef struct
 {
 	glprog_t	prog;
-	int			built, failed;
+	int			built;
 	rmg_pose_handles_t	pose;
 	int			shade, alpha, use_texture, shadedots, light_vectors, light_colors, post_floor, post_dlight, post_options;
 	int			smooth_light_direction, back_shade;
@@ -136,7 +135,7 @@ static const rmg_handle_name_t rmg_prog_names[] =
 
 _Static_assert (GLA_POSITION == 0 && GLA_POSITION_OLD == 1 && GLA_NORMAL == 2 && GLA_NORMAL_OLD == 3 && GLA_TEXCOORD0 == 4
 	&& GLA_JOINTS == 7 && GLA_WEIGHTS == 8 && GLA_MISC == 9 && GLA_POSITION_3 == 10 && GLA_NORMAL_3 == 11 && GLA_TANGENT == 12
-	&& GLA_TANGENT_OLD == 13 && GLA_TANGENT_3 == 14, "the model programs' attribute locations are these numbers");
+	&& GLA_TANGENT_OLD == 13 && GLA_TANGENT_3 == 14, "the model part files give their inputs these locations");
 
 #define RMG_NUM_VARIANTS	32768
 static rmg_prog_t	*rmg_progs[RMG_NUM_VARIANTS];
@@ -193,14 +192,15 @@ static const rmg_part_t rmg_props_fs[] = { RMG_PART (model_props_default, frag),
 static const rmg_part_t rmg_metal_fs[] = { RMG_PART (model_metal_constant, frag), RMG_PART (model_metal_texture, frag) };
 static const rmg_part_t rmg_highlight_fs = RMG_PART (model_highlight, frag);
 
-// the part of a pose table for a skeletal, three-frame or ordinary pose
+// the pose part: skeletal, three frames, or two frames
 static const rmg_part_t *RMG_PosePart (int skin, int three_frames)
 {
 	return &rmg_pose_vs[skin ? 2 : three_frames ? 1 : 0];
 }
 
-// inputs, pose, property values and placement: the start of every model vertex stage
-static void RMG_PoseParts (int key, int props, rmg_partlist_t *vs)
+// the parts that give a vertex its position, at the start of a surface, shell or shadow vertex stage: inputs, pose,
+// property values and placement
+static void RMG_PositionParts (int key, int props, rmg_partlist_t *vs)
 {
 	RMG_AddPart (vs, &rmg_inputs_vs);
 	RMG_AddPart (vs, RMG_PosePart (key & 1024, key & 2048));
@@ -212,7 +212,7 @@ static void RMG_SurfaceVertexParts (int key, rmg_partlist_t *vs)
 {
 	int		light = key & 3;
 
-	RMG_PoseParts (key, (key >> 12) & 1, vs);
+	RMG_PositionParts (key, (key >> 12) & 1, vs);
 	if (light == RMG_LIGHT_BASE || light == RMG_LIGHT_SMOOTH)
 		RMG_AddPart (vs, &rmg_smooth_term_vs);
 	RMG_AddPart (vs, &rmg_light_vs[light]);
@@ -227,7 +227,7 @@ static void RMG_SurfaceVertexParts (int key, rmg_partlist_t *vs)
 // a planar shadow takes the default property values, whatever the key says
 static void RMG_ShadowVertexParts (int key, rmg_partlist_t *vs)
 {
-	RMG_PoseParts (key, 0, vs);
+	RMG_PositionParts (key, 0, vs);
 	RMG_AddPart (vs, &rmg_shadow_vs[((key >> 5) & 3) - 1]);
 }
 
@@ -311,14 +311,15 @@ static void RMG_PrintParts (const char *name, const char *stage, const rmg_partl
 	R_Printf (PRINT_ALL, "%s\n", line);
 }
 
-// builds a program from its stages' parts; on failure the log names the parts in order
-static qboolean RMG_BuildProgram (glprog_t *gp, const char *name, const rmg_partlist_t *vs, const rmg_partlist_t *fs, const char *defs)
+// builds a program from its stages' parts. A failure prints the parts in order and is fatal
+static void RMG_BuildProgram (glprog_t *gp, const char *name, const rmg_partlist_t *vs, const rmg_partlist_t *fs, const char *defs)
 {
+	RMG_Late ("program", name);
 	if (GLP_Build330Parts (gp, name, vs->text, fs->text, defs))
-		return true;
+		return;
 	RMG_PrintParts (name, "vertex", vs);
 	RMG_PrintParts (name, "fragment", fs);
-	return false;
+	ri.Sys_Error (ERR_FATAL, "model shader variant %s failed to build (see the log above)", name);
 }
 
 // the handles of the uniforms the table names (-1: this variant has none by that name)
@@ -346,18 +347,10 @@ static rmg_prog_t *RMG_Program (int key)
 		p = rmg_progs[key] = (rmg_prog_t *)R_Calloc (1, sizeof (*p), "RMG_Program");
 	if (p->built)
 		return p;
-	if (p->failed)
-		return NULL;
 	RMG_ProgramParts (key, &vs, &fs);
 	RMG_ProgramDefines (key, defs, sizeof (defs));
 	sprintf (name, "rm_%02x", key);
-	RMG_Late ("program", name);
-	if (!RMG_BuildProgram (&p->prog, name, &vs, &fs, defs))
-	{
-		p->failed = 1;
-		ri.Sys_Error (ERR_FATAL, "model shader variant %s failed to build (see the log above)", name);
-		return NULL;
-	}
+	RMG_BuildProgram (&p->prog, name, &vs, &fs, defs);
 	RMG_ProgramHandles (p);
 	p->dots_loaded = NULL;
 	p->built = 1;
@@ -814,14 +807,13 @@ static void RMG_SetStreams (void)
 }
 
 //=============================================================================
-// the pbr programs (materials with shading = pbr): their own table of part lists, since the model key's 15 bits are all used. Their lights
-// arrive as uniforms from RM_PbrLights (gl_rmdraw.c). They shade per pixel in linear light, encode the result to sRGB and apply the
-// shared fog; blending stays fixed-function.
+// the pbr programs (materials with shading = pbr): 16 variants with their own key and part lists. Their lights arrive as uniforms
+// from RM_PbrLights (gl_rmdraw.c). They shade per pixel in linear light, encode the result to sRGB and apply the prelude's fog.
 
 typedef struct rmg_pbrprog_s
 {
 	glprog_t	prog;
-	int			built, failed;
+	int			built;
 	rmg_pose_handles_t	pose;
 	int			alpha, front_face, eye, base_factor, pbr_factors, emission, use_emission_map;
 	int			base_transform, metal_transform, normal_transform, emission_transform, occlusion_transform;
@@ -853,7 +845,7 @@ static int RMG_PbrKey (const rmg_draw_t *d)
 	return (d->skin ? 1 : 0) | ((d->blend3 && !d->skin) ? 2 : 0) | (d->pbr_nmap ? 4 : 0) | (d->pbr_occ ? 8 : 0);
 }
 
-static const rmg_part_t rmg_pbr_tangent_vs = RMG_PART (model_pbr_tangent, vert);
+static const rmg_part_t rmg_pbr_normal_map_vs = RMG_PART (model_pbr_normal_map, vert);
 static const rmg_part_t rmg_pbr_main_vs = RMG_PART (model_pbr, vert);
 static const rmg_part_t rmg_color_space_fs = RMG_PART (model_color_space, frag);
 static const rmg_part_t rmg_pbr_surface_fs = RMG_PART (model_pbr_surface, frag);
@@ -871,7 +863,7 @@ static void RMG_PbrProgramParts (int key, rmg_partlist_t *vs, rmg_partlist_t *fs
 	RMG_AddPart (vs, &rmg_inputs_vs);
 	RMG_AddPart (vs, RMG_PosePart (key & 1, key & 2));
 	if (key & 4)
-		RMG_AddPart (vs, &rmg_pbr_tangent_vs);
+		RMG_AddPart (vs, &rmg_pbr_normal_map_vs);
 	RMG_AddPart (vs, &rmg_pbr_main_vs);
 
 	RMG_AddPart (fs, &rmg_texture_transform_fs);
@@ -903,18 +895,10 @@ static rmg_pbrprog_t *RMG_PbrProgram (int key)
 
 	if (p->built)
 		return p;
-	if (p->failed)
-		return NULL;
 	RMG_PbrProgramParts (key, &vs, &fs);
 	RMG_PbrProgramDefines (key, defs, sizeof (defs));
 	sprintf (name, "rm_pbr_%x", key);
-	RMG_Late ("program", name);
-	if (!RMG_BuildProgram (&p->prog, name, &vs, &fs, defs))
-	{
-		p->failed = 1;
-		ri.Sys_Error (ERR_FATAL, "model shader variant %s failed to build (see the log above)", name);
-		return NULL;
-	}
+	RMG_BuildProgram (&p->prog, name, &vs, &fs, defs);
 	RMG_FillHandles (&p->prog, &p->pose, rmg_pose_names, (int)(sizeof (rmg_pose_names) / sizeof (rmg_pose_names[0])));
 	RMG_FillHandles (&p->prog, p, rmg_pbr_names, (int)(sizeof (rmg_pbr_names) / sizeof (rmg_pbr_names[0])));
 	p->built = 1;
@@ -1024,7 +1008,7 @@ static void RMG_HighlightUniforms (rmg_prog_t *p, const rmg_draw_t *d)
 		GL_BindUnit (1, d->env->texnum);
 }
 
-// the skin texture, and a glTF material's texture transforms and emission
+// the draw's alpha and whether it samples the skin; then a glTF material's texture transforms, emission and front face
 static void RMG_MaterialUniforms (rmg_prog_t *p, const rmg_draw_t *d)
 {
 	glprog_t	*gp = &p->prog;
@@ -1243,16 +1227,16 @@ void RMG_SetPalette (const rmg_draw_t *d, int palette)
 	int				i, n;
 
 	glprog_t		*gp = RMG_BoundProgram ();
-	int				bones = rmg_cur.pbrprog ? rmg_cur.pbrprog->pose.joints : rmg_cur.prog ? rmg_cur.prog->pose.joints : -1;
+	int				joints = rmg_cur.pbrprog ? rmg_cur.pbrprog->pose.joints : rmg_cur.prog ? rmg_cur.prog->pose.joints : -1;
 
-	if (!sk || !gp || bones < 0 || palette < 0 || palette >= sk->num_palettes)
+	if (!sk || !gp || joints < 0 || palette < 0 || palette >= sk->num_palettes)
 		return;
 	n = sk->pal_count[palette];
 	if (n > RM_PaletteSize ())			// the size u_joints was built with
 		n = RM_PaletteSize ();
 	for (i = 0; i < n; i++)
 		memcpy (rows + i * 12, d->mats + sk->pal_joints[sk->pal_first[palette] + i] * 12, 12 * sizeof(float));
-	GLP_Set4fvN (gp, bones, n * 3, rows);
+	GLP_Set4fvN (gp, joints, n * 3, rows);
 }
 
 void RMG_DrawRun (const rmodel_t *rm, int first_index, int num_indexes)

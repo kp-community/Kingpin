@@ -1,6 +1,9 @@
-// What every model vertex program reads: the posed vertex streams and the entity's orientation, and two helpers.
-// Where the driver has GL_ARB_gpu_shader5 (GLP_FmaDefines), a vertex's position is computed as written, with no
-// reordering, so that every program puts the same vertex on the same pixel.
+// What every model vertex stage starts with: the old position and the normal streams, the entity's orientation, two
+// helpers, and PRECISE.
+// PRECISE goes on the variable that holds a position result (the pose's, the shell's, the shadow's). It is "precise"
+// where the driver has GL_ARB_gpu_shader5 (KP_FMA): the position is then computed exactly as written, so every program
+// of a model puts a vertex at the same place and depth. Without the extension it is empty, and the prelude's
+// "invariant gl_Position" alone keeps the programs equal.
 #ifdef KP_FMA
 #define PRECISE precise
 #else

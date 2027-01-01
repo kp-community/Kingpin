@@ -1,4 +1,5 @@
-// Lighting: the shade scaled by the shadedots table's entry for the vertex's normal index; the back face uses the smooth light.
+// Lighting: the shade scaled by the shadedots table's entry for the vertex's normal index;
+// the back face uses the smooth light.
 uniform vec3 u_shade;
 uniform vec4 u_shadedots[64];
 uniform vec3 u_smooth_light_direction;
