@@ -19,6 +19,7 @@ See the GNU General Public License for more details.
 #include <math.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 #include "gl_rlightcore.h"
 
@@ -114,4 +115,18 @@ void RL_LightAt (const rlights_t *set, int index, rlight_t *light)
 
 	memset (light, 0, sizeof (*light));
 	memcpy (light, (const unsigned char *)set->lights + (size_t)index * (size_t)set->light_size, have);
+}
+
+void *RL_Grow (void *array, int *room, int count, size_t size)
+{
+	void	*grown;
+
+	if (count <= *room)
+		return array;
+	if ((size_t)count > SIZE_MAX / size)
+		return NULL;
+	grown = realloc (array, (size_t)count * size);
+	if (grown)
+		*room = count;
+	return grown;
 }

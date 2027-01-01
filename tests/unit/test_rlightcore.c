@@ -18,9 +18,11 @@ See the GNU General Public License for more details.
 //                   arrays, keys, a valid set
 //   RL_LightValid   kind, flags, each number's range and finiteness, axes, holder, flare   light_*
 //   RL_LightAt      a stride past the record, a record that ends at flare_origin           light_at_*
+//   RL_Grow         a count of 0 with no array, growing, a count too large for memory      grow_*
 #include <math.h>
 #include <stddef.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
 #include "acutest.h"
 #include "../../ref_gl/gl_rlightcore.h"
@@ -376,6 +378,44 @@ static void test_light_at_short (void)
 		TEST_CHECK_ (((unsigned char *)&got)[i] == 0, "byte %d", i);
 }
 
+// a set with no lights or no keys needs no array: the room is enough although the answer is NULL
+static void test_grow_empty (void)
+{
+	int		room = 0;
+
+	TEST_CHECK (RL_Grow (NULL, &room, 0, sizeof (int)) == NULL);
+	TEST_CHECK (room == 0);
+}
+
+// growing keeps the entries and raises the room; a smaller count keeps the same array
+static void test_grow_keeps (void)
+{
+	int		room = 0, *array, *again;
+
+	array = RL_Grow (NULL, &room, 2, sizeof (int));
+	TEST_ASSERT (array != NULL);
+	TEST_CHECK (room == 2);
+	array[0] = 7;
+	array[1] = 9;
+	array = RL_Grow (array, &room, 5, sizeof (int));
+	TEST_ASSERT (array != NULL);
+	TEST_CHECK (room == 5);
+	TEST_CHECK (array[0] == 7 && array[1] == 9);
+	again = RL_Grow (array, &room, 3, sizeof (int));
+	TEST_CHECK (again == array);
+	TEST_CHECK (room == 5);
+	free (array);
+}
+
+// a count whose bytes pass SIZE_MAX: NULL, with the room left below the count
+static void test_grow_too_large (void)
+{
+	int		room = 0;
+
+	TEST_CHECK (RL_Grow (NULL, &room, 4, SIZE_MAX / 2) == NULL);
+	TEST_CHECK (room == 0);
+}
+
 TEST_LIST = {
 	{ "set_valid", test_set_valid },
 	{ "set_size", test_set_size },
@@ -394,5 +434,8 @@ TEST_LIST = {
 	{ "light_flare", test_light_flare },
 	{ "light_at_stride", test_light_at_stride },
 	{ "light_at_short", test_light_at_short },
+	{ "grow_empty", test_grow_empty },
+	{ "grow_keeps", test_grow_keeps },
+	{ "grow_too_large", test_grow_too_large },
 	{ NULL, NULL }
 };

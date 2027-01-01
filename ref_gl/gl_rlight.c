@@ -62,21 +62,6 @@ static void Light_Print (int which, int index, const char *why)
 		RLOGF (LA_RENDER, LL_DEBUG, "lights: light %d: %s\n", index, why);
 }
 
-// array, or a larger copy of it, holding count entries of size bytes each; *room is how many it holds. NULL, with the
-// array kept as it was, when there is no memory
-static void *Light_Grow (void *array, int *room, int count, size_t size)
-{
-	void	*grown;
-
-	if (count <= *room)
-		return array;
-	if ((size_t)count > SIZE_MAX / size)
-		return NULL;
-	grown = realloc (array, (size_t)count * size);
-	if (grown)
-		*room = count;
-	return grown;
-}
 
 // 1 when light number index is kept. A point light's cookie is cleared, since nothing checks it, and so is a cookie
 // packed with the small pictures, which a spot cannot use: it is drawn as a round spot. A refused light's reason is
@@ -124,13 +109,13 @@ int R_SetLights (const rlights_t *lights)
 		Light_Print ((int)why, -1, rl_reason_text[why]);
 		return RLIGHTS_REFUSED;
 	}
-	grown_lights = Light_Grow (s_lights, &s_lights_room, lights->count, sizeof (*s_lights));
+	grown_lights = RL_Grow (s_lights, &s_lights_room, lights->count, sizeof (*s_lights));
 	if (grown_lights)
 		s_lights = grown_lights;
-	grown_keys = Light_Grow (s_keys, &s_keys_room, lights->num_keys, sizeof (*s_keys));
+	grown_keys = RL_Grow (s_keys, &s_keys_room, lights->num_keys, sizeof (*s_keys));
 	if (grown_keys)
 		s_keys = grown_keys;
-	if (!grown_lights || !grown_keys)
+	if (s_lights_room < lights->count || s_keys_room < lights->num_keys)
 	{
 		Light_Print (LIGHT_LOG_MEMORY, -1, "no memory");
 		return RLIGHTS_REFUSED;

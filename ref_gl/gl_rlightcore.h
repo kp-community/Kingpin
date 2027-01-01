@@ -49,5 +49,8 @@ rl_reason_t	RL_Check (const rlights_t *set);
 int			RL_LightValid (const rlight_t *light, rl_reason_t *reason);
 // copies record number index of a set RL_Check passed into *light; members the host's record does not have are 0
 void		RL_LightAt (const rlights_t *set, int index, rlight_t *light);
+// array (*room entries of size bytes; NULL at first), or a larger copy of it holding count entries. With no memory:
+// NULL, the array kept as it was and *room unchanged, so *room below count is the failure, not a NULL answer
+void		*RL_Grow (void *array, int *room, int count, size_t size);
 
 #endif
