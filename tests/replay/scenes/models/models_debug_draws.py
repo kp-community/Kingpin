@@ -10,17 +10,17 @@
 # MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 #
 from gen.scene import IDENTITY, RPOSE_HANDLE, Entity, PoseRequest, Scene, View, turn
-from scenes.common import EYE, RF_TRANSLUCENT, caption, room, scene
+from scenes.common import BELOW_CAPTION, EYE, RF_TRANSLUCENT, caption, room, scene
 from scenes.models.models_gltf_features import FOG
 
 
-@scene("picture", [2, 4, 6, 8, 10, 12, 14])
+@scene("picture", [2, 4, 6, 8, 10, 12, 14, 16], differ=[(14, 16, BELOW_CAPTION)])
 def models_debug_draws(s: Scene) -> None:
     """r_showbbox 1 over a model of two objects drawn opaque with its top object hidden, translucent and posed; the
     null model (the marker of a model that does not exist) opaque and translucent; models listed right after a brush
     entity and right after a null model; r_debug_lighting 1; a reflective model near the eye and far from it (its sight
     line per vertex, then per entity); a null model and a translucent model with boxes under the water of a map overlay
-    (drawn between its translucent surfaces); and the null model with boxes in fog"""
+    (drawn between its translucent surfaces); and the null model with boxes in fog, then without the boxes"""
     door, two, bar, metal, pair = room(
         s,
         "gen_ovl_rw",
@@ -97,3 +97,6 @@ def models_debug_draws(s: Scene) -> None:
     ]
     for _ in range(2):
         s.frame(EYE, fog, twod=caption("in fog: null model, opaque | translucent; boxes, top hidden | translucent"))
+    s.cvar("r_showbbox", "0")
+    for _ in range(2):
+        s.frame(EYE, fog, twod=caption("in fog, r_showbbox 0: the same without the boxes"))
