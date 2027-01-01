@@ -30,10 +30,10 @@ def retail_lights_flashlight(s: Scene) -> None:
     ahead = view_direction(VIEW)
     at = hand(VIEW)
     aim = tuple(a + 300.0 * d for a, d in zip(at, ahead, strict=True))
-    flashlight = spot(at, aim, (1.0, 0.95, 0.85), 600.0, (40.0, 20.0), flags=RLIGHT_SHADOWS, beam=0.5)
+    flashlight = spot(at, aim, (2.5, 2.4, 2.1), 600.0, (56.0, 28.0), flags=RLIGHT_SHADOWS, beam=0.5)
     s.frame(
         VIEW,
-        twod=caption("a flashlight: its pool and its shadows on the pillars"),
+        twod=caption("a flashlight: its pool on the floor, the pillar and the wall lit"),
         shot=True,
         lights=([flashlight], []),
     )

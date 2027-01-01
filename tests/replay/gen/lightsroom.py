@@ -223,8 +223,10 @@ def show(
     styles: Mapping[int, Colour] | None = None,
     rdflags: int = 0,
     worldmodel: bool = True,
+    under: Sequence[str] = (),
 ) -> None:
-    """one shot of the scene: the frame with its caption, sending SetLights inside it when there are lights"""
+    """one shot of the scene: the frame with its caption, sending SetLights inside it when there are lights; under:
+    2D calls drawn before the view, for a view that does not draw the whole screen"""
     s.frame(
         view or VIEW,
         ents,
@@ -235,4 +237,5 @@ def show(
         styles=PATCH_OFF if styles is None else styles,
         rdflags=rdflags,
         worldmodel=worldmodel,
+        extra_calls=under,
     )

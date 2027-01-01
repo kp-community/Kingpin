@@ -44,11 +44,11 @@ AWAY: View = {"org": EYE, "ang": (10, 90, 0)}  # looking along +y: a model at x 
 )
 def lights_refused(s: Scene) -> None:
     """gen_lights, what the renderer does not draw and survives. 1: no set. 2: a spot and a red point light. 3: a set
-    the renderer refuses (a count below 0) with a frame after it: the picture of 1. 4: the set of 2 with r_lights 0:
-    the picture of 1. 5: a bad light (range 0) between the two good ones: the picture of 2. 6: a light behind the
-    view: no pass, the picture of 1. 7: a view with RDF_NOWORLDMODELALPHA and a kept set (the inventory's view
-    over the 2D screen): the renderer draws no map and clears no colour, so the picture is what the screen held
-    before; the count shows no pass. 8: a view with no map (RDF_NOWORLDMODEL) and a kept set (not a world frame, so no
+    the renderer refuses (a count below 0) with a frame after it: the picture of 1. 4: the set of 2 with r_lights 0: the
+    picture of 1. 5: a bad light (range 0) between the two good ones: the picture of 2. 6: a light behind the view: no
+    pass, the picture of 1. 7: a view with RDF_NOWORLDMODELALPHA and a kept set (the inventory's view over the 2D
+    screen), drawn over a 2D fill of the screen: the renderer draws no map and clears no colour, so the picture is the
+    fill; the count shows no pass. 8: a view with no map (RDF_NOWORLDMODEL) and a kept set (not a world frame, so no
     count). 9: a model whose frame is out of range, in a shadowed spot. 10: the same model out of the camera's view,
     inside the spot's cone. 11: a model at the origin of a shadowed spot (inside the light). None of 8 to 11 is an
     error. The frame numbers of the counts and the pairs are one past the numbers here (frame 1 is the warm-up)"""
@@ -63,7 +63,7 @@ def lights_refused(s: Scene) -> None:
     bad = point((300.0, 256.0, 60.0), WHITE, 0.0)
     show(s, "a bad light among good ones: as the second", [GOOD[0], bad, GOOD[1]])
     show(s, "behind the view: no pass", [point((10.0, 256.0, 80.0), WHITE, 5.0)])
-    show(s, "RDF_NOWORLDMODELALPHA with a set", GOOD, rdflags=RDF_NOWORLDMODELALPHA)
+    show(s, "RDF_NOWORLDMODELALPHA with a set", GOOD, rdflags=RDF_NOWORLDMODELALPHA, under=["DrawFill 0 0 640 480 4"])
     show(s, "no map with a set", GOOD, worldmodel=False)
     shadowed = spot((160.0, 256.0, 160.0), (260.0, 256.0, 0.0), WHITE, 400.0, (80.0, 40.0), flags=RLIGHT_SHADOWS)
     off: Entity = {"model": box, "origin": (220.0, 256.0, 0.0), "frame": 5000, "oldframe": 5000}
