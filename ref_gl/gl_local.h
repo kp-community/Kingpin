@@ -335,6 +335,7 @@ int GL_NewTexture (void);
 void GL_DeleteTexture (int texnum);
 void GL_TexEnv( GLenum value );
 void GL_TexSwizzle (const GLint rgba[4]);	// sets the bound texture's GL_TEXTURE_SWIZZLE_RGBA
+void GL_SetFilter (int min, int mag);	// sets the bound texture's filters and the anisotropy those filters allow
 image_t *GL_LoadEmbedded (char *name, const byte *data, int len);
 image_t *GL_LoadEmbeddedData (char *name, const byte *data, int len);
 // an embedded glTF image with its material's options. data NULL: a 4 x 4 image of the colour mul (the factor-only base colour)
