@@ -275,15 +275,6 @@ void GLV_FrameTarget (glvtarget_t *t)
 	t->stencil_once = false;
 }
 
-// the target in force: the one GLV_SetTarget was given, else the frame's own
-static void Current_Target (glvtarget_t *t)
-{
-	if (target_set)
-		*t = target_gl;
-	else
-		GLV_FrameTarget (t);
-}
-
 // Flushes the queue, then sets the depth range, colour mask and stencil test where they differ from what was last set.
 void GLV_SetTarget (const glvtarget_t *t)
 {
@@ -496,6 +487,15 @@ static void Audit_Textures (const char *where)
 		Com_sprintf (state, sizeof (state), "the texture on unit %i", u);
 		Audit_Int (where, state, names[u], gl_state.currenttextures[u]);
 	}
+}
+
+// the target in force: the one GLV_SetTarget was given, else the frame's own
+static void Current_Target (glvtarget_t *t)
+{
+	if (target_set)
+		*t = target_gl;
+	else
+		GLV_FrameTarget (t);
 }
 
 // Where the draw lands: the framebuffer GLT_Bind left bound, with the viewport and blend function the renderer set, and
