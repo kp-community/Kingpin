@@ -140,13 +140,29 @@ _Static_assert (GLA_POSITION == 0 && GLA_POSITION_OLD == 1 && GLA_NORMAL == 2 &&
 #define RMG_NUM_VARIANTS	32768
 static rmg_prog_t	*rmg_progs[RMG_NUM_VARIANTS];
 
-// variant key: bits 0-1 light, 2 shell, 3 refl, 4 refl_vlos, 5-6 shadow, 7 highlight, 8 env (highlight 2), 9 metallicRoughness texture, 10 skin, 11 three_frames,
-// 12 props (property values that differ from the compiled-in literals, as uniforms), 13 per-vertex dynamic lights (with props),
-// 14 gltf_material (double-sided lighting, emission, texture transforms; lit pass-0 draws only)
+// the variant key's bits
+enum
+{
+	RMG_KEY_LIGHT = 3,					// RMG_LIGHT_*
+	RMG_KEY_SHELL = 4, RMG_KEY_REFLECTION = 8, RMG_KEY_SIGHT_PER_VERTEX = 16,
+	RMG_KEY_SHADOW_SHIFT = 5, RMG_KEY_SHADOW = 3 << RMG_KEY_SHADOW_SHIFT,	// 1 MD2, 2 MDX, 3 MDX directional
+	RMG_KEY_HIGHLIGHT = 128, RMG_KEY_ENVIRONMENT = 256, RMG_KEY_METAL_TEXTURE = 512,
+	RMG_KEY_SKIN = 1024, RMG_KEY_THREE_FRAMES = 2048, RMG_KEY_PROPS = 4096, RMG_KEY_DLIGHTS = 8192,
+	RMG_KEY_GLTF_MATERIAL = 16384
+};
+
+// the variant a draw needs; a shadow draw takes no highlight, property values, dynamic lights or glTF material
 static int RMG_Key (const rmg_draw_t *d)
 {
-	return (d->light & 3) | (d->shell ? 4 : 0) | (d->refl ? 8 : 0) | (d->refl_vlos ? 16 : 0) | ((d->shadow & 3) << 5) | ((d->highlight && !d->shadow) ? 128 : 0) | ((d->highlight == 2 && !d->shadow) ? 256 : 0) | ((d->highlight && d->mr && !d->shadow) ? 512 : 0) | (d->skin ? 1024 : 0) | ((d->three_frames && !d->skin) ? 2048 : 0)
-		| ((d->props && !d->shadow) ? 4096 : 0) | ((d->props && d->dlights && !d->shadow && !d->shell) ? 8192 : 0) | ((d->gltf_material && !d->shadow && !d->shell && !d->refl) ? 16384 : 0);
+	const int	surface = !d->shadow;
+
+	return (d->light & RMG_KEY_LIGHT) | (d->shell ? RMG_KEY_SHELL : 0) | (d->refl ? RMG_KEY_REFLECTION : 0)
+		| (d->refl_vlos ? RMG_KEY_SIGHT_PER_VERTEX : 0) | ((d->shadow << RMG_KEY_SHADOW_SHIFT) & RMG_KEY_SHADOW)
+		| ((d->highlight && surface) ? RMG_KEY_HIGHLIGHT : 0) | ((d->highlight == 2 && surface) ? RMG_KEY_ENVIRONMENT : 0)
+		| ((d->highlight && d->mr && surface) ? RMG_KEY_METAL_TEXTURE : 0) | (d->skin ? RMG_KEY_SKIN : 0)
+		| ((d->three_frames && !d->skin) ? RMG_KEY_THREE_FRAMES : 0) | ((d->props && surface) ? RMG_KEY_PROPS : 0)
+		| ((d->props && d->dlights && surface && !d->shell) ? RMG_KEY_DLIGHTS : 0)
+		| ((d->gltf_material && surface && !d->shell && !d->refl) ? RMG_KEY_GLTF_MATERIAL : 0);
 }
 
 // a part file's name (for the log) and its source
@@ -167,7 +183,10 @@ typedef struct
 static void RMG_AddPart (rmg_partlist_t *list, const rmg_part_t *part)
 {
 	if (list->count == GLP_MAX_PARTS)
+	{
+		ri.Sys_Error (ERR_FATAL, "RMG_AddPart: more than %d parts in a stage (%s)", GLP_MAX_PARTS, part->name);
 		return;
+	}
 	list->text[list->count] = part->text;
 	list->name[list->count] = part->name;
 	list->text[++list->count] = NULL;
@@ -191,6 +210,7 @@ static const rmg_part_t rmg_material_fs[] = { RMG_PART (model_material_plain, fr
 static const rmg_part_t rmg_props_fs[] = { RMG_PART (model_props_default, frag), RMG_PART (model_props_uniform, frag) };
 static const rmg_part_t rmg_metal_fs[] = { RMG_PART (model_metal_constant, frag), RMG_PART (model_metal_texture, frag) };
 static const rmg_part_t rmg_highlight_fs = RMG_PART (model_highlight, frag);
+static const rmg_part_t rmg_environment_fs[] = { RMG_PART (model_environment_none, frag), RMG_PART (model_environment_map, frag) };
 
 // the pose part: skeletal, three frames, or two frames
 static const rmg_part_t *RMG_PosePart (int skin, int three_frames)
@@ -203,24 +223,24 @@ static const rmg_part_t *RMG_PosePart (int skin, int three_frames)
 static void RMG_PositionParts (int key, int props, rmg_partlist_t *vs)
 {
 	RMG_AddPart (vs, &rmg_inputs_vs);
-	RMG_AddPart (vs, RMG_PosePart (key & 1024, key & 2048));
+	RMG_AddPart (vs, RMG_PosePart (key & RMG_KEY_SKIN, key & RMG_KEY_THREE_FRAMES));
 	RMG_AddPart (vs, &rmg_props_vs[props]);
-	RMG_AddPart (vs, &rmg_place_vs[(key >> 2) & 1]);
+	RMG_AddPart (vs, &rmg_place_vs[(key & RMG_KEY_SHELL) != 0]);
 }
 
 static void RMG_SurfaceVertexParts (int key, rmg_partlist_t *vs)
 {
-	int		light = key & 3;
+	int		light = key & RMG_KEY_LIGHT;
 
-	RMG_PositionParts (key, (key >> 12) & 1, vs);
+	RMG_PositionParts (key, (key & RMG_KEY_PROPS) != 0, vs);
 	if (light == RMG_LIGHT_BASE || light == RMG_LIGHT_SMOOTH)
 		RMG_AddPart (vs, &rmg_smooth_term_vs);
 	RMG_AddPart (vs, &rmg_light_vs[light]);
-	RMG_AddPart (vs, &rmg_dlights_vs[(key >> 13) & 1]);
-	if (key & 8)
-		RMG_AddPart (vs, &rmg_sight_vs[(key >> 4) & 1]);
-	RMG_AddPart (vs, &rmg_texcoords_vs[(key >> 3) & 1]);
-	if (key & 128)
+	RMG_AddPart (vs, &rmg_dlights_vs[(key & RMG_KEY_DLIGHTS) != 0]);
+	if (key & RMG_KEY_REFLECTION)
+		RMG_AddPart (vs, &rmg_sight_vs[(key & RMG_KEY_SIGHT_PER_VERTEX) != 0]);
+	RMG_AddPart (vs, &rmg_texcoords_vs[(key & RMG_KEY_REFLECTION) != 0]);
+	if (key & RMG_KEY_HIGHLIGHT)
 		RMG_AddPart (vs, &rmg_highlight_vs);
 }
 
@@ -228,25 +248,27 @@ static void RMG_SurfaceVertexParts (int key, rmg_partlist_t *vs)
 static void RMG_ShadowVertexParts (int key, rmg_partlist_t *vs)
 {
 	RMG_PositionParts (key, 0, vs);
-	RMG_AddPart (vs, &rmg_shadow_vs[((key >> 5) & 3) - 1]);
+	RMG_AddPart (vs, &rmg_shadow_vs[((key & RMG_KEY_SHADOW) >> RMG_KEY_SHADOW_SHIFT) - 1]);
 }
 
 static void RMG_SurfaceFragmentParts (int key, rmg_partlist_t *fs)
 {
-	if (key & 16384)
+	if (key & RMG_KEY_GLTF_MATERIAL)
 		RMG_AddPart (fs, &rmg_texture_transform_fs);
-	RMG_AddPart (fs, &rmg_material_fs[(key >> 14) & 1]);
-	if (key & 256)
-		RMG_AddPart (fs, &rmg_props_fs[(key >> 12) & 1]);
-	if (key & 128)
+	RMG_AddPart (fs, &rmg_material_fs[(key & RMG_KEY_GLTF_MATERIAL) != 0]);
+	if (key & RMG_KEY_ENVIRONMENT)
+		RMG_AddPart (fs, &rmg_props_fs[(key & RMG_KEY_PROPS) != 0]);
+	if (key & RMG_KEY_HIGHLIGHT)
 	{
-		RMG_AddPart (fs, &rmg_metal_fs[(key >> 9) & 1]);
+		RMG_AddPart (fs, &rmg_metal_fs[(key & RMG_KEY_METAL_TEXTURE) != 0]);
 		RMG_AddPart (fs, &rmg_highlight_fs);
+		RMG_AddPart (fs, &rmg_environment_fs[(key & RMG_KEY_ENVIRONMENT) != 0]);
 	}
 }
 
-// The program kinds: each kind's stage mains and the features it puts before them. Key bits 5-6 make a shadow
-// whatever bit 2 says (a shell entity's shadow is its shell's); otherwise bit 2 is a shell.
+// The program kinds: each kind's stage mains and the features it puts before them. The shadow bits make a shadow
+// whatever the shell bit says: with the shell bit the shadow is projected from the shell's pushed-out positions.
+// Otherwise the shell bit makes a shell.
 typedef enum { RMG_KIND_SHADOW, RMG_KIND_SHELL, RMG_KIND_SURFACE } rmg_kind_t;
 
 static const struct
@@ -263,7 +285,7 @@ static const struct
 
 static rmg_kind_t RMG_KindOf (int key)
 {
-	return (key & 0x60) ? RMG_KIND_SHADOW : (key & 4) ? RMG_KIND_SHELL : RMG_KIND_SURFACE;
+	return (key & RMG_KEY_SHADOW) ? RMG_KIND_SHADOW : (key & RMG_KEY_SHELL) ? RMG_KIND_SHELL : RMG_KIND_SURFACE;
 }
 
 static void RMG_ProgramParts (int key, rmg_partlist_t *vs, rmg_partlist_t *fs)
@@ -290,13 +312,13 @@ static void RMG_AddPaletteDefine (char *defs, size_t size)
 static void RMG_ProgramDefines (int key, char *defs, size_t size)
 {
 	defs[0] = 0;
-	if (key & 128)
+	if (key & RMG_KEY_HIGHLIGHT)
 		strcat (defs, "#define HIGHLIGHT\n");
-	if (key & 256)
+	if (key & RMG_KEY_ENVIRONMENT)
 		strcat (defs, "#define ENVIRONMENT\n");
-	if (key & 16384)
+	if (key & RMG_KEY_GLTF_MATERIAL)
 		strcat (defs, "#define GLTF_MATERIAL\n");
-	if (key & 1024)
+	if (key & RMG_KEY_SKIN)
 		RMG_AddPaletteDefine (defs, size);
 }
 
@@ -388,7 +410,7 @@ static void RMG_EnsureNormals (rmodel_t *rm);
 static void RMG_WarmPrograms (void)
 {
 	static int	done;
-	static const int	keys[] = { 0, 1, 2, 3, 4, 5, 6, 7, 0x20, 0x40, 0x60 };
+	static const int	keys[] = { 0, 1, 2, 3, 4, 5, 6, 7, 1 << RMG_KEY_SHADOW_SHIFT, 2 << RMG_KEY_SHADOW_SHIFT, 3 << RMG_KEY_SHADOW_SHIFT };
 	int			i;
 
 	if (done)
@@ -397,7 +419,7 @@ static void RMG_WarmPrograms (void)
 	for (i = 0; i < (int)(sizeof(keys) / sizeof(keys[0])); i++)
 	{
 		RMG_Program (keys[i]);
-		RMG_Program (keys[i] | 2048);
+		RMG_Program (keys[i] | RMG_KEY_THREE_FRAMES);
 	}
 }
 
@@ -835,14 +857,16 @@ static const rmg_handle_name_t rmg_pbr_names[] =
 	RMG_PBR_HANDLE (env_params), RMG_PBR_HANDLE (terminator_ambient), RMG_PBR_HANDLE (rotation)
 };
 
-// the pbr variants: bit 0 skin, 1 three frames, 2 normal map, 3 occlusion map
+// the pbr variant key's bits
+enum { RMG_PBR_SKIN = 1, RMG_PBR_THREE_FRAMES = 2, RMG_PBR_NORMAL_MAP = 4, RMG_PBR_OCCLUSION = 8 };
 #define RMG_PBR_VARIANTS	16
 static rmg_pbrprog_t	rmg_pbr_progs[RMG_PBR_VARIANTS];
 int						rmg_pbr_builds;			// pbr programs built (r_profile, the model buffers line)
 
 static int RMG_PbrKey (const rmg_draw_t *d)
 {
-	return (d->skin ? 1 : 0) | ((d->three_frames && !d->skin) ? 2 : 0) | (d->pbr_normal_map ? 4 : 0) | (d->pbr_occ ? 8 : 0);
+	return (d->skin ? RMG_PBR_SKIN : 0) | ((d->three_frames && !d->skin) ? RMG_PBR_THREE_FRAMES : 0)
+		| (d->pbr_normal_map ? RMG_PBR_NORMAL_MAP : 0) | (d->pbr_occ ? RMG_PBR_OCCLUSION : 0);
 }
 
 static const rmg_part_t rmg_pbr_normal_map_vs = RMG_PART (model_pbr_normal_map, vert);
@@ -861,8 +885,8 @@ static void RMG_PbrProgramParts (int key, rmg_partlist_t *vs, rmg_partlist_t *fs
 	memset (vs, 0, sizeof (*vs));
 	memset (fs, 0, sizeof (*fs));
 	RMG_AddPart (vs, &rmg_inputs_vs);
-	RMG_AddPart (vs, RMG_PosePart (key & 1, key & 2));
-	if (key & 4)
+	RMG_AddPart (vs, RMG_PosePart (key & RMG_PBR_SKIN, key & RMG_PBR_THREE_FRAMES));
+	if (key & RMG_PBR_NORMAL_MAP)
 		RMG_AddPart (vs, &rmg_pbr_normal_map_vs);
 	RMG_AddPart (vs, &rmg_pbr_main_vs);
 
@@ -870,21 +894,27 @@ static void RMG_PbrProgramParts (int key, rmg_partlist_t *vs, rmg_partlist_t *fs
 	RMG_AddPart (fs, &rmg_color_space_fs);
 	RMG_AddPart (fs, &rmg_material_fs[1]);
 	RMG_AddPart (fs, &rmg_pbr_surface_fs);
-	RMG_AddPart (fs, &rmg_pbr_normal_fs[(key >> 2) & 1]);
+	RMG_AddPart (fs, &rmg_pbr_normal_fs[(key & RMG_PBR_NORMAL_MAP) != 0]);
 	RMG_AddPart (fs, &rmg_pbr_brdf_fs);
 	RMG_AddPart (fs, &rmg_pbr_lights_fs);
 	RMG_AddPart (fs, &rmg_pbr_finish_fs);
-	RMG_AddPart (fs, &rmg_pbr_occlusion_fs[(key >> 3) & 1]);
+	RMG_AddPart (fs, &rmg_pbr_occlusion_fs[(key & RMG_PBR_OCCLUSION) != 0]);
 	RMG_AddPart (fs, &rmg_pbr_main_fs);
 }
 
 static void RMG_PbrProgramDefines (int key, char *defs, size_t size)
 {
 	defs[0] = 0;
-	if (key & 4)
+	if (key & RMG_PBR_NORMAL_MAP)
 		strcat (defs, "#define NORMAL_MAP\n");
-	if (key & 1)
+	if (key & RMG_PBR_SKIN)
 		RMG_AddPaletteDefine (defs, size);
+}
+
+static void RMG_PbrProgramHandles (rmg_pbrprog_t *p)
+{
+	RMG_FillHandles (&p->prog, &p->pose, rmg_pose_names, (int)(sizeof (rmg_pose_names) / sizeof (rmg_pose_names[0])));
+	RMG_FillHandles (&p->prog, p, rmg_pbr_names, (int)(sizeof (rmg_pbr_names) / sizeof (rmg_pbr_names[0])));
 }
 
 static rmg_pbrprog_t *RMG_PbrProgram (int key)
@@ -899,8 +929,7 @@ static rmg_pbrprog_t *RMG_PbrProgram (int key)
 	RMG_PbrProgramDefines (key, defs, sizeof (defs));
 	sprintf (name, "rm_pbr_%x", key);
 	RMG_BuildProgram (&p->prog, name, &vs, &fs, defs);
-	RMG_FillHandles (&p->prog, &p->pose, rmg_pose_names, (int)(sizeof (rmg_pose_names) / sizeof (rmg_pose_names[0])));
-	RMG_FillHandles (&p->prog, p, rmg_pbr_names, (int)(sizeof (rmg_pbr_names) / sizeof (rmg_pbr_names[0])));
+	RMG_PbrProgramHandles (p);
 	p->built = 1;
 	rmg_pbr_builds++;
 	return p;
@@ -912,6 +941,12 @@ static float	rmg_alpha_cutoff = -1;		// RMG_SetAlphaMask's value; negative: no a
 static glprog_t *RMG_BoundProgram (void)
 {
 	return rmg_cur.pbrprog ? &rmg_cur.pbrprog->prog : rmg_cur.prog ? &rmg_cur.prog->prog : NULL;
+}
+
+// the pose handles of the program the current draw bound, or NULL
+static const rmg_pose_handles_t *RMG_BoundPose (void)
+{
+	return rmg_cur.pbrprog ? &rmg_cur.pbrprog->pose : rmg_cur.prog ? &rmg_cur.prog->pose : NULL;
 }
 
 // puts the alpha mask on the program the current draw bound
@@ -1103,8 +1138,6 @@ static int RMG_BeginPbr (const rmg_draw_t *d)
 	rm_gpu_t		*g = rm->gpu;
 	rmg_pbrprog_t	*p = RMG_PbrProgram (RMG_PbrKey (d));
 
-	if (!p)
-		return 0;
 	GLP_Use (&p->prog);
 	RMG_PoseUniforms (&p->prog, &p->pose, d);
 	RMG_PbrMaterialUniforms (p, d);
@@ -1135,15 +1168,16 @@ void RMG_Warm (const rmg_draw_t *d)
 	{
 		RMG_PbrProgram (RMG_PbrKey (d));
 		if (d->rm->anim && !d->skin)
-			RMG_PbrProgram (RMG_PbrKey (d) | 2);
+			RMG_PbrProgram (RMG_PbrKey (d) | RMG_PBR_THREE_FRAMES);
 		return;
 	}
 	RMG_Program (RMG_Key (d));
 	if (d->rm->anim && !d->skin)
-		RMG_Program (RMG_Key (d) | 2048);
+		RMG_Program (RMG_Key (d) | RMG_KEY_THREE_FRAMES);
 }
 
-// retail's same-frame shell offset (U6): normals of other vertices than the drawn one, supplied per render vertex
+// the shell of a pose whose frame and old frame are the same, as Kingpin 1.21 draws it: each vertex is pushed out
+// along another vertex's normal; those normals, one per render vertex, go into the shell stream
 static void RMG_UseShellNormals (const rmg_draw_t *d, const rm_gpu_t *g)
 {
 	int		off, n = g->verts * 12;
@@ -1187,8 +1221,6 @@ int RMG_Begin (const rmg_draw_t *d)
 	if (d->pbr)
 		return RMG_BeginPbr (d);
 	p = RMG_Program (RMG_Key (d));
-	if (!p)
-		return 0;
 
 	GLP_Use (&p->prog);
 	RMG_PoseUniforms (&p->prog, &p->pose, d);
@@ -1222,21 +1254,20 @@ int RMG_Begin (const rmg_draw_t *d)
 // the joint matrices of one palette of the skeletal model of the current draw (d->joints: all joints; the palette picks and orders its own)
 void RMG_SetPalette (const rmg_draw_t *d, int palette)
 {
-	const rm_skel_t	*sk = d->rm->skel;
-	float			rows[128 * 12];
-	int				i, n;
+	const rm_skel_t				*sk = d->rm->skel;
+	glprog_t					*gp = RMG_BoundProgram ();
+	const rmg_pose_handles_t	*pose = RMG_BoundPose ();
+	float						rows[128 * 12];
+	int							i, n;
 
-	glprog_t		*gp = RMG_BoundProgram ();
-	int				joints = rmg_cur.pbrprog ? rmg_cur.pbrprog->pose.joints : rmg_cur.prog ? rmg_cur.prog->pose.joints : -1;
-
-	if (!sk || !gp || joints < 0 || palette < 0 || palette >= sk->num_palettes)
+	if (!sk || !gp || !pose || pose->joints < 0 || palette < 0 || palette >= sk->num_palettes)
 		return;
 	n = sk->pal_count[palette];
 	if (n > RM_PaletteSize ())			// the size u_joints was built with
 		n = RM_PaletteSize ();
 	for (i = 0; i < n; i++)
 		memcpy (rows + i * 12, d->joints + sk->pal_joints[sk->pal_first[palette] + i] * 12, 12 * sizeof(float));
-	GLP_Set4fvN (gp, joints, n * 3, rows);
+	GLP_Set4fvN (gp, pose->joints, n * 3, rows);
 }
 
 void RMG_DrawRun (const rmodel_t *rm, int first_index, int num_indexes)

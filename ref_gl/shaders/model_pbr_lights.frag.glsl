@@ -24,8 +24,9 @@ void pbr_light_sums (vec3 n, vec3 v)
 		pbr_add_light (n, v, nv, u_light_directions[j], u_light_radiances[j]);
 }
 
-// the dynamic lights, per pixel: direction and distance from the pixel, the falloff of `dlight response`, radiance
-// to_linear (a colour gl_modulate lighting rgb); not in the light point, not among the 12
+// the dynamic lights, per pixel: each one's direction and distance from the pixel, and the falloff of `dlight response`.
+// Its radiance is to_linear of the falloff times its colour, which already holds gl_modulate and lighting rgb. The light
+// point and the twelve lights leave these lights out, so none is counted twice.
 void pbr_dlight_sums (vec3 n, vec3 v, vec3 model_normal, bool front, vec3 position)
 {
 	float nv = clamp (dot (n, v), 0.0, 1.0);

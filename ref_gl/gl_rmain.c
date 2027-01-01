@@ -404,7 +404,7 @@ R_DrawNullModel
 void R_DrawNullModel (void)
 {
 	vec3_t		shadelight;
-	glqstate_t	state = { 0, GLE_FOG, 0, GL_ONE, GL_ZERO, 1, 0 };
+	glqstate_t	state = { .env = GLE_FOG, .blend_src = GL_ONE, .blend_dst = GL_ZERO, .depth_test = 1 };
 	GLboolean	depth_write;
 	glqvert_t	*v;
 	int			tri;
@@ -2035,7 +2035,6 @@ void R_BeginFrame (float camera_separation)
 {
 	GLV_LegacyReset ();
 	GLV_SetTarget (NULL);
-	GLQ_Flush ();
 	r_picture_finished = false;
 	gl_state.camera_separation = camera_separation;
 

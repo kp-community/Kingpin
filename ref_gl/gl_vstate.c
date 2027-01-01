@@ -700,6 +700,8 @@ void GLV_LegacyBegin (const char *where)
 	legacy_depth = 1;
 	legacy_where = where;
 	GLV_Reset ();
+	if (!GLC_IsCoreProfile ())
+		qglColor4f (1, 1, 1, 1);	// a driver may share the current colour with generic attribute 3, which the model draws leave undefined
 	qglBindBuffer (GLC_UNIFORM_BUFFER, 0);
 	GL_SelectUnit0 ();
 	GLV_Audit (where);

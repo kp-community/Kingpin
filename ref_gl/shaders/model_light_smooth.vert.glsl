@@ -9,5 +9,5 @@ vec3 light_front (vec3 n)
 
 vec3 light_back (vec3 n)
 {
-	return smooth_term (u_shade, -dot (n, u_smooth_light_direction));
+	return light_front (-n);
 }

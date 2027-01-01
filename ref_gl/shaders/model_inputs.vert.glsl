@@ -1,5 +1,4 @@
-// What every model vertex stage starts with: the old position and the normal streams, the entity's orientation, two
-// helpers, and PRECISE.
+// What every model vertex stage starts with.
 // PRECISE goes on the variable that holds a position result (the pose's, the shell's, the shadow's). It is "precise"
 // where the driver has GL_ARB_gpu_shader5 (KP_FMA): the position is then computed exactly as written, so every program
 // of a model puts a vertex at the same place and depth. Without the extension it is empty, and the prelude's

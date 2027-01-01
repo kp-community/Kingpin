@@ -255,9 +255,10 @@ void         GLM_Translate (glmstack_t s, float x, float y, float z);
 void         GLM_Rotate (glmstack_t s, float degrees, float x, float y, float z);
 void         GLM_Scale (glmstack_t s, float x, float y, float z);
 /*
- * GLM_Translate, GLM_Rotate and GLM_Scale as the models use them until the core switch. The stacks change the same
- * way, but a compatibility context has the driver do the multiply, as a fixed-function call would, so a model lands on
- * the pixels it has today. Not for GLM_VIEW. Between a model's push and pop, change its stack with these alone.
+ * GLM_Translate, GLM_Rotate and GLM_Scale for the models until the core switch. The stacks change the same way; in a
+ * compatibility context the driver also multiplies GL's matrix, as a fixed-function call does, so a model lands on
+ * the same pixels as fixed-function code. Not for GLM_VIEW. Between a model's push and pop, change its stack with
+ * these alone.
  */
 void         GLM_FixedTranslate (glmstack_t s, float x, float y, float z);
 void         GLM_FixedRotate (glmstack_t s, float degrees, float x, float y, float z);
@@ -486,16 +487,16 @@ void GLV_Invalidate (void);													// forget what is bound (after code chan
 unsigned GLV_BoundBuffer (GLenum target);									// cached id, (unsigned)-1 if unknown
 
 /*
- * Where a converted draw writes, apart from its blend: the depth range, whether colour is written, and the planar
- * shadows' stencil test, which lets each pixel be drawn once (equal to 0, then incremented). The audit compares GL
- * with it.
+ * What a draw writes to besides the blend and the depth mask: the depth range, whether colour is written, and the
+ * planar shadows' stencil test, which lets each pixel be drawn once (equal to 0, then incremented). The audit
+ * compares GL with it.
  */
 typedef struct {
-	float		depth_near, depth_far;
+	double		depth_near, depth_far;		// doubles, as glDepthRange takes them
 	qboolean	color_write;
 	qboolean	stencil_once;
 } glvtarget_t;
-void GLV_SetTarget (const glvtarget_t *t);		// NULL: no target of the caller's; the frame's own is in force
+void GLV_SetTarget (const glvtarget_t *t);		// NULL: back to the frame's own target
 void GLV_FrameTarget (glvtarget_t *t);			// the frame's own target: its depth range, colour written, no stencil test
 
 /*

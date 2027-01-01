@@ -632,7 +632,7 @@ static image_t	*rm_env_engine;			// env = engine: the engine's reflection map wh
 static float	rm_highlight_light_color[3], rm_highlight_light_peak;	// the dominant light's colour and its strongest component (the highlight colour is made per material)
 static int		rm_props_base;			// the model draw needs the property-uniform variant whatever the material (RM_PropsDraw)
 
-// the specular parameters of material `mat` (index into rm->mats, -1 = no specular material) into the draw
+// the highlight of material mat (index into rm->mats, -1: none) into the draw, with its environment and metal-roughness images
 static void RM_SetHighlight (const rmodel_t *rm, rmg_draw_t *g, int mat, int has_highlight_light)
 {
 	g->props = rm_props_base;
@@ -695,13 +695,14 @@ static void RM_SetHighlight (const rmodel_t *rm, rmg_draw_t *g, int mat, int has
 static void RM_PropsDraw (const rmodel_t *rm, rmg_draw_t *g, int pass)
 {
 	const rm_props_t	*p = &rm->props;
+	const rm_matprops_t	*first = rm->num_mats > 0 ? rm->mats : NULL;
 	int					i, need = 0;
 
 	for (i = 0; i < 3; i++)
 		g->prop_values[i] = p->ambient * p->rgb[i];
 	g->prop_values[3] = 0;
 	g->prop_values[4] = p->shell_offset;
-	g->prop_values[5] = rm->num_mats > 0 ? rm->mats[0].refl_strength : 1.0f;
+	g->prop_values[5] = first ? first->refl_strength : 1.0f;
 	g->prop_values[6] = p->dlight_scale;
 	g->prop_values[7] = 0;
 	g->env_gain = 1.4f;
@@ -709,7 +710,7 @@ static void RM_PropsDraw (const rmodel_t *rm, rmg_draw_t *g, int pass)
 		need = 1;
 	if ((p->differs & RMP_D_SHELLOFS) && g->shell)
 		need = 1;
-	if (pass && rm->num_mats > 0 && (rm->mats[0].differs & RMP_MD_REFLSTR))
+	if (pass && first && (first->differs & RMP_MD_REFLSTR))
 		need = 1;
 	g->dlights = 0;
 	if (rm_dl_vertex && !g->shell)
@@ -909,7 +910,7 @@ typedef struct
 
 static float	rm_default_cutoff = -1;	// the alpha test cutoff of a run whose material sets none (-1: no alpha test)
 
-// the glTF material variant's uniforms of material gx (1 + index) for the run; gx 0: the variant is not used
+// the glTF material variant's values of material gx (1 + index) for the run; gx 0: the variant is not used
 static void RM_SetGltfMaterial (const rmodel_t *rm, rmg_draw_t *g, int gx, int own, int cull_mode)
 {
 	static const float	ident[6] = { 1, 0, 0, 0, 1, 0 };
@@ -1169,7 +1170,7 @@ void RM_QueueEnd (qboolean depth_write)
 static void RM_DrawBox (const float *mins, const float *maxs, qboolean depth_write)
 {
 	float			x0 = mins[0], y0 = mins[1], z0 = mins[2], x1 = maxs[0], y1 = maxs[1], z1 = maxs[2];
-	glqstate_t		state = { 0, GLE_TEXTURE | GLE_FOG, 0, GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, 1, 0 };
+	glqstate_t		state = { .env = GLE_TEXTURE | GLE_FOG, .blend_src = GL_SRC_ALPHA, .blend_dst = GL_ONE_MINUS_SRC_ALPHA, .depth_test = 1 };
 	glqvert_t		*v;
 	int				i;
 	const float		corners[24][3] = {
@@ -1539,7 +1540,7 @@ static void RM_SubmitMesh (rmodel_t *rm, entity_t *ent, int pass, const rm_posed
 		draw->refl = pass != 0;
 		draw->refl_vlos = em_ray_per_vertex != 0;
 
-		// specular: the dominant light in model space
+		// the highlight's light: the dominant light in model space
 		if (props->spec_any && pass == 0)
 		{
 			float	light_dir[3] = {0, 0, 0}, light_col[3] = {0, 0, 0}, length;
@@ -1945,7 +1946,7 @@ static qboolean RM_CastsShadow (const rmodel_t *rm, const entity_t *ent, qboolea
 		return true;
 	if ((ent->renderfx2 & RF2_NOSHADOW) || gl_shadows->value < 1)
 		return false;
-	// a shell entity casts no shadow, as in Kingpin 1.21; the shadow is the model entity's, drawn with it
+	// no light spot under the entity: no shadow (a shell entity has none)
 	if (!(lightspot[0] || lightspot[1] || lightspot[2]))
 		return false;
 	if (ent->flags & (RF_WEAPONMODEL | (blend ? 0 : RF_TRANSLUCENT)))

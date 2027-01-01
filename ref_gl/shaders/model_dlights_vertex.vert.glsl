@@ -2,8 +2,9 @@
 uniform vec4 u_dlight_position[8];
 uniform vec4 u_dlight_color[8];
 
-// dlight response = vertex: the model's own formula, (intensity - distance) / divisor, from every vertex; world: the world's
-// formula (the distance to the light in the vertex's tangent plane against the intensity left after the distance to that plane, squared)
+// adds the dynamic lights. dlight response vertex: (intensity - distance) / divisor. world: as the map's dynamic
+// lights, ((r - d) / r) squared, r the intensity less the light's height above the vertex's tangent plane, d the
+// distance across it
 vec3 dlights_add (vec3 c, vec3 pos, vec3 n)
 {
 	for (int j = 0; j < 8; j++)

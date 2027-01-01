@@ -14,10 +14,10 @@ See the GNU General Public License for more details.
 */
 
 /*
- * gl_rmgpu.h (include after gl_rmodel.h): the GPU side of the model draw path. Vertex animation (MD2 / MDX and morph-target glTF)
- * is posed in the vertex shader from per-frame vertex buffers; lighting, reflection texcoords, the shell offset and the
- * shadow projection are shader variants of one source. gl_rmdraw.c decides *what* to draw (culling, set-up, the retail
- * lighting rules) and hands the numbers to this file; the arithmetic that used to run per vertex on the CPU is here.
+ * gl_rmgpu.h (include after gl_rmodel.h): the GPU side of the model draw path. Vertex animation (MD2 / MDX and
+ * morph-target glTF) is posed in the vertex shader from per-frame vertex buffers; lighting, reflection texcoords, the
+ * shell offset and the shadow projection are alternative parts of the model programs (shaders/model_*.glsl).
+ * gl_rmdraw.c decides what to draw (culling, set-up, Kingpin 1.21's lighting rules) and hands the numbers to this file.
  */
 #ifndef GL_RMGPU_H
 #define GL_RMGPU_H
@@ -50,7 +50,7 @@ typedef struct
 	const rm_posed_t	*posed;				// an entity's posed points (gl_rpose.c): one stream of positions, normals (and tangents) of the draw, no frames (frame_scale 1, old_frame_scale 0, frame_offset 0); NULL: the frames
 	float		smooth_light_direction[3];	// SMOOTH: the model-space direction of the light the shadedots row was made for
 	int			highlight;					// glTF material with a specular term (not for shadows, shells, the reflection pass): 1 = highlight, 2 = highlight + environment
-	struct image_s	*env;					// highlight 2: the engine's reflection map (textures/reflmap.tga), bound to texture unit 1
+	struct image_s	*env;					// highlight 2: the environment image on texture unit 1: the engine's reflection map (textures/reflmap.tga) or the material's own
 	float		material[4];				// metallic, shininess (exponent), strength, environment mix (with mr: shininess unused, the mix is multiplied by the pixel's metallic)
 	struct image_s	*mr;					// glTF metallicRoughness image (texture unit 2) or NULL: metallic and roughness per pixel
 	float		roughness_factor;			// roughnessFactor (multiplies the image's G)
@@ -61,7 +61,7 @@ typedef struct
 	// property values that are not the compiled-in literals (the variant with property uniforms; a model whose values are all the defaults never sets this)
 	int			props;
 	float		prop_values[8];				// [0..2] directional ambient (lighting ambient * rgb), [3] unused, [4] shell offset, [5] reflection strength, [6] dlight divisor
-	float		env_gain;					// env gain
+	float		env_gain;					// .props env gain: scales the environment's reflection (1.4 when the model sets none)
 	int			dlights;					// dlight response = vertex / world: dlight_position / dlight_color hold up to 8 lights (model space; w: intensity / mode 1 vertex, 2 world)
 	float		dlight_position[8][4], dlight_color[8][4];
 	// glTF material extras of the run (the glTF material variant; lit pass-0 draws only)
@@ -84,11 +84,11 @@ typedef struct
 											// environment image (unit 1; the neutral image for env = none)
 	float		pbr_env_params[4];			// env strength, 1 / the environment's mean linear luminance (0: env = none), its mip levels - 1, occlusion strength
 	// the light mapping of the draw (RM_PbrLights, gl_rmdraw.c): one block of uniforms
-	int			pbr_light_mode;				// 0 table (A per pixel from peak and pbr_table_light_direction), 1 directional, 2 flat
+	int			pbr_light_mode;				// 0 table (the ambient light per pixel, from pbr_peak and pbr_table_light_direction), 1 directional, 2 flat
 	int			pbr_noceil;					// development (r_pbrlightalt): no 1999 ceiling
 	float		pbr_peak[3];				// table: min (2 s, 1)
-	float		pbr_ambient[3];				// directional / flat: A
-	float		pbr_terminator_ambient[3];	// A at the terminator (the ambient level of the environment term)
+	float		pbr_ambient[3];				// directional / flat: the ambient light, linear
+	float		pbr_terminator_ambient[3];	// the ambient light at the terminator, linear: the level of the environment term
 	float		pbr_table_light_direction[3];	// table: the light's model-space direction
 	float		pbr_light_directions[RMG_NUM_LIGHTS][3], pbr_light_radiances[RMG_NUM_LIGHTS][3];	// model-space light directions and linear radiances (unused: zero)
 } rmg_draw_t;
@@ -119,7 +119,7 @@ void	RMG_PrintTotals (void);			// one line: models, MB, uniform limit (end of re
 void	RMG_Shutdown (void);			// before the GL layer goes: programs and the shell-normal stream
 
 // one model draw: Begin sets up program and uniforms, DrawRun draws a run of indexes (rm->indexes order; streams are set per run),
-// End returns to the fixed-function state. Begin returns 0 when the model has no GPU data (nothing to draw).
+// End unbinds the program and the vertex streams. Begin returns 0 when the model has no GPU data (nothing to draw).
 int		RMG_Begin (const rmg_draw_t *d);
 void	RMG_DrawRun (const rmodel_t *rm, int first_index, int num_indexes);
 void	RMG_End (void);

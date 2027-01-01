@@ -92,15 +92,13 @@ static unsigned Prog_CompileParts (const char *name, GLenum type, const char **p
 {
 	GLint ok = 0;
 	unsigned sh = qglCreateShader (type);
-	const char *stage = type == GLC_VERTEX_SHADER ? "vertex shader" : "fragment shader";
 
 	qglShaderSource (sh, count, parts, NULL);
 	qglCompileShader (sh);
 	qglGetShaderiv (sh, GLC_COMPILE_STATUS, &ok);
-	Prog_PrintLog (name, stage, sh, 1);
+	Prog_PrintLog (name, type == GLC_VERTEX_SHADER ? "vertex shader" : "fragment shader", sh, 1);
 	if (!ok)
 	{
-		ri.Con_Printf (PRINT_ALL, "GLP %s: %s did not compile (%d source strings)\n", name, stage, count);
 		qglDeleteShader (sh);
 		return 0;
 	}

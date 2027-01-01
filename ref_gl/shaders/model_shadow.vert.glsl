@@ -1,4 +1,4 @@
-// A planar shadow; a shell entity's shadow is its shell's.
+// A planar shadow, projected from the placed position: the shell's pushed-out one when the draw is a shell.
 out float v_fog_depth;
 
 void main ()

@@ -97,27 +97,47 @@ def world_variants(*extra: str) -> tuple[str, ...]:
 
 
 # the model program's options (gl_rmgpu.c, RMG_Key): the light or the shadow, then the flags, each with its key bit
+# gl_rmgpu.c's variant key bits (RMG_KEY_*) and pbr key bits (RMG_PBR_*)
+KEY_LIGHT = 3
+KEY_SHELL = 4
+KEY_REFLECTION = 8
+KEY_SIGHT_PER_VERTEX = 16
+KEY_SHADOW_SHIFT = 5
+KEY_SHADOW = 3 << KEY_SHADOW_SHIFT
+KEY_HIGHLIGHT = 128
+KEY_ENVIRONMENT = 256
+KEY_METAL_TEXTURE = 512
+KEY_SKIN = 1024
+KEY_THREE_FRAMES = 2048
+KEY_PROPS = 4096
+KEY_DLIGHTS = 8192
+KEY_GLTF_MATERIAL = 16384
+PBR_SKIN = 1
+PBR_THREE_FRAMES = 2
+PBR_NORMAL_MAP = 4
+PBR_OCCLUSION = 8
+
 MODEL_LIGHTS = {
     "LIGHT_BASE": 0,
     "LIGHT_CONST": 1,
     "LIGHT_DIR": 2,
     "LIGHT_SMOOTH": 3,
-    "SHADOW_MD2": 1 << 5,
-    "SHADOW_MDX": 2 << 5,
-    "SHADOW_MDX_DIR": 3 << 5,
+    "SHADOW_MD2": 1 << KEY_SHADOW_SHIFT,
+    "SHADOW_MDX": 2 << KEY_SHADOW_SHIFT,
+    "SHADOW_MDX_DIR": 3 << KEY_SHADOW_SHIFT,
 }
 MODEL_FLAGS = {
-    "SHELL": 4,
-    "REFL": 8,
-    "REFL_VLOS": 16,
-    "HIGHLIGHT": 128,
-    "ENVIRONMENT": 256,
-    "METAL_TEXTURE": 512,
-    "SKIN": 1024,
-    "THREE_FRAMES": 2048,
-    "PROPS": 4096,
-    "DLIGHTS": 8192,
-    "GLTF_MATERIAL": 16384,
+    "SHELL": KEY_SHELL,
+    "REFL": KEY_REFLECTION,
+    "REFL_VLOS": KEY_SIGHT_PER_VERTEX,
+    "HIGHLIGHT": KEY_HIGHLIGHT,
+    "ENVIRONMENT": KEY_ENVIRONMENT,
+    "METAL_TEXTURE": KEY_METAL_TEXTURE,
+    "SKIN": KEY_SKIN,
+    "THREE_FRAMES": KEY_THREE_FRAMES,
+    "PROPS": KEY_PROPS,
+    "DLIGHTS": KEY_DLIGHTS,
+    "GLTF_MATERIAL": KEY_GLTF_MATERIAL,
 }
 
 
@@ -146,10 +166,10 @@ def palette_define(key: int, bit: int) -> str:
 def model_defines(key: int) -> str:
     """gl_rmgpu.c's RMG_ProgramDefines."""
     return (
-        ("#define HIGHLIGHT\n" if key & 128 else "")
-        + ("#define ENVIRONMENT\n" if key & 256 else "")
-        + ("#define GLTF_MATERIAL\n" if key & 16384 else "")
-        + palette_define(key, 1024)
+        ("#define HIGHLIGHT\n" if key & KEY_HIGHLIGHT else "")
+        + ("#define ENVIRONMENT\n" if key & KEY_ENVIRONMENT else "")
+        + ("#define GLTF_MATERIAL\n" if key & KEY_GLTF_MATERIAL else "")
+        + palette_define(key, KEY_SKIN)
     )
 
 
@@ -170,46 +190,49 @@ def position_parts(key: int, props: int) -> list[str]:
     """gl_rmgpu.c's RMG_PositionParts."""
     return [
         "model_inputs.vert",
-        pose_part(key & 1024, key & 2048),
+        pose_part(key & KEY_SKIN, key & KEY_THREE_FRAMES),
         ("model_props_default.vert", "model_props_uniform.vert")[props],
-        ("model_place_none.vert", "model_place_shell.vert")[(key >> 2) & 1],
+        ("model_place_none.vert", "model_place_shell.vert")[bool(key & KEY_SHELL)],
     ]
 
 
 def surface_vertex_parts(key: int) -> list[str]:
-    """RMG_SurfaceVertexParts."""
-    light = key & 3
-    parts = position_parts(key, (key >> 12) & 1)
+    """gl_rmgpu.c's RMG_SurfaceVertexParts."""
+    light = key & KEY_LIGHT
+    parts = position_parts(key, bool(key & KEY_PROPS))
     if light in (0, 3):
         parts.append("model_light_smooth_term.vert")
     parts.append(LIGHT_PARTS[light])
-    parts.append(("model_dlights_none.vert", "model_dlights_vertex.vert")[(key >> 13) & 1])
-    if key & 8:
-        parts.append(("model_sight_entity.vert", "model_sight_vertex.vert")[(key >> 4) & 1])
-    parts.append(("model_texcoords_skin.vert", "model_texcoords_reflection.vert")[(key >> 3) & 1])
-    if key & 128:
+    parts.append(("model_dlights_none.vert", "model_dlights_vertex.vert")[bool(key & KEY_DLIGHTS)])
+    if key & KEY_REFLECTION:
+        parts.append(("model_sight_entity.vert", "model_sight_vertex.vert")[bool(key & KEY_SIGHT_PER_VERTEX)])
+    parts.append(("model_texcoords_skin.vert", "model_texcoords_reflection.vert")[bool(key & KEY_REFLECTION)])
+    if key & KEY_HIGHLIGHT:
         parts.append("model_highlight.vert")
     return parts
 
 
 def surface_fragment_parts(key: int) -> list[str]:
-    """RMG_SurfaceFragmentParts."""
-    parts = ["model_texture_transform.frag"] if key & 16384 else []
-    parts.append(("model_material_plain.frag", "model_material_gltf.frag")[(key >> 14) & 1])
-    if key & 256:
-        parts.append(("model_props_default.frag", "model_props_uniform.frag")[(key >> 12) & 1])
-    if key & 128:
-        parts += [("model_metal_constant.frag", "model_metal_texture.frag")[(key >> 9) & 1], "model_highlight.frag"]
+    """gl_rmgpu.c's RMG_SurfaceFragmentParts."""
+    parts = ["model_texture_transform.frag"] if key & KEY_GLTF_MATERIAL else []
+    parts.append(("model_material_plain.frag", "model_material_gltf.frag")[bool(key & KEY_GLTF_MATERIAL)])
+    if key & KEY_ENVIRONMENT:
+        parts.append(("model_props_default.frag", "model_props_uniform.frag")[bool(key & KEY_PROPS)])
+    if key & KEY_HIGHLIGHT:
+        metal = ("model_metal_constant.frag", "model_metal_texture.frag")[bool(key & KEY_METAL_TEXTURE)]
+        environment = ("model_environment_none.frag", "model_environment_map.frag")[bool(key & KEY_ENVIRONMENT)]
+        parts += [metal, "model_highlight.frag", environment]
     return parts
 
 
 def model_parts(key: int) -> Parts:
-    """gl_rmgpu.c's RMG_ProgramParts: bits 5-6 make the shadow kind whatever bit 2 says (a shell's shadow is its
-    shell's), else bit 2 the shell kind."""
-    if key & 0x60:
-        shadow = ("model_shadow_md2", "model_shadow_mdx", "model_shadow_mdx_directional")[((key >> 5) & 3) - 1]
+    """gl_rmgpu.c's RMG_ProgramParts: the shadow bits make the shadow kind whatever the shell bit says (the shell bit
+    then only picks the shell placement), else the shell bit makes the shell kind."""
+    if key & KEY_SHADOW:
+        styles = ("model_shadow_md2", "model_shadow_mdx", "model_shadow_mdx_directional")
+        shadow = styles[((key & KEY_SHADOW) >> KEY_SHADOW_SHIFT) - 1]
         return (*position_parts(key, 0), shadow + ".vert", "model_shadow.vert"), ("model_shadow.frag",)
-    if key & 4:
+    if key & KEY_SHELL:
         return (*surface_vertex_parts(key), "model_surface.vert"), ("model_shell.frag",)
     return (*surface_vertex_parts(key), "model_surface.vert"), (*surface_fragment_parts(key), "model_surface.frag")
 
@@ -246,17 +269,18 @@ def model_variants() -> tuple[tuple[str, Parts], ...]:
 
 def pbr_parts(key: int) -> Parts:
     """gl_rmgpu.c's RMG_PbrProgramParts."""
-    vert = ["model_inputs.vert", pose_part(key & 1, key & 2)] + (["model_pbr_normal_map.vert"] if key & 4 else [])
+    vert = ["model_inputs.vert", pose_part(key & PBR_SKIN, key & PBR_THREE_FRAMES)]
+    vert += ["model_pbr_normal_map.vert"] if key & PBR_NORMAL_MAP else []
     frag = [
         "model_texture_transform.frag",
         "model_color_space.frag",
         "model_material_gltf.frag",
         "model_pbr_surface.frag",
-        ("model_pbr_normal_vertex.frag", "model_pbr_normal_map.frag")[(key >> 2) & 1],
+        ("model_pbr_normal_vertex.frag", "model_pbr_normal_map.frag")[bool(key & PBR_NORMAL_MAP)],
         "model_pbr_brdf.frag",
         "model_pbr_lights.frag",
         "model_pbr_finish.frag",
-        ("model_pbr_occlusion_none.frag", "model_pbr_occlusion_map.frag")[(key >> 3) & 1],
+        ("model_pbr_occlusion_none.frag", "model_pbr_occlusion_map.frag")[bool(key & PBR_OCCLUSION)],
         "model_pbr.frag",
     ]
     return (*vert, "model_pbr.vert"), tuple(frag)
@@ -265,9 +289,9 @@ def pbr_parts(key: int) -> Parts:
 def pbr_variants() -> tuple[tuple[str, Parts], ...]:
     """gl_rmgpu.c's RMG_PbrProgram: every combination RMG_PbrKey can give (three frames only without skin)."""
     return tuple(
-        (("#define NORMAL_MAP\n" if key & 4 else "") + palette_define(key, 1), pbr_parts(key))
+        (("#define NORMAL_MAP\n" if key & PBR_NORMAL_MAP else "") + palette_define(key, PBR_SKIN), pbr_parts(key))
         for key in range(16)
-        if not key & 1 or not key & 2
+        if not key & PBR_SKIN or not key & PBR_THREE_FRAMES
     )
 
 

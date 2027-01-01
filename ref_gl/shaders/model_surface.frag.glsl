@@ -24,8 +24,9 @@ void main ()
 	c *= texel;
 #ifdef HIGHLIGHT
 	metal_begin (v_st);
-	vec3 fresnel = highlight_add (c.rgb, texel.rgb, front, u_highlight_direction, u_highlight_color);
-	c.rgb = environment_add (c.rgb, texel.rgb, fresnel);
+	vec3 f0 = mix (vec3 (0.04), texel.rgb, metal ());	// the reflectance head-on: 4 % for a dielectric, the base colour for a metal
+	vec3 fresnel = highlight_add (c.rgb, f0, front, u_highlight_direction, u_highlight_color);
+	c.rgb = environment_add (c.rgb, f0, fresnel);
 #endif
 	c.rgb = material_emission (c.rgb, v_st);
 	kp_AlphaTest (c.a);

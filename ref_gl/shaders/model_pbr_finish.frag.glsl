@@ -24,7 +24,7 @@ void pbr_ambient_terms (vec3 n, vec3 v, float occlusion)
 	specular_sum += (pbr_f0 * ab.x + ab.y) * u_terminator_ambient * envshape * occlusion * u_env_params.x;
 }
 
-// the 1999 ceiling: the summed diffuse irradiance is limited to 1 per channel (the vertex colour clamp of the retail path)
+// the diffuse light's limit in Kingpin 1.21: the summed diffuse light is at most 1 per channel, as its vertex colours were clamped
 void pbr_ceiling ()
 {
 	if (u_light_mode.y < 0.5)

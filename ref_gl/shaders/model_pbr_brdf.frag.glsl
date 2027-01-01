@@ -1,8 +1,8 @@
 // The pbr BRDF: the split-sum fit for the environment, and one light's terms.
 const float PI = 3.14159265358979;
 // the split-sum scale (of F0) and bias of appendix B's specular BRDF for a uniform environment (EnvBRDFApprox's role), as a
-// Chebyshev fit T_i (roughness) T_j (sqrt N.V), i, j = 0..5, to its hemisphere integrals (tools/models/pbr_dfgfit.py: within 2.2 % for a metal,
-// 4.6 % for a dielectric's specular; Karis 2014's coefficients, fitted to another BRDF, were off by up to 51 % and 79 %)
+// Chebyshev fit T_i (roughness) T_j (sqrt N.V), i, j = 0..5, to its hemisphere integrals (kp-tools' pbr_dfgfit.py: within
+// 2.2 % for a metal, 4.6 % for a dielectric's specular)
 const float DFGA[36] = float[36] (
 	0.70433653, 0.081904194, -0.024523457, -0.015756065, 0.010826082, -0.0011995771,
 	-0.05186135, -0.4030163, 0.089752218, 0.021991247, -0.020059215, 0.0035798192,

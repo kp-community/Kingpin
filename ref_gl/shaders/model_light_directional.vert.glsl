@@ -33,11 +33,5 @@ vec3 light_front (vec3 n)
 // glTF doubleSided: the back face is lit with the normal reversed (glTF 2.0 3.9.5)
 vec3 light_back (vec3 n)
 {
-	vec3 col = props_ambient ();
-	for (int j = 0; j < 12; j++)
-	{
-		float d = -dot (u_light_vectors[j], n);
-		col += (d >= 0.0 ? min (d, 1.0) : 0.0) * u_light_colors[j];
-	}
-	return post_light (col, -n.z);
+	return light_front (-n);
 }
