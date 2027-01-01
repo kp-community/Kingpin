@@ -3923,6 +3923,29 @@ def mark_levels() -> Scenario:
 
 
 @scenario
+def kpnp_mark_trail() -> Scenario:
+    """The server runs the test movement module with the move area's log at debug. A KPNP client with movement modules
+    on enters, walks forward and to the left with heading 90 and the attack button down, and marks: the server's mark
+    event is followed by the player's move.trail (why=mark), whose entries carry the command's heading (90), keys (FL)
+    and buttons (1)."""
+    s = new(kpnp_mark_trail, 5000)
+    module = modfile.module_bytes()
+    s.set("sv_kpnp", "1")
+    s.set("sv_movement", MOVE_PATH)
+    s.set("log_level", "info,move=debug")
+    s.content = {MOVE_PATH: module}
+    c = s.client(500, options=("kpnp", "movecode", "lab", "files", "fetch=kpmove/"))
+    c.move(2000)
+    c.move(1000, yaw=90, fwd=200, side=-200, buttons=1)
+    c.cmd("mark 1 trail")
+    c.move(500, yaw=90, fwd=200, side=-200, buttons=1)
+    s.expect_log("mark slot=0 ", " n=1 ")
+    s.expect_log("move.trail slot=0 ", " why=mark ", ",90,FL,1")
+    s.expect(1, "spawned", 4500)
+    return s
+
+
+@scenario
 def kpnp_mark_bytes() -> Scenario:
     """A KPNP client sends marks no input file holds (the option marks): one with control and 8-bit bytes in its text,
     one with a lone quote inside a word, one with 1,000 characters of text, and one with the command in capitals. The

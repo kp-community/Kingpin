@@ -1072,8 +1072,8 @@ static qboolean SV_MarkText (int first, char *text)
 ==================
 SV_Mark
 
-A player's mark: a note the player leaves so that a moment can be found in the logs. Logs it (at most once per
-MARK_LOG_MSEC for each slot) and rewrites the command as mark <n> "<text>" for the game
+A player's mark: a note the player leaves so that a moment can be found in the logs. Logs it and the player's
+move.trail (at most once per MARK_LOG_MSEC for each slot), and rewrites the command as mark <n> "<text>" for the game
 ==================
 */
 static void SV_Mark (void)
@@ -1091,6 +1091,7 @@ static void SV_Mark (void)
 		KPLOG (LA_CORE, LL_INFO, "mark", "%s n=%d text=%s cut=%d pos=%.12g,%.12g,%.12g skipped=%d",
 			Movewatch_Keys (&who, keys, sizeof(keys)), n, KPLog_Q (text), cut, sv_player->s.origin[0],
 			sv_player->s.origin[1], sv_player->s.origin[2], skipped);
+		Movewatch_Trail (&who, "mark");
 	}
 	Cmd_TokenizeString (va ("mark %d \"%s\"", n, text), false);
 }
