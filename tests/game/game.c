@@ -22,10 +22,10 @@ See the GNU General Public License for more details.
 // ask which movement types the server's module runs; likewise for wide tables (game/kp_tables.h).
 // A scene's enttable line looks up the server's entity extension (game/kp_entity.h) for its level. Its dir, eshape,
 // touching, sweepent, trigger, partlayout, elayout, lightdef and lightset lines then make the extension's calls, and its
-// dirprobe, shapeprobe, layoutprobe and lightprobe lines run the probe checklists of the direction, shape, layout and
-// light calls. Its soundext and soundprobe lines look up and call the server's sound extension (game/kp_sound.h), and
-// its spawntext line prints the length and hash of the entity text SpawnEntities was given. When the server offers a
-// game's HUD elements (game/kp_hud.h), a scene's level can look the extension up and probe it.
+// dirprobe, shapeprobe, capprobe, layoutprobe and lightprobe lines run the probe checklists of the direction, shape,
+// capsule, layout and light calls. Its soundext and soundprobe lines look up and call the server's sound extension
+// (game/kp_sound.h), and its spawntext line prints the length and hash of the entity text SpawnEntities was given.
+// When the server offers a game's HUD elements (game/kp_hud.h), a scene's level can look the extension up and probe it.
 #include <limits.h>
 
 #include "../../game/q_shared.h"
@@ -1976,6 +1976,15 @@ static qboolean Scene_NoEntityTable (const char *verb)
 	return true;
 }
 
+// true, after printing `VERB: no table`, when the level has no entity table or its table has no ShapeSetCapsule
+static qboolean Scene_NoCapsuleCall (const char *verb)
+{
+	if (KP_ENTITY_HAS (entity_table, ShapeSetCapsule))
+		return false;
+	(gi.dprintf) ("%s: no table\n", verb);
+	return true;
+}
+
 // `dir ENT YAW PITCH` or `dir ENT clear`: DirectionSet or DirectionClear of entity ENT, a client or not (the table's
 // own checks decide whether it may have one), then `dir ENT STATUS`
 static void Scene_Direction (int argc, char **argv)
@@ -2064,41 +2073,52 @@ static void Scene_DirectionProbe (int argc, char **argv)
 	Dirprobe_Line ("clear_ok", entity_table->DirectionClear (other), KP_ENTITY_OK);
 }
 
-// `eshape ENT box MINX MINY MINZ MAXX MAXY MAXZ`, `eshape ENT ball CX CY CZ R` or `eshape ENT clear`: ShapeSetBox,
-// ShapeSetBall or ShapeClear of entity ENT (the table's own checks decide whether it may), then `eshape ENT STATUS`
+// makes entity ent's shape call for kind (1 box, 2 ball, 3 capsule, any other clear) with its numbers v and returns
+// its status
+static int Scene_ShapeCall (int ent, int kind, const float *v)
+{
+	switch (kind)
+	{
+	case 1:
+		return entity_table->ShapeSetBox (ent, v, v + 3);
+	case 2:
+		return entity_table->ShapeSetBall (ent, v, v[3]);
+	case 3:
+		return entity_table->ShapeSetCapsule (ent, v, v + 3, v[6]);
+	}
+	return entity_table->ShapeClear (ent);
+}
+
+// `eshape ENT box MINX MINY MINZ MAXX MAXY MAXZ`, `eshape ENT ball CX CY CZ R`,
+// `eshape ENT capsule AX AY AZ BX BY BZ R` or `eshape ENT clear`: the shape call of entity ENT (the table's own checks
+// decide whether it may), then `eshape ENT STATUS`
 static void Scene_EntityShape (int argc, char **argv)
 {
-	static const char *const	kinds[] = {"clear", "box", "ball"};
-	static const int			words[] = {2, 8, 6};	// the words after the verb: ENT, the kind, its values
-	vec3_t	a = {0, 0, 0}, b = {0, 0, 0};	// a box's mins and maxs; a ball's centre and, in b[0], its radius
-	int		ent, kind, status;
+	static const struct
+	{
+		const char	*name;
+		int			values;		// the numbers after the kind
+	} kinds[] = { {"clear", 0}, {"box", 6}, {"ball", 4}, {"capsule", 7} };
+	const int	numkinds = (int)(sizeof(kinds) / sizeof(kinds[0]));
+	float		v[7] = { 0 };
+	int			ent, kind, i;
 
 	if (argc < 5)
 		Scene_Error ("too few words for", argv[2]);
 	ent = Scene_Int (argv[3], 0, ge.max_edicts - 1);
-	for (kind = 0; kind < 3 && strcmp (argv[4], kinds[kind]); kind++)
+	for (kind = 0; kind < numkinds && strcmp (argv[4], kinds[kind].name); kind++)
 		;
-	if (kind == 3)
+	if (kind == numkinds)
 	{
 		Scene_Error ("not a shape:", argv[4]);
 		return;
 	}
-	Scene_Need (argc, words[kind], argv[2]);
-	if (kind)
-		Scene_Vector (argv + 5, a);
-	if (kind == 1)
-		Scene_Vector (argv + 8, b);
-	else if (kind == 2)
-		b[0] = Scene_Float (argv[8]);
-	if (Scene_NoEntityTable (argv[2]))
+	Scene_Need (argc, 2 + kinds[kind].values, argv[2]);
+	for (i = 0; i < kinds[kind].values; i++)
+		v[i] = Scene_Float (argv[5 + i]);
+	if (kind == 3 ? Scene_NoCapsuleCall (argv[2]) : Scene_NoEntityTable (argv[2]))
 		return;
-	if (kind == 1)
-		status = entity_table->ShapeSetBox (ent, a, b);
-	else if (kind == 2)
-		status = entity_table->ShapeSetBall (ent, a, b[0]);
-	else
-		status = entity_table->ShapeClear (ent);
-	(gi.dprintf) ("eshape %d %d\n", ent, status);
+	(gi.dprintf) ("eshape %d %d\n", ent, Scene_ShapeCall (ent, kind, v));
 }
 
 // `touching A B`: ShapeTouching of entities A and B, then `touching A B STATUS VALUE`
@@ -2142,16 +2162,28 @@ static void Scene_PlayerAngles (int argc, char **argv)
 	Scene_Vector (argv + 3, Scene_Player (argv[2])->s.angles);
 }
 
-// a shapeprobe line for one check of count calls: ok when every status in s is expect and out_ok says their outputs
-// were right; the line's status is the first call's
-static void Shapeprobe_Line (const char *check, const int *s, int count, int expect, qboolean out_ok)
+// verb's line for one check of count calls: ok when every status in s is expect and out_ok is true (the caller's
+// word on their outputs); the line shows the first call's status
+static void Probe_Statuses (const char *verb, const char *check, const int *s, int count, int expect, qboolean out_ok)
 {
 	int		i;
 
 	for (i = 0; i < count; i++)
 		if (s[i] != expect)
 			out_ok = false;
-	Probe_Result ("shapeprobe", check, s[0], out_ok);
+	Probe_Result (verb, check, s[0], out_ok);
+}
+
+// a shapeprobe line for one check of count calls (Probe_Statuses)
+static void Shapeprobe_Line (const char *check, const int *s, int count, int expect, qboolean out_ok)
+{
+	Probe_Statuses ("shapeprobe", check, s, count, expect, out_ok);
+}
+
+// a capprobe line for one check of count calls whose statuses must all be expect
+static void Capprobe_Line (const char *check, const int *s, int count, int expect)
+{
+	Probe_Statuses ("capprobe", check, s, count, expect, true);
 }
 
 // ShapeSetBox's, ShapeSetBall's and ShapeClear's checks in the order of their statuses: numbers that are not entities
@@ -2248,6 +2280,42 @@ static void Scene_ShapeProbe (int argc, char **argv)
 	unused = Scene_UnusedEntity (argv[2]);
 	Shapeprobe_Set (ent, unused);
 	Shapeprobe_Query (ent, other, bsp, unused);
+}
+
+// `capprobe ENT`: ShapeSetCapsule's checklist, one line for each check in the order of the header's rules; ENT is an
+// entity in use and ends with no shape
+static void Scene_CapsuleProbe (int argc, char **argv)
+{
+	const float	a[3] = { -8, 0, 0 }, b[3] = { 8, 0, 0 }, nan_v[3] = { 0, NAN, 0 }, inf_v[3] = { INFINITY, 0, 0 };
+	const float	past[3] = { -4096.01f, 0, 0 }, edge[3] = { 0, 4000, 0 }, origin[3] = { 0, 0, 0 };
+	const float	near_origin[3] = { 0.03f, 0, 0 };
+	int			ent, unused, s[8];
+
+	Scene_Need (argc, 1, argv[2]);
+	ent = Scene_Int (argv[3], 1, ge.max_edicts - 1);
+	if (Scene_NoCapsuleCall (argv[2]))
+		return;
+	unused = Scene_UnusedEntity (argv[2]);
+	s[0] = entity_table->ShapeSetCapsule (0, a, b, 4);
+	s[1] = entity_table->ShapeSetCapsule (-1, a, b, 4);
+	s[2] = entity_table->ShapeSetCapsule (ge.num_edicts, a, b, 4);
+	s[3] = entity_table->ShapeSetCapsule (unused, NULL, NULL, NAN);
+	Capprobe_Line ("setcapsule_entity", s, 4, KP_ENTITY_BAD_ENTITY);
+	s[0] = entity_table->ShapeSetCapsule (ent, NULL, b, 4);
+	s[1] = entity_table->ShapeSetCapsule (ent, a, NULL, 4);
+	s[2] = entity_table->ShapeSetCapsule (ent, nan_v, b, 4);
+	s[3] = entity_table->ShapeSetCapsule (ent, a, inf_v, 4);
+	s[4] = entity_table->ShapeSetCapsule (ent, past, b, 4);
+	s[5] = entity_table->ShapeSetCapsule (ent, a, b, NAN);
+	s[6] = entity_table->ShapeSetCapsule (ent, a, b, 0.06f);	// rounds to 0
+	s[7] = entity_table->ShapeSetCapsule (ent, a, edge, 100);	// edge plus the radius lies past the bound
+	Capprobe_Line ("setcapsule_value", s, 8, KP_ENTITY_BAD_VALUE);
+	s[0] = entity_table->ShapeSetCapsule (ent, a, b, 4);
+	Capprobe_Line ("setcapsule_ok", s, 1, KP_ENTITY_OK);
+	s[0] = entity_table->ShapeSetCapsule (ent, origin, near_origin, 4);	// 0.03 rounds to 0: a ball
+	Capprobe_Line ("setcapsule_ball", s, 1, KP_ENTITY_OK);
+	s[0] = entity_table->ShapeClear (ent);
+	Capprobe_Line ("clear_ok", s, 1, KP_ENTITY_OK);
 }
 
 /*
@@ -3060,6 +3128,7 @@ static const struct
 	{ "sweepent", Scene_SweepEntity },
 	{ "pangles", Scene_PlayerAngles },
 	{ "shapeprobe", Scene_ShapeProbe },
+	{ "capprobe", Scene_CapsuleProbe },
 	{ "partlayout", Scene_PartLayout },
 	{ "elayout", Scene_EntityLayout },
 	{ "layoutprobe", Scene_LayoutProbe },

@@ -320,6 +320,12 @@ enum
 	X (R, shape_maxs_x, "KP_shape.maxs.x", KPNP_CT_F32, shape_maxs[0], MSGK_SINT, 8, 0) \
 	X (R, shape_maxs_y, "KP_shape.maxs.y", KPNP_CT_F32, shape_maxs[1], MSGK_SINT, 8, 0) \
 	X (R, shape_maxs_z, "KP_shape.maxs.z", KPNP_CT_F32, shape_maxs[2], MSGK_SINT, 8, 0) \
+	X (R, shape_a_x, "KP_shape.a.x", KPNP_CT_F32, shape_a[0], MSGK_SINT, 8, 0) \
+	X (R, shape_a_y, "KP_shape.a.y", KPNP_CT_F32, shape_a[1], MSGK_SINT, 8, 0) \
+	X (R, shape_a_z, "KP_shape.a.z", KPNP_CT_F32, shape_a[2], MSGK_SINT, 8, 0) \
+	X (R, shape_b_x, "KP_shape.b.x", KPNP_CT_F32, shape_b[0], MSGK_SINT, 8, 0) \
+	X (R, shape_b_y, "KP_shape.b.y", KPNP_CT_F32, shape_b[1], MSGK_SINT, 8, 0) \
+	X (R, shape_b_z, "KP_shape.b.z", KPNP_CT_F32, shape_b[2], MSGK_SINT, 8, 0) \
 	X (R, part_layout, "KP_part_layout", KPNP_CT_U8, part_layout, MSGK_UINT, 0, 0) \
 	X (R, light, "KP_light", KPNP_CT_U8, light, MSGK_UINT, 0, 0) \
 	X (R, old_origin_x, "old_origin.x", KPNP_CT_F32, s.old_origin[0], MSGK_DELTA, 8, KPNP_FIELD_FRESH) \
@@ -464,7 +470,7 @@ _Static_assert (MSGK_F_player_wparts == MSGK_F_player_parts + 1 && MSGK_F_entity
 	"parts.wide follows parts in both lists");
 
 #define	MSGK_DIRECTION_FIELDS	3		// KP_direction.y, .x and .set
-#define	MSGK_SHAPE_FIELDS		7		// KP_shape.kind, .mins.x to .z, .maxs.x to .z
+#define	MSGK_SHAPE_FIELDS		13		// KP_shape.kind, .mins.x to .z, .maxs.x to .z, .a.x to .z, .b.x to .z
 #define	MSGK_LAYOUT_FIELDS		1		// KP_part_layout
 #define	MSGK_LIGHT_FIELDS		1		// KP_light
 #define	MSGK_FRESH_FIELDS		3		// old_origin.x, .y and .z
@@ -480,13 +486,19 @@ _Static_assert (MSGK_F_entity_direction_y
 	&& MSGK_F_entity_shape_maxs_x == MSGK_F_entity_shape_kind + 4
 	&& MSGK_F_entity_shape_maxs_y == MSGK_F_entity_shape_kind + 5
 	&& MSGK_F_entity_shape_maxs_z == MSGK_F_entity_shape_kind + 6
-	&& MSGK_F_entity_part_layout == MSGK_F_entity_shape_maxs_z + 1
+	&& MSGK_F_entity_shape_a_x == MSGK_F_entity_shape_kind + 7
+	&& MSGK_F_entity_shape_a_y == MSGK_F_entity_shape_kind + 8
+	&& MSGK_F_entity_shape_a_z == MSGK_F_entity_shape_kind + 9
+	&& MSGK_F_entity_shape_b_x == MSGK_F_entity_shape_kind + 10
+	&& MSGK_F_entity_shape_b_y == MSGK_F_entity_shape_kind + 11
+	&& MSGK_F_entity_shape_b_z == MSGK_F_entity_shape_kind + 12
+	&& MSGK_F_entity_part_layout == MSGK_F_entity_shape_b_z + 1
 	&& MSGK_F_entity_light == MSGK_F_entity_part_layout + 1
 	&& MSGK_F_entity_old_origin_x == MSGK_F_entity_light + 1
 	&& MSGK_F_entity_old_origin_y == MSGK_F_entity_old_origin_x + 1
 	&& MSGK_F_entity_old_origin_z == MSGK_F_entity_old_origin_y + 1,
-	"the direction's three fields, the shape's seven, the layout's one, the light's one, then the old origin's three, "
-	"are the entity's last");
+	"the direction's three fields, the shape's thirteen, the layout's one, the light's one, then the old origin's "
+	"three, are the entity's last");
 
 // the entity's groups a level may declare, each whole, between the other fields and the fresh fields, in this order
 static const struct
@@ -942,6 +954,17 @@ static void MSGK_SignedAngles (vec3_t angles)
 			angles[i] -= 360;
 }
 
+static const cmentshape_t	msgk_no_shape = { .kind = CM_ENTSHAPE_NONE };	// an entity row's shape when it has none
+
+static void MSGK_SetShapeRow (msgk_entity_t *row, const cmentshape_t *shape)
+{
+	row->shape_kind = (byte)shape->kind;
+	VectorCopy (shape->mins, row->shape_mins);
+	VectorCopy (shape->maxs, row->shape_maxs);
+	VectorCopy (shape->a, row->shape_a);
+	VectorCopy (shape->b, row->shape_b);
+}
+
 qboolean MSG_KpnpEntityRow (msgk_entity_t *row, const entity_state_t *s, const int sizes[RT_NUM])
 {
 	const int		models = MSGK_TableEntries (sizes, RT_MODELS), sounds = MSGK_TableEntries (sizes, RT_SOUNDS);
@@ -956,9 +979,7 @@ qboolean MSG_KpnpEntityRow (msgk_entity_t *row, const entity_state_t *s, const i
 	MSGK_WriteLighting (&row->lighting, &s->model_lighting);
 	row->direction[0] = row->direction[1] = 0;
 	row->direction_set = 0;
-	row->shape_kind = 0;
-	VectorClear (row->shape_mins);
-	VectorClear (row->shape_maxs);
+	MSGK_SetShapeRow (row, &msgk_no_shape);
 	row->part_layout = 0;
 	row->light = 0;
 	return changed;
@@ -1003,43 +1024,81 @@ qboolean MSG_KpnpRowDirection (const msgk_entity_t *row, float angles[2])
 	return true;
 }
 
-void MSG_KpnpShapeRow (msgk_entity_t *row, int kind, const vec3_t mins, const vec3_t maxs)
+void MSG_KpnpShapeRow (msgk_entity_t *row, const cmentshape_t *shape)
 {
-	row->shape_kind = (byte)kind;
-	VectorCopy (mins, row->shape_mins);
-	VectorCopy (maxs, row->shape_maxs);
+	MSGK_SetShapeRow (row, shape);
 }
 
-// a length a shape can have: finite and within CM_ENTSHAPE_MAX of 0
-static qboolean MSGK_ShapeLength (float v)
+// whether the three lengths of p and the three of q are each finite and within CM_ENTSHAPE_MAX of 0
+static qboolean MSGK_ShapeLengths (const float *p, const float *q)
 {
-	return isfinite (v) && v >= -CM_ENTSHAPE_MAX && v <= CM_ENTSHAPE_MAX;
-}
-
-// a conforming server sends lengths in eighths within the bound; one that declares them as reals can send any 32 bits
-qboolean MSG_KpnpRowShape (const msgk_entity_t *row, int *kind, vec3_t mins, vec3_t maxs)
-{
-	vec3_t	size;
 	int		i;
 
-	*kind = 0;
-	VectorClear (mins);
-	VectorClear (maxs);
-	if (row->shape_kind != CM_ENTSHAPE_BOX && row->shape_kind != CM_ENTSHAPE_BALL)
+	for (i = 0; i < 3; i++)
+		if (!isfinite (p[i]) || !isfinite (q[i]) || fabsf (p[i]) > CM_ENTSHAPE_MAX || fabsf (q[i]) > CM_ENTSHAPE_MAX)
+			return false;
+	return true;
+}
+
+// whether a capsule row's ends are finite, within CM_ENTSHAPE_MAX of 0 and 1/8 or more apart along an axis, and its
+// box lies the same distance, 1/8 or more, beyond them on all six sides
+static qboolean MSGK_CapsuleMargins (const msgk_entity_t *row)
+{
+	const float	*a = row->shape_a, *b = row->shape_b;
+	float		radius;
+	qboolean	apart = false;
+	int			i;
+
+	if (!MSGK_ShapeLengths (a, b))
+		return false;
+	radius = fminf (a[0], b[0]) - row->shape_mins[0];
+	if (!(radius >= CM_ENTSHAPE_STEP))
 		return false;
 	for (i = 0; i < 3; i++)
 	{
-		if (!MSGK_ShapeLength (row->shape_mins[i]) || !MSGK_ShapeLength (row->shape_maxs[i]))
+		if (fminf (a[i], b[i]) - row->shape_mins[i] != radius || row->shape_maxs[i] - fmaxf (a[i], b[i]) != radius)
 			return false;
+		apart = apart || fabsf (a[i] - b[i]) >= CM_ENTSHAPE_STEP;
+	}
+	return apart;
+}
+
+// whether the row's mins and maxs are valid bounds: finite, within CM_ENTSHAPE_MAX of 0, each max 1/8 or more above
+// its min, and for a ball three equal sides
+static qboolean MSGK_ShapeBounds (const msgk_entity_t *row)
+{
+	float	size[3];
+	int		i;
+
+	if (!MSGK_ShapeLengths (row->shape_mins, row->shape_maxs))
+		return false;
+	for (i = 0; i < 3; i++)
+	{
 		size[i] = row->shape_maxs[i] - row->shape_mins[i];
 		if (size[i] < CM_ENTSHAPE_STEP)
 			return false;
 	}
-	if (row->shape_kind == CM_ENTSHAPE_BALL && (size[1] != size[0] || size[2] != size[0]))
+	return row->shape_kind != CM_ENTSHAPE_BALL || (size[1] == size[0] && size[2] == size[0]);
+}
+
+// a conforming server sends lengths in eighths within the bound; one that declares them as reals can send any 32 bits
+qboolean MSG_KpnpRowShape (const msgk_entity_t *row, cmentshape_t *shape)
+{
+	const int	kind = row->shape_kind;
+
+	*shape = msgk_no_shape;
+	if (kind < CM_ENTSHAPE_BOX || kind > CM_ENTSHAPE_CAPSULE || !MSGK_ShapeBounds (row))
 		return false;
-	*kind = row->shape_kind;
-	VectorCopy (row->shape_mins, mins);
-	VectorCopy (row->shape_maxs, maxs);
+	if (kind == CM_ENTSHAPE_CAPSULE)
+	{
+		if (!MSGK_CapsuleMargins (row))
+			return false;
+		VectorCopy (row->shape_a, shape->a);
+		VectorCopy (row->shape_b, shape->b);
+	}
+	shape->kind = kind;
+	VectorCopy (row->shape_mins, shape->mins);
+	VectorCopy (row->shape_maxs, shape->maxs);
 	return true;
 }
 

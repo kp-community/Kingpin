@@ -97,7 +97,7 @@ static qboolean SV_CollisionSweep (edict_t *ent, svsweep_t *sw, trace_t *trace)
 {
 	const cmentshape_t	*shape;
 	cmobox_t			box;
-	cmshape_t			mover;
+	cmshape_t			mover = { &box, 0, NULL };
 	float				*angles;
 	int					headnode;
 
@@ -110,8 +110,6 @@ static qboolean SV_CollisionSweep (edict_t *ent, svsweep_t *sw, trace_t *trace)
 		return true;
 	}
 	CMO_Upright (&box, sw->mins, sw->maxs);
-	mover.box = &box;
-	mover.radius = 0;
 	*trace = CM_EntityShapeTrace (sw->start, sw->end, &mover, shape, ent->s.origin, ent->s.angles, sw->contentmask);
 	return true;
 }

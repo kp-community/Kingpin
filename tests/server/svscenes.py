@@ -4266,7 +4266,7 @@ ENTITY_FIELD_DECLARATIONS = (
     ("KP_direction.x", "0.3.16"),
     ("KP_direction.set", "0.0.0"),
     ("KP_shape.kind", "0.0.0"),
-    *((f"KP_shape.{name}", "0.1.8") for name in ("mins.x", "mins.y", "mins.z", "maxs.x", "maxs.y", "maxs.z")),
+    *((f"KP_shape.{part}.{axis}", "0.1.8") for part in ("mins", "maxs", "a", "b") for axis in "xyz"),
     ("KP_part_layout", "0.0.0"),
     ("KP_light", "0.0.0"),
 )
@@ -4526,10 +4526,17 @@ def entity_shape_play(s: Scenario) -> None:
     s.expect_gaps(1)
 
 
-def shape_line(entity: int, kind: int = 0, box: tuple[float, ...] = (0, 0, 0, 0, 0, 0)) -> str:
-    """the scripted KPNP client's line for an entity's shape members (kind 0: none, all 0)"""
+def shape_line(
+    entity: int, kind: int = 0, box: tuple[float, ...] = (0, 0, 0, 0, 0, 0), ends: tuple[float, ...] = ()
+) -> str:
+    """the scripted KPNP client's line for an entity's shape members (kind 0: none, all 0); a capsule's line (kind 3)
+    adds its two ends (ends: a, then b)"""
     v = [f"{b:g}" for b in box]
-    return f"shape e={entity} kind={kind} mins={','.join(v[:3])} maxs={','.join(v[3:])}"
+    line = f"shape e={entity} kind={kind} mins={','.join(v[:3])} maxs={','.join(v[3:])}"
+    if kind == 3:  # noqa: PLR2004
+        e = [f"{b:g}" for b in ends]
+        line += f" a={','.join(e[:3])} b={','.join(e[3:])}"
+    return line
 
 
 def trace_line(end: str, said: str) -> str:
@@ -4543,13 +4550,13 @@ def entity_shape() -> Scenario:
     class has no field under the project's prefix, its eshape, shapeprobe, touching and sweepent lines print that there
     is no table, and the game's shots and its trigger test meet the entities' upright boxes. The second level's game
     looks the table up as the map spawns: the entity class ends with the direction's fields, then the shape's,
-    KP_shape.kind, .mins and .maxs, then the part layout's; every check of the probe answers as the extension's rules
-    say; a box turned by yaw 45 and roll 30 is hit by a shot that misses its upright box and missed by one that crosses
-    it, through gi.trace and TraceEntity alike; a ball is hit off its upright box; ShapeTouching and ShapeSweep answer
-    for shapes, boxes and a trigger of the map's model; gi.BoxEdicts finds a turned trigger by its turned bounds, and
-    ShapeTouching decides whether the player is in it. The KPNP client is sent each shape the game sets on a solid box,
-    its change and its clear, none for a SOLID_NOT entity or a trigger, and none for an entity the game frees and spawns
-    again. On the third level the fields are still declared and no entity keeps a shape."""
+    KP_shape.kind, .mins, .maxs, .a and .b, then the part layout's; every check of the probe answers as the extension's
+    rules say; a box turned by yaw 45 and roll 30 is hit by a shot that misses its upright box and missed by one that
+    crosses it, through gi.trace and TraceEntity alike; a ball is hit off its upright box; ShapeTouching and ShapeSweep
+    answer for shapes, boxes and a trigger of the map's model; gi.BoxEdicts finds a turned trigger by its turned bounds,
+    and ShapeTouching decides whether the player is in it. The KPNP client is sent each shape the game sets on a solid
+    box, its change and its clear, none for a SOLID_NOT entity or a trigger, and none for an entity the game frees and
+    spawns again. On the third level the fields are still declared and no entity keeps a shape."""
     s = new(entity_shape, 16500)
     entity_shape_play(s)
     # the first level: no table, upright boxes
@@ -4672,6 +4679,9 @@ def entity_shape_p32_off() -> Scenario:
 
 
 SHAPE_ROLLED = (0, 90, 90)  # the target's angles: facing +y, rolled onto its right side (its up axis along -x)
+# a capsule for the rolled target: its ends on its up axis at -16 and 40, radius 8, so lying on its side it runs along x
+# from 40 behind its origin to 16 ahead, with a rounded end of radius 8 at each and 8 each way in y and z
+ANTILAG_CAPSULE = ("capsule", 0, 0, -16, 0, 0, 40, 8)
 
 
 def shape_lag_shot(
@@ -4682,17 +4692,19 @@ def shape_lag_shot(
     shooter: tuple[int, int, int] = LAG_SHOOTER,
     yaw: float = 90,
     shape: bool = True,
+    call: tuple[object, ...] = ("box", -16, -16, -24, 16, 16, 48),
 ) -> Scenario:
     """kpnp_antilag_hit's shot on a level whose game looked the entity extension up; with shape, the target is turned by
-    SHAPE_ROLLED and given its own box (-16 -16 -24 to 16 16 48, its mins..maxs) as a shape from the frame the game
-    freezes it: lying on its side, it covers x from 48 behind its origin to 24 ahead, z 16 each way"""
+    SHAPE_ROLLED and, from the frame the game freezes it, given the shape that call names (the words of an eshape line
+    after the entity). The default is its own box (-16 -16 -24 to 16 16 48, its mins..maxs), which lying on its side
+    covers x from 48 behind its origin to 24 ahead, z 16 each way"""
     s = lag_shot(f, 200, seen=seen, now=now, shooter=shooter, yaw=yaw, options=("kpnp",))
     s.set("sv_kpnp", "1")
     s.sv(0, "enttable")
     if shape:
         s.sv(20, "player", 2)
         s.sv(20, "pangles", *SHAPE_ROLLED)
-        s.sv(20, "eshape", 2, "box", -16, -16, -24, 16, 16, 48)
+        s.sv(20, "eshape", 2, *call)
         s.expect_con("eshape 2 0")
     s.expect_gaps(1)
     return s
@@ -4736,6 +4748,178 @@ def entity_shape_antilag_none() -> Scenario:
     server puts the target back as it does without the table, and the shot hits as it does there."""
     s = shape_lag_shot(entity_shape_antilag_none, shape=False)
     s.expect_con("shot 1 2 ")
+    return s
+
+
+# ---- a capsule shape (game/kp_entity.h's ShapeSetCapsule) ----
+
+# the stub game's capprobe checklist in the header's order, each check and the status it must answer (1 BAD_ENTITY,
+# 2 BAD_VALUE, 0 OK)
+CAPSULE_PROBE = ("setcapsule_entity 1", "setcapsule_value 2", "setcapsule_ok 0", "setcapsule_ball 0", "clear_ok 0")
+# the entities of the capsule level (with MAXCLIENTS 4: the door is 5): CAP_TURNED, a capsule turned by pitch 30 and yaw
+# 45; CAP_BALL, a capsule whose ends meet (held as a ball); CAP_BOX and CAP_NEAR, boxes beside its ends, the first
+# touching the capsule and the second inside its bounds only; CAP_CROSS, a capsule across its lower end; CAP_FLAT, a
+# capsule far from the others; CAP_SWEEP, a copy of CAP_TURNED with CAP_LOW, a plain box, under its lower end
+CAP_TURNED, CAP_BALL, CAP_BOX, CAP_NEAR, CAP_CROSS, CAP_FLAT, CAP_SWEEP, CAP_LOW = range(6, 14)
+CAP_ENDS = (-32, 0, 0, 32, 0, 0)  # CAP_TURNED's ends; the radius 8 makes its bounds -40 -8 -8 to 40 8 8
+CAP_BOUNDS = (-40, -8, -8, 40, 8, 8)
+# each shaped entity of the level: its number, its origin, its pitch and yaw, its solid box (mins..maxs) and the words
+# of its eshape line after the number
+CAP_SHAPES = (
+    (CAP_TURNED, (400, 128, 64), (30, 45), CAP_BOUNDS, ("capsule", *CAP_ENDS, 8)),
+    (CAP_BALL, (436, 156, 48), (0, 0), (-16, -16, -16, 16, 16, 16), ("capsule", 0, 0, 0, 0, 0, 0, 16)),
+    (CAP_BOX, (372, 104, 72), (0, 0), (-8, -8, -8, 8, 8, 8), ("box", -8, -8, -8, 8, 8, 8)),
+    (CAP_NEAR, (420, 108, 56), (0, 0), (-8, -8, -8, 8, 8, 8), ("box", -8, -8, -8, 8, 8, 8)),
+    (CAP_CROSS, (420, 148, 48), (0, 135), (-32, -8, -8, 32, 8, 8), ("capsule", -24, 0, 0, 24, 0, 0, 8)),
+    (CAP_FLAT, (300, 200, 64), (0, 0), (-32, -8, -8, 32, 8, 8), ("capsule", -24, 0, 0, 24, 0, 0, 8)),
+    (CAP_SWEEP, (330, 60, 64), (30, 45), CAP_BOUNDS, ("capsule", *CAP_ENDS, 8)),
+)
+# CAP_TURNED's ends in the world: its origin plus the ends turned by pitch 30 and yaw 45, whose x axis points
+# (0.612, 0.612, -0.5): the low end b at 400 + 19.6, 128 + 19.6, 64 - 16 = 419.6 147.6 48 and the high end a at
+# 380.4 108.4 80, both of radius 8; its bounds are x 372.4 to 427.6, y 100.4 to 155.6, z 40 to 88
+#
+# the shots (gi.trace of a point with every contents, then TraceEntity), start and end, with what each does to
+# CAP_TURNED: the first meets the rounded cap of the high end from nearly along the capsule's axis (fraction 0.881,
+# hit 375.36 103.36 83.69, normal -0.63 -0.63 0.46), the second the same cap from above (0.371, 382 112 87, normal
+# 0.20 0.45 0.87) at a point the cylinder does not cover, the third the cylinder from above (0.606, 420 148 56.94,
+# normal 0.35 0.35 0.87, the up axis of the turned frame), the fourth passes inside the capsule's bounds, 33.9 from
+# its axis, and misses
+CAP_SHOT_END = ("341 69 111", "380 108 80")
+CAP_SHOT_CAP = ("382 112 110", "382 112 48")
+CAP_SHOT_SIDE = ("420 148 103", "420 148 27")
+CAP_SHOT_MISS = ("376 152 100", "376 152 20")
+
+
+def capsule_world(add: Callable[..., None], frame: int) -> None:
+    """the capsule level's entities at frame: each of CAP_SHAPES as a solid box at its origin (its yaw as the shape
+    line gives it, its pitch and yaw as the angles), and CAP_LOW at 350 80 16 (z 0 to 32)"""
+    for e, origin, (pitch, yaw), box, _ in CAP_SHAPES:
+        add(frame, "shape", e, "bbox", *origin, yaw, *box)
+        add(frame, "set", e, "angles", pitch, yaw, 0)
+        add(frame, "set", e, "model", BALL if e == CAP_BALL else BOX)
+    add(frame, "shape", CAP_LOW, "bbox", 350, 80, 16, 0, -16, -16, -16, 16, 16, 16)
+    add(frame, "set", CAP_LOW, "model", CUBE)
+
+
+@scenario
+def entity_shape_capsule() -> Scenario:
+    """A KPNP client on a level whose game gives entities capsule shapes: capprobe answers every status of
+    ShapeSetCapsule in the header's order (ends that meet once rounded are a ball); a capsule turned by pitch 30 and
+    yaw 45 is hit by a shot along its axis and by one from above at its rounded end, and by a shot at its side, and
+    missed by one that passes inside its bounds, through gi.trace and TraceEntity alike; a zero-length trace at a point
+    inside its rounded end starts in it. ShapeTouching of the capsule answers 1 for a ball, a box and a capsule that
+    reach it, and 0 for a box inside its bounds only and a capsule far away; a capsule 8 above a plain box does not
+    touch it. ShapeSweep of a capsule stops on the world and on a box under its low end. The client is sent each shape:
+    kind 3 with its bounds and ends, kind 2 for the capsule whose ends meet."""
+    s = new(entity_shape_capsule, 8000)
+    s.set("sv_kpnp", "1")
+    s.client(500, options=("kpnp",)).move(MOVE_MSEC)
+    s.sv(0, "enttable")
+    capsule_world(s.sv, 0)
+    s.sv(10, "capprobe", CAP_LOW)  # before the client is in sight of the entity, which ends with no shape
+    s.sv(20, "player", 1)
+    s.sv(20, "ps", "origin", *SHAPE_VIEW)
+    for e, *_, call in CAP_SHAPES:
+        s.sv(45, "eshape", e, *call)
+        s.expect_con(f"eshape {e} 0")
+    for start, end in (CAP_SHOT_END, CAP_SHOT_CAP, CAP_SHOT_SIDE, CAP_SHOT_MISS):
+        s.sv(50, "trace", MASK_ALL, start, end)
+        s.sv(50, "traceent", CAP_TURNED, MASK_ALL, start, end)
+    # inside the high end's cap, 4.1 from its centre
+    s.sv(50, "traceent", CAP_TURNED, MASK_ALL, "381 109 84", "381 109 84")
+    s.sv(50, "trace", MASK_ALL, "381 109 84", "381 109 84")
+    for other in (CAP_BALL, CAP_BOX, CAP_CROSS, CAP_NEAR, CAP_FLAT):
+        s.sv(50, "touching", CAP_TURNED, other)
+    s.sv(50, "touching", CAP_SWEEP, CAP_LOW)
+    s.sv(50, "sweepent", CAP_FLAT, 300, 200, -64, MASK_ALL)  # down onto the floor
+    s.sv(50, "sweepent", CAP_SWEEP, 330, 60, -60, MASK_ALL)  # down onto CAP_LOW
+    # the probe
+    for check in CAPSULE_PROBE:
+        s.expect_con(f"capprobe {check} ok")
+    s.expect_no_con("capprobe", "FAIL")
+    # the shots: a hit has the entity's number, a miss the world's
+    hit = f"entity={CAP_TURNED}"
+    for (_start, end), said in (
+        (CAP_SHOT_END, f"fraction=0.881 {hit}"),
+        (CAP_SHOT_CAP, f"fraction=0.371 {hit}"),
+        (CAP_SHOT_SIDE, f"fraction=0.606 {hit}"),
+        (CAP_SHOT_MISS, "fraction=1.000 entity=0"),
+    ):
+        s.expect_con(trace_line(end, said))
+    cap_hit = f"contents={CONTENTS_MONSTER} {hit} surface=-/0/0"
+    s.expect_con(
+        f"traceent {CAP_TURNED} mask={MASK_ALL} status=0 allsolid=0 startsolid=0 fraction=0.881 "
+        f"endpos=375.36,103.36,83.69 normal=-0.63,-0.63,0.46 {cap_hit}"
+    )
+    s.expect_con(
+        f"traceent {CAP_TURNED} mask={MASK_ALL} status=0 allsolid=0 startsolid=0 fraction=0.371 "
+        f"endpos=382.00,112.00,87.00 normal=0.20,0.45,0.87 {cap_hit}"
+    )
+    s.expect_con(
+        f"traceent {CAP_TURNED} mask={MASK_ALL} status=0 allsolid=0 startsolid=0 fraction=0.606 "
+        f"endpos=420.00,148.00,56.94 normal=0.35,0.35,0.87 {cap_hit}"
+    )
+    s.expect_con(f"traceent {CAP_TURNED} mask={MASK_ALL} " + _missed(0, 0, CAP_SHOT_MISS[1], -1))
+    s.expect_con(
+        f"traceent {CAP_TURNED} mask={MASK_ALL} status=0 allsolid=1 startsolid=1 fraction=0.000 "
+        "endpos=381.00,109.00,84.00 normal=0.00,0.00,0.00 "
+    )
+    s.expect_con(trace_line("381 109 84", f"fraction=0.000 {hit}"))
+    # the touches: the ball, the box and the capsule reach CAP_TURNED's ends; the box inside its bounds is 9 clear of
+    # it and the far capsule does not reach it; CAP_LOW, a plain box, is 8 under CAP_SWEEP's low end
+    for other, touching in (
+        (CAP_BALL, 1),
+        (CAP_BOX, 1),
+        (CAP_CROSS, 1),
+        (CAP_NEAR, 0),
+        (CAP_FLAT, 0),
+    ):
+        s.expect_con(f"touching {CAP_TURNED} {other} 0 {touching}")
+    s.expect_con(f"touching {CAP_SWEEP} {CAP_LOW} 0 0")
+    # the sweeps: CAP_FLAT lies along x with its axis 64 up, so its lowest points are 56 up and it stops 56 down on
+    # the floor; CAP_SWEEP's low end is 40 up, and the top of CAP_LOW is 8 below that
+    s.expect_con(
+        f"sweepent {CAP_FLAT} mask={MASK_ALL} status=0 allsolid=0 startsolid=0 fraction=0.437 "
+        "endpos=300.00,200.00,8.03 normal=0.00,0.00,1.00 ",
+        "entity=0 ",
+    )
+    s.expect_con(
+        f"sweepent {CAP_SWEEP} mask={MASK_ALL} status=0 allsolid=0 startsolid=0 fraction=0.064 "
+        f"endpos=330.00,60.00,56.03 normal=0.00,0.00,1.00 ",
+        f"entity={CAP_LOW} ",
+    )
+    # what the client is sent
+    s.expect_kpnp(1, shape_line(CAP_TURNED, 3, CAP_BOUNDS, CAP_ENDS))
+    s.expect_kpnp(1, shape_line(CAP_BALL, 2, (-16, -16, -16, 16, 16, 16)))  # ends that meet: sent as the ball
+    s.expect_kpnp(1, shape_line(CAP_BOX, 1, (-8, -8, -8, 8, 8, 8)))
+    s.expect_kpnp(1, shape_line(CAP_CROSS, 3, (-32, -8, -8, 32, 8, 8), (-24, 0, 0, 24, 0, 0)))
+    s.expect_kpnp(1, shape_line(CAP_FLAT, 3, (-32, -8, -8, 32, 8, 8), (-24, 0, 0, 24, 0, 0)))
+    s.expect_no_kpnp(1, f"shape e={CAP_LOW} ")
+    s.expect_kpnp_count(1, "shape e=", 7)  # one line for each of entities 6 to 12
+    s.expect(1, "spawned", 7500)
+    s.expect_gaps(1)
+    return s
+
+
+@scenario
+def entity_shape_antilag_capsule() -> Scenario:
+    """Lag compensation with a capsule: the shooter fires where he sees a target lying on its side, one of whose rounded
+    ends crosses the line of fire there and which has left it now; the server puts the target back with its angles and
+    its shape, the shot hits the end's cap, and the hit is carried onto the body where it is now."""
+    s = shape_lag_shot(entity_shape_antilag_capsule, seen=(104, 160, 32), call=ANTILAG_CAPSULE)
+    s.expect_con("shot 1 2 152 152 32")  # the cap's point at y 152, moved by the 88 units the target went
+    return s
+
+
+@scenario
+def entity_shape_antilag_capsule_bounds() -> Scenario:
+    """Lag compensation with a capsule: the shooter fires where he sees the target lying on its side, at a point inside
+    its bounds but 8.5 from the centre of its rounded end (6 aside and 6 above, the end's radius 8); the server puts
+    the target back with its shape, and the shot misses."""
+    s = shape_lag_shot(
+        entity_shape_antilag_capsule_bounds, seen=(104, 160, 32), shooter=(58, 32, 38), call=ANTILAG_CAPSULE
+    )
+    s.expect_con("shot 1 0 ")
     return s
 
 
@@ -5024,7 +5208,9 @@ def part_layout_load() -> Scenario:
     s = new(part_layout_load, 9000)
     s.set("sv_kpnp", "1")
     s.set("coop", "1")
-    s.client(500, 2800, options=("kpnp",)).move(MOVE_MSEC)
+    # the first snapshot must find client 1 ready: joining at 450 leaves it about 50 ms to spare (about 1,200 bytes of
+    # level messages at its rate)
+    s.client(450, 2800, options=("kpnp",)).move(MOVE_MSEC)
     s.client(6000, 8500, options=("kpnp",)).move(MOVE_MSEC)
     s.sv(0, "enttable")
     layout_world(s.sv, 0)

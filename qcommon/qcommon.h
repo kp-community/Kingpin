@@ -795,19 +795,13 @@ trace_t		CM_TransformedBoxTrace (vec3_t start, vec3_t end,
 						  int headnode, int brushmask,
 						  vec3_t origin, vec3_t angles);
 
-// a shape swept by CM_ShapeTrace: a box with axes of its own, or a sphere
-typedef struct
-{
-	const cmobox_t	*box;		// a box with axes of its own; NULL: a sphere
-	float			radius;		// with box NULL: the sphere's radius, 0 or more (0: a point)
-} cmshape_t;
-
-// the shape swept from start to end through the tree under headnode, stopped by brushmask: CM_BoxTrace's answer for
-// it, a position test when start equals end; a box of no size and a radius of 0 are a point, answered as CM_BoxTrace
-// answers one
+// the shape (a box with axes of its own, a sphere or a capsule) swept from start to end through the tree under
+// headnode, stopped by brushmask: CM_BoxTrace's answer for it, a position test when start equals end; a box of no size
+// and a sphere of radius 0 are a point (as CM_BoxTrace answers one), a capsule whose ends lie within CMH_EPSILON is a
+// sphere about its first end, and a capsule of radius 0 is a zero-thickness box
 trace_t		CM_ShapeTrace (const vec3_t start, const vec3_t end, const cmshape_t *shape, int headnode, int brushmask);
-// CM_ShapeTrace through a moved and turned brush model: the points (and a box's axes) are taken into the model's frame
-// and the plane's normal back out; a box hull is not turned
+// CM_ShapeTrace through a moved and turned brush model: the points (and a box's axes or a capsule's ends) are taken
+// into the model's frame and the plane's normal back out; a box hull is not turned
 trace_t		CM_TransformedShapeTrace (const vec3_t start, const vec3_t end, const cmshape_t *shape, int headnode,
 						  int brushmask, const vec3_t origin, const vec3_t angles);
 
@@ -815,15 +809,35 @@ trace_t		CM_TransformedShapeTrace (const vec3_t start, const vec3_t end, const c
 #define	CM_ENTSHAPE_NONE	0		// none: the entity's upright box, or its inline model
 #define	CM_ENTSHAPE_BOX		1		// a box along the entity's own axes, about its origin
 #define	CM_ENTSHAPE_BALL	2		// a ball: its centre the middle of mins..maxs, its radius half of maxs[0] - mins[0]
+#define	CM_ENTSHAPE_CAPSULE	3		// a capsule: every point within a radius of the segment a..b (bounds mins..maxs)
 #define	CM_ENTSHAPE_MAX		4096	// each of mins and maxs within this of 0, in units (KP_ENTITY_SHAPE_MAX)
 #define	CM_ENTSHAPE_STEP	0.125f	// each of mins and maxs a multiple of this, each max above its min by this or more
 
 typedef struct
 {
 	int		kind;			// CM_ENTSHAPE_*
-	vec3_t	mins, maxs;		// in the entity's frame: BOX, the box; BALL, the cube about the ball (three equal sides);
-							// each a multiple of CM_ENTSHAPE_STEP, each max above its min by it or more
+	vec3_t	mins, maxs;		// the shape's bounds in the entity's frame: BOX the box, BALL the cube about the ball,
+							// CAPSULE the box about the capsule; multiples of CM_ENTSHAPE_STEP, each max above its min
+	vec3_t	a, b;			// CAPSULE: the segment's ends in the entity's frame (its radius is how far mins..maxs lie
+							// beyond them); zeros for the other kinds
 } cmentshape_t;				// a plain record, as cmshape_t
+
+// whether two shape records are the same shape; two of kind none always are
+static inline qboolean CM_EntityShapesEqual (const cmentshape_t *x, const cmentshape_t *y)
+{
+	int		i;
+
+	if (x->kind != y->kind)
+		return false;
+	if (x->kind == CM_ENTSHAPE_NONE)
+		return true;
+	for (i=0 ; i<3 ; i++)
+	{
+		if (x->mins[i] != y->mins[i] || x->maxs[i] != y->maxs[i] || x->a[i] != y->a[i] || x->b[i] != y->b[i])
+			return false;
+	}
+	return true;
+}
 
 // whether an entity with angles collides as its own shape: one is set and the three angles are finite (the solid is
 // each caller's own rule)
@@ -832,14 +846,16 @@ static inline qboolean CM_EntityShapeApplies (const cmentshape_t *entity, const 
 	return entity->kind != CM_ENTSHAPE_NONE && isfinite (angles[0]) && isfinite (angles[1]) && isfinite (angles[2]);
 }
 
-// CM_ShapeTrace's answer for the shape swept from start to end against an entity's own shape (BOX or BALL) at origin,
-// turned by angles (CMO_EntityAxes). Its contents are CONTENTS_MONSTER, so a brushmask without that bit hits nothing.
-// The plane is the entity's surface at the contact: dist from origin, type and sign bits as a map plane's
+// CM_ShapeTrace's answer for the shape swept from start to end against an entity's own shape (a box, ball or capsule)
+// at origin, turned by angles (CMO_EntityAxes). Its contents are CONTENTS_MONSTER, so a brushmask without that bit hits
+// nothing. The plane is the entity's surface at the contact: dist from origin, type and sign bits as a map plane's
 trace_t		CM_EntityShapeTrace (const vec3_t start, const vec3_t end, const cmshape_t *shape,
 						  const cmentshape_t *entity, const vec3_t origin, const vec3_t angles, int brushmask);
 // a ball shape turned by angles: offset is its centre (the middle of mins..maxs) from the entity's origin, radius half
 // of maxs[0] - mins[0]
 void		CM_EntityBall (const cmentshape_t *entity, const vec3_t angles, vec3_t offset, float *radius);
+// a capsule shape turned by angles: its ends' offsets from the entity's origin and its radius
+void		CM_EntityCapsule (const cmentshape_t *entity, const vec3_t angles, cmsegment_t *turned, float *radius);
 // the bounds along the world's axes of an entity's own shape at origin, turned by angles
 void		CM_EntityShapeBounds (const cmentshape_t *entity, const vec3_t origin, const vec3_t angles,
 						  vec3_t mins, vec3_t maxs);

@@ -23,7 +23,8 @@ See the GNU General Public License for more details.
 //                       a size that ends inside call k or just before it (call k at k pointers,     cut_short
 //                       k = 1 to ENTITY_CALLS): the calls before k present, k and the later ones
 //                       absent; size 0, -1 and a NULL table: none
-//                       each member reaches its call with its arguments and returns its status      members
+//                       each member reaches its call with its arguments and returns its status      members,
+//                       (the direction and shape calls, then the layout and light calls)   members_layout_light
 //   SV_EntityUsed       the flag SV_ExtensionRequested answers, asked for KP_DRAFT_ENTITY_1         used
 //   SV_EntityShutdown   clears directions, shapes, part layouts and lights                          shutdown
 //   SV_EntityFrameEnd   each entity 1 to MAX_EDICTS - 1 not in use or at/past num_edicts dropped    frame_end
@@ -36,7 +37,7 @@ See the GNU General Public License for more details.
 #include "../../server/server.h"
 #include "../../server/sv_entity.h"
 
-#define ENTITY_CALLS	11		// the number of calls in the table
+#define ENTITY_CALLS	12		// the number of calls in the table
 
 static int				registrations;		// SV_RegisterExtension's calls, and the last one's arguments
 static const char		*registered_name;
@@ -50,7 +51,7 @@ static struct
 	int								calls;
 	int32_t							entity, other, contentmask;
 	float							yaw, pitch, radius;
-	const float						*first, *second;	// first: mins, centre or end; second: maxs
+	const float						*first, *second;	// first: mins, centre, end or a; second: maxs or b
 	int32_t							*touching;
 	kp_trace_draft1_t				*out;
 	int32_t							layout, count, light;
@@ -164,6 +165,16 @@ int32_t KP_EXT_CALL SV_LightSet (int32_t entity, int32_t light)
 	return 21;
 }
 
+int32_t KP_EXT_CALL SV_ShapeSetCapsule (int32_t entity, const float *a, const float *b, float radius)
+{
+	called.calls++;
+	called.entity = entity;
+	called.first = a;
+	called.second = b;
+	called.radius = radius;
+	return 22;
+}
+
 // the stores' drops and shutdown clears: 0 direction, 1 shape, 2 layout, 3 light
 #define STORES	4
 static int				dropped[STORES][MAX_EDICTS];
@@ -233,6 +244,7 @@ static void Has (const kp_entity_draft1_t *table, qboolean has[ENTITY_CALLS])
 	has[8] = KP_ENTITY_HAS (table, LayoutSet);
 	has[9] = KP_ENTITY_HAS (table, LightDefine);
 	has[10] = KP_ENTITY_HAS (table, LightSet);
+	has[11] = KP_ENTITY_HAS (table, ShapeSetCapsule);
 }
 
 // checks that table has the calls before call k (1 to ENTITY_CALLS) and none from it on
@@ -267,6 +279,7 @@ static void test_registered (void)
 	TEST_CHECK (t->ShapeSetBox && t->ShapeSetBall && t->ShapeClear && t->ShapeTouching && t->ShapeSweep);
 	TEST_CHECK (t->LayoutDefine && t->LayoutSet);
 	TEST_CHECK (t->LightDefine && t->LightSet);
+	TEST_CHECK (t->ShapeSetCapsule);
 }
 
 // call k lies at k pointers from the table's start: a size that ends inside it, or just before it, has every call
@@ -290,15 +303,14 @@ static void test_cut_short (void)
 	HasBefore (NULL, 1);
 }
 
-// each member of the table calls its own function (a stand-in here) once, with its arguments, and returns its status
+// each direction and shape member of the table calls its own function (a stand-in here) once, with its arguments, and
+// returns its status
 static void test_members (void)
 {
 	const kp_entity_draft1_t	*t = Table ();
 	const float					a[3] = { 1, 2, 3 }, b[3] = { 4, 5, 6 };
 	int32_t						touching;
 	kp_trace_draft1_t			out;
-	kp_entity_layout_group_t	groups[2];
-	const char					*text = "{ kind spot }";
 
 	memset (&called, 0, sizeof(called));
 	TEST_CHECK (t->DirectionSet (3, 30.5f, -10) == 11);
@@ -322,6 +334,19 @@ static void test_members (void)
 	TEST_CHECK (t->ShapeSweep (10, a, MASK_SHOT, &out) == 17);
 	TEST_CHECK (called.calls == 1 && called.entity == 10 && called.first == a && called.contentmask == MASK_SHOT
 		&& called.out == &out);
+	memset (&called, 0, sizeof(called));
+	TEST_CHECK (t->ShapeSetCapsule (17, a, b, 1.5f) == 22);
+	TEST_CHECK (called.calls == 1 && called.entity == 17 && called.first == a && called.second == b
+		&& called.radius == 1.5f);
+}
+
+// the layout and light members, as test_members
+static void test_members_layout_light (void)
+{
+	const kp_entity_draft1_t	*t = Table ();
+	kp_entity_layout_group_t	groups[2];
+	const char					*text = "{ kind spot }";
+
 	memset (groups, 0, sizeof(groups));
 	memset (&called, 0, sizeof(called));
 	TEST_CHECK (t->LayoutDefine (11, groups, 2) == 18);
@@ -415,6 +440,7 @@ TEST_LIST = {
 	{ "registered", test_registered },
 	{ "cut_short", test_cut_short },
 	{ "members", test_members },
+	{ "members_layout_light", test_members_layout_light },
 	{ "used", test_used },
 	{ "shutdown", test_shutdown },
 	{ "frame_end", test_frame_end },

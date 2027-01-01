@@ -247,20 +247,6 @@ static qboolean SV_AntilagInside (const edict_t *ent, const lagbox_t *box, const
 	return CM_EntityShapeTrace (start, start, &sv_point, &box->shape, box->origin, box->angles, MASK_ALL).startsolid;
 }
 
-static qboolean SV_AntilagSameShape (const cmentshape_t *a, const cmentshape_t *b)
-{
-	int		i;
-
-	if (a->kind != b->kind)
-		return false;
-	for (i = 0 ; i < 3 ; i++)
-	{
-		if (a->mins[i] != b->mins[i] || a->maxs[i] != b->maxs[i])
-			return false;
-	}
-	return true;
-}
-
 /*
 ==================
 SV_AntilagSkip
@@ -282,7 +268,7 @@ static qboolean SV_AntilagSkip (edict_t *ent, lagbox_t *box, const vec3_t start)
 	if (!VectorCompare (box->origin, ent->s.origin) || !VectorCompare (box->mins, ent->mins)
 		|| !VectorCompare (box->maxs, ent->maxs))
 		return false;
-	return !shaped || (VectorCompare (box->angles, ent->s.angles) && SV_AntilagSameShape (&box->shape, now));
+	return !shaped || (VectorCompare (box->angles, ent->s.angles) && CM_EntityShapesEqual (&box->shape, now));
 }
 
 // puts one player where he was at time for the trace from start; true when he was moved or taken out

@@ -41,12 +41,13 @@ See the GNU General Public License for more details.
  * -400 in turn for every entity, with the direction set: values no angle holds, which the client reads as no direction
  * (the scene kpnp_direction_hostile). They are finite, as the library's server refuses NaN and infinities.
  * With --wrap=MSG_KpnpShapeRow, the server's staging of an entity's shape comes here, and is passed on as it is; with
- * the setting host_kpnp_shapereal 1 a level declared after it declares the shape's six lengths as reals, and each
- * snapshot of that level stages one of five shapes in turn in place of the entity's own: a box of 1e30, a box of 5000,
- * a ball whose cube has unequal sides, a box with no thickness on one axis and kind 9, which the client takes as no
- * shape (the scene kpnp_shape_hostile). With host_kpnp_shapereal 2 the level declares the kind as a real, read from the
- * row's alpha (a float KPNP does not send), and each snapshot stages 300 in it while the setting is 2, a value no byte
- * holds (the scene kpnp_shape_hostile_kind); once the setting is changed it stages the entity's own kind.
+ * the setting host_kpnp_shapereal 1 a level declared after it declares the shape's twelve lengths as reals, and each
+ * snapshot of that level stages one of seven shapes in turn in place of the entity's own: a box of 1e30, a box of 5000,
+ * a ball whose cube has unequal sides, a box with no thickness on one axis, kind 9, a capsule whose margins differ and
+ * a capsule whose ends lie closer than 1/8, none of which the client takes as a shape (the scene kpnp_shape_hostile).
+ * With host_kpnp_shapereal 2 the level declares the kind as a real, read from the row's alpha (a float KPNP does not
+ * send), and each snapshot stages 300 in it while the setting is 2, a value no byte holds (the scene
+ * kpnp_shape_hostile_kind); once the setting is changed it stages the entity's own kind.
  * With --wrap=PL_LayoutText, the server's text of each part layout comes here, and is passed on as it is; with the
  * setting host_kpnp_layout (non-zero) a layout whose first group's fixed frame is 1 to 8 is sent as a text no client may
  * take, the kind of fault the frame names: 1 upper case digits, 2 a length of 127 bytes, 3 a factor that is not a number,
@@ -153,8 +154,8 @@ static int		shape_real;		// host_kpnp_shapereal when the level's classes were de
 static const kpnp_field_bind	kind_real = {sizeof(kpnp_field_bind), KPNP_CT_F32, 0, "KP_shape.kind",
 	offsetof (msgk_entity_t, s.alpha), 1, sizeof(float), 0, 0};
 
-// the classes with the entity class's shape declared as reals (form 1, encoding 0): the six lengths, and with kind the
-// kind too, from the float of kind_real
+// the classes with the entity class's shape declared as reals (form 1, encoding 0): the twelve lengths, and with kind
+// the kind too, from the float of kind_real
 static const struct kpnp_class_desc *ShapeReals (const struct kpnp_class_desc *classes, size_t count, qboolean kind)
 {
 	static kpnp_class_desc	copy[8];
@@ -249,34 +250,34 @@ void __wrap_MSG_KpnpDirectionRow (msgk_entity_t *row, qboolean set, const float 
 	__real_MSG_KpnpDirectionRow (row, true, bad);
 }
 
-void __real_MSG_KpnpShapeRow (msgk_entity_t *row, int kind, const vec3_t mins, const vec3_t maxs);
-void __wrap_MSG_KpnpShapeRow (msgk_entity_t *row, int kind, const vec3_t mins, const vec3_t maxs);
+void __real_MSG_KpnpShapeRow (msgk_entity_t *row, const cmentshape_t *shape);
+void __wrap_MSG_KpnpShapeRow (msgk_entity_t *row, const cmentshape_t *shape);
 
-void __wrap_MSG_KpnpShapeRow (msgk_entity_t *row, int kind, const vec3_t mins, const vec3_t maxs)
+void __wrap_MSG_KpnpShapeRow (msgk_entity_t *row, const cmentshape_t *shape)
 {
-	static const struct
-	{
-		int		kind;
-		vec3_t	mins, maxs;
-	} hostile[] =
+	static const cmentshape_t	hostile[] =
 	{
 		{ 1, { -1e30f, -1e30f, -1e30f }, { 1e30f, 1e30f, 1e30f } },	// past the bound
 		{ 1, { -5000, -5000, -5000 }, { 5000, 5000, 5000 } },		// past the bound
 		{ 2, { -10, -10, -10 }, { 10, 10, 20 } },					// a ball whose cube has unequal sides
 		{ 1, { -8, -8, -8 }, { 8, 8, -8 } },						// no thickness in z
-		{ 9, { -8, -8, -8 }, { 8, 8, 8 } }							// a kind that is neither
+		{ 9, { -8, -8, -8 }, { 8, 8, 8 } },							// a kind no shape has
+		// a capsule whose margins differ: 4 along x, 8 along y and z
+		{ 3, { -8, -8, -8 }, { 8, 8, 8 }, { -4, 0, 0 }, { 4, 0, 0 } },
+		// a capsule whose ends lie 1/16 apart on every axis, its margins all 8
+		{ 3, { -8, -8, -8 }, { 8.0625f, 8.0625f, 8.0625f }, { 0, 0, 0 }, { 0.0625f, 0.0625f, 0.0625f } }
 	};
 	const int	setting = (int)Cvar_VariableValue ("host_kpnp_shapereal");
 	int			turn = sv.framenum % (int)(sizeof(hostile) / sizeof(hostile[0]));
 
 	if (shape_real == 1 && setting == 1)
 	{
-		__real_MSG_KpnpShapeRow (row, hostile[turn].kind, hostile[turn].mins, hostile[turn].maxs);
+		__real_MSG_KpnpShapeRow (row, &hostile[turn]);
 		return;
 	}
-	__real_MSG_KpnpShapeRow (row, kind, mins, maxs);
+	__real_MSG_KpnpShapeRow (row, shape);
 	if (shape_real == 2)
-		row->s.alpha = setting == 2 ? 300 : (float)kind;
+		row->s.alpha = setting == 2 ? 300 : (float)shape->kind;
 }
 
 kpnp_result __real_kpnp_server_level_begin (kpnp_server *s, const kpnp_level_desc *d);

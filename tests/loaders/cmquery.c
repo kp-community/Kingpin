@@ -350,6 +350,7 @@ static int Mover (char **w, int n, cmshape_t *shape, cmobox_t *box)
 
 	shape->box = NULL;
 	shape->radius = 0;
+	shape->segment = NULL;
 	if (n >= 1 && !strcmp (w[0], "point"))
 		return 1;
 	if (n >= 2 && !strcmp (w[0], "sphere"))

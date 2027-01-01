@@ -109,9 +109,11 @@ static cmflood_t	*flood_stack;	// numareas entries: each area is on it at most o
 // the shaped traces' working memory, sized for the brush with the most sides in the map (the box hull's six at least)
 typedef struct
 {
-	float		*sides;			// the brush's planes: 4 floats a side (normal, dist), the input of the shapes' clips
-	double		*scratch;		// CMO_ScratchDoubles doubles, which is room for CMH_ScratchDoubles too
-	cmhplane_t	*planes;		// the oriented box's separating planes: room for CMO_MaxPlanes
+	float		*sides;			// the planes CMS_Clip and the hull read: the brush's, or a capsule's grown
+								// brush's; 4 floats a side (normal, dist)
+	double		*scratch;		// the hull's working doubles: CMH_ScratchDoubles of the largest grown brush,
+								// which holds CMO_ScratchDoubles too
+	cmhplane_t	*planes;		// the separating planes: room for CMO_MaxPlanes
 } cmshaperoom_t;
 
 static cmshaperoom_t	shape_room;
@@ -234,17 +236,27 @@ static byte *CM_AllocMap (const bspinfo_t *facts, cmbmap_t *map, int *bytes)
 	return block;
 }
 
+// *grown gets the most sides a capsule's grown brush can have for a brush of maxsides sides (its own and
+// CMO_SegmentMaxPlanes), INT_MAX when the sum passes an int. Returns the doubles of scratch a hull of that many needs
+static int CM_ShapeScratch (int maxsides, int *grown)
+{
+	int64_t	sides = (int64_t)maxsides + CMO_SegmentMaxPlanes (maxsides);
+
+	*grown = sides > INT_MAX ? INT_MAX : (int)sides;
+	return CMH_ScratchDoubles (*grown);
+}
+
 // places the shaped traces' three arrays in the layout, sized for the brush with the most sides in the map (6 at
-// least). at gets their offsets: the copy of the planes, the scratch, the separating planes
+// least). at gets their offsets: the sides, the scratch, the separating planes
 static void CM_PlaceShapes (cmlayout_t *l, const cmbmap_t *map, size_t at[3])
 {
-	int		i, maxsides = 6;
+	int		i, maxsides = 6, grown;
 
 	for (i=0 ; i<map->numbrushes ; i++)
 		if (map->brushes[i].numsides > maxsides)
 			maxsides = map->brushes[i].numsides;
-	at[0] = CM_Place (l, 4 * (int64_t)maxsides, sizeof (float));
-	at[1] = CM_Place (l, CMO_ScratchDoubles (maxsides), sizeof (double));
+	at[1] = CM_Place (l, CM_ShapeScratch (maxsides, &grown), sizeof (double));
+	at[0] = CM_Place (l, 4 * (int64_t)grown, sizeof (float));
 	at[2] = CM_Place (l, CMO_MaxPlanes (maxsides), sizeof (cmhplane_t));
 }
 
@@ -892,8 +904,10 @@ vec3_t	trace_extents;
 trace_t	trace_trace;
 int		trace_contents;
 qboolean	trace_ispoint;		// optimized case
-static const cmobody_t	*trace_body;	// the box of the oriented trace that is walking; NULL for every other trace
-static float			trace_radius;	// the radius of the sphere trace that is walking
+static const cmobody_t	*trace_body;	// the oriented trace's box or the capsule trace's segment while it
+										// walks; NULL for every other trace
+static float			trace_radius;	// the radius of the sphere or capsule trace that is walking; 0 for an
+										// oriented one
 
 // a shaped trace's clip of one brush and its position test in one brush, which the walk calls in place of the box's
 typedef struct
@@ -1106,11 +1120,11 @@ void CM_TestBoxInBrush (vec3_t mins, vec3_t maxs, vec3_t p1,
 	trace->contents = brush->contents;
 }
 
-// the lowest point of the shape being traced, measured along normal from its centre: the oriented box's lowest corner,
-// or -radius for the sphere
+// how far below its moving point the shape being traced reaches along normal: the lowest corner of its box or
+// segment (a sphere has neither: 0), less its radius (0 for a box)
 static float CM_ShapeLow (const vec3_t normal)
 {
-	return trace_body ? CMO_Low (trace_body, normal) : -trace_radius;
+	return (trace_body ? CMO_Low (trace_body, normal) : 0) - trace_radius;
 }
 
 /*
@@ -1324,12 +1338,30 @@ static qboolean CM_TouchesFace (const cbrush_t *brush, const cmclip_t *c)
 	return CMS_Inside (shape_room.sides, brush->numsides, c->enter, q);
 }
 
-// ends a sphere's clip with CMS_Clip's answer. A hit on a face takes that side's plane and surface; a hit on an edge or
-// a corner takes the plane that touches the sphere there and the surface of side lead
+// the plane a round clip's hit reports. A face of the brush: that side's own. A grown face: the separating plane.
+// An edge or a corner: the plane touching there, moved from the grown brush back to the brush by the segment's lowest
+// point along its normal
+static const cplane_t *CM_RoundedPlane (const cmsclip_t *round, const cplane_t *side, int numsides, cplane_t *out)
+{
+	if (round->face >= 0 && round->face < numsides)
+		return side;
+	if (round->face >= 0)
+		CM_HullPlane (&shape_room.planes[round->face - numsides], out);
+	else
+	{
+		CM_HullPlane (&round->plane, out);
+		if (trace_body)
+			out->dist += CMO_Low (trace_body, out->normal);
+	}
+	return out;
+}
+
+// ends a sphere's or a capsule's clip of a brush with CMS_Clip's answer. The surface is that of the side whose face
+// was hit; for a grown face, an edge or a corner it is side lead's
 static void CM_RoundedEnd (const cmsclip_t *round, const cbrush_t *brush, int lead)
 {
 	cmclip_t		c = clip_none;
-	int				index = round->face >= 0 ? round->face : lead;
+	int				index = round->face >= 0 && round->face < brush->numsides ? round->face : lead;
 	cbrushside_t	*side = &map_brushsides[brush->firstbrushside+index];
 	cplane_t		touching;
 	const cplane_t	*plane = side->plane;
@@ -1340,31 +1372,99 @@ static void CM_RoundedEnd (const cmsclip_t *round, const cbrush_t *brush, int le
 	{
 		c.enter = index;
 		c.enterfrac = round->fraction;
-	}
-	if (round->hit && round->face < 0)
-	{
-		CM_HullPlane (&round->plane, &touching);
-		plane = &touching;
+		plane = CM_RoundedPlane (round, plane, brush->numsides, &touching);
 	}
 	CM_ClipEnd (&c, &trace_trace, plane, &side->surface->c, brush->contents);
 }
 
+// whether a segment's ends are no more than CMH_EPSILON apart: its capsule is then the ball about the first end
+static qboolean CM_SegmentShort (const cmsegment_t *segment)
+{
+	double	d[3];
+	int		i;
+
+	for (i=0 ; i<3 ; i++)
+		d[i] = (double)segment->b[i] - segment->a[i];
+	return CMH_IsShort (d);
+}
+
+// the segment as a box of no thickness in body: its first axis along the segment, the other two across it. False for
+// ends no more than CMH_EPSILON apart, which have no direction
+static qboolean CM_SegmentBody (const cmsegment_t *segment, cmobody_t *body)
+{
+	cmobox_t	box;
+	float		last;
+	int			i;
+
+	if (CM_SegmentShort (segment))
+		return false;
+	VectorSubtract (segment->b, segment->a, box.axis[0]);
+	VectorNormalize (box.axis[0]);
+	PerpendicularVector (box.axis[1], box.axis[0]);
+	CrossProduct (box.axis[0], box.axis[1], box.axis[2]);
+	for (i=0 ; i<3 ; i++)
+		box.mins[i] = box.maxs[i] = DotProduct (segment->a, box.axis[i]);
+	last = DotProduct (segment->b, box.axis[0]);
+	if (last < box.mins[0])
+		box.mins[0] = last;
+	else
+		box.maxs[0] = last;
+	CMO_Body (&box, body);
+	return true;
+}
+
+// writes the capsule's grown brush to shape_room.sides: the brush's sides, then the planes CMO_SeparateSegment finds
+// (kept in shape_room.planes), each moved out by the segment's lowest point along its normal. Returns the side
+// count, or 0 when the brush's corners cannot be found
+static int CM_GrownSides (const cbrush_t *brush)
+{
+	int			i, count;
+	cmhplane_t	*p;
+	float		*out;
+
+	CM_CopySides (brush);
+	count = CMO_SeparateSegment (trace_body, shape_room.sides, brush->numsides, shape_room.scratch, shape_room.planes);
+	if (count < 0)
+		return 0;
+	for (i=0 ; i<brush->numsides ; i++)
+		shape_room.sides[4*i+3] -= CMO_Low (trace_body, shape_room.sides + 4*i);
+	for (i=0 ; i<count ; i++)
+	{
+		p = &shape_room.planes[i];
+		out = shape_room.sides + 4 * (brush->numsides + i);
+		VectorCopy (p->normal, out);
+		out[3] = p->dist - CMO_Low (trace_body, p->normal);
+	}
+	return brush->numsides + count;
+}
+
+// the sides CMS_Clip takes for the brush, in shape_room.sides: the brush's own for a sphere, the grown brush's for a
+// capsule. Returns how many; 0 when the grown brush cannot be found
+static int CM_RoundSides (const cbrush_t *brush)
+{
+	if (trace_body)
+		return CM_GrownSides (brush);
+	CM_CopySides (brush);
+	return brush->numsides;
+}
+
 /*
 ================
-CM_ClipSphereToBrush
+CM_ClipRoundToBrush
 
-Clips the sphere sweep against a brush. Tests the brush's sides moved out by the radius first (which never miss a real
-contact); calls CMS_Clip only when the sweep starts inside those planes or hits outside the entering side's face,
-falling back to the planes' answer if CMS_Clip fails.
+Clips a sphere's or a capsule's sweep against a brush. The brush's sides moved out by the shape come first and never
+miss a real contact; then CMS_Clip sweeps the moving point as a sphere against the brush (for a capsule, the grown
+brush). A sphere that hits inside its entering side's face, and a brush whose corners cannot be found, keep the moved
+sides' answer.
 ================
 */
-static void CM_ClipSphereToBrush (cbrush_t *brush)
+static void CM_ClipRoundToBrush (cbrush_t *brush)
 {
 	cmclip_t		c = clip_none;
 	cbrushside_t	*side;
 	cmsweep_t		sweep;
 	cmsclip_t		round;
-	int				lead;
+	int				lead, sides;
 
 	if (!brush->numsides)
 		return;
@@ -1378,11 +1478,11 @@ static void CM_ClipSphereToBrush (cbrush_t *brush)
 	if (c.enter != -1)
 		lead = c.enter;
 
-	CM_CopySides (brush);
-	if (!c.startout || !CM_TouchesFace (brush, &c))
+	sides = CM_RoundSides (brush);
+	if (sides && (trace_body || !c.startout || !CM_TouchesFace (brush, &c)))
 	{
 		CM_SphereSweep (&sweep, trace_start, trace_end);
-		if (CMS_Clip (&sweep, shape_room.sides, brush->numsides, shape_room.scratch, &round))
+		if (CMS_Clip (&sweep, shape_room.sides, sides, shape_room.scratch, &round))
 		{
 			CM_RoundedEnd (&round, brush, lead);
 			return;
@@ -1395,23 +1495,24 @@ static void CM_ClipSphereToBrush (cbrush_t *brush)
 
 /*
 ================
-CM_TestSphereInBrush
+CM_TestRoundInBrush
 
-The sphere at the trace's start is inside the brush when it is behind each of its sides moved out by the radius and,
-where the brush's corners are found, within the radius of the brush
+The sphere or capsule at the trace's start is inside the brush when it is behind each of its sides moved out by the
+shape and, where the brush's corners are found, within the radius of the brush (a capsule: of the grown brush)
 ================
 */
-static void CM_TestSphereInBrush (cbrush_t *brush)
+static void CM_TestRoundInBrush (cbrush_t *brush)
 {
 	cmsweep_t	sweep;
 	cmsclip_t	round;
+	int			sides;
 
 	if (!brush->numsides || CM_ShapeOutside (brush))
 		return;
 
-	CM_CopySides (brush);
+	sides = CM_RoundSides (brush);
 	CM_SphereSweep (&sweep, trace_start, trace_start);
-	if (CMS_Clip (&sweep, shape_room.sides, brush->numsides, shape_room.scratch, &round) && round.startout)
+	if (sides && CMS_Clip (&sweep, shape_room.sides, sides, shape_room.scratch, &round) && round.startout)
 		return;		// inside the moved sides but outside the rounded brush: beside an edge or a corner
 
 	// inside this brush
@@ -1420,7 +1521,7 @@ static void CM_TestSphereInBrush (cbrush_t *brush)
 	trace_trace.contents = brush->contents;
 }
 
-static const cmshapeclip_t	sphere_clip = {CM_ClipSphereToBrush, CM_TestSphereInBrush};
+static const cmshapeclip_t	round_clip = {CM_ClipRoundToBrush, CM_TestRoundInBrush};
 
 
 /*
@@ -1908,6 +2009,7 @@ static trace_t CM_OrientedBoxTrace (const vec3_t start, const vec3_t end, const 
 
 	CMO_Body (box, &body);
 	trace_body = &body;
+	trace_radius = 0;
 	CM_ShapeWalk (start, end, body.bounds[0], body.bounds[1], headnode, &oriented_clip);
 	trace_body = NULL;
 
@@ -1938,8 +2040,48 @@ static trace_t CM_SphereTrace (const vec3_t start, const vec3_t end, float radiu
 
 	VectorSet (bounds[0], -radius, -radius, -radius);
 	VectorSet (bounds[1], radius, radius, radius);
+	trace_body = NULL;
 	trace_radius = radius;
-	CM_ShapeWalk (start, end, bounds[0], bounds[1], headnode, &sphere_clip);
+	CM_ShapeWalk (start, end, bounds[0], bounds[1], headnode, &round_clip);
+
+	return trace_trace;
+}
+
+/*
+==================
+CM_CapsuleTrace
+
+Sweeps a capsule as CM_SphereTrace sweeps a sphere: the tree is walked with the capsule's bounds, and each brush found
+is clipped by CM_ClipRoundToBrush. Ends no more than CMH_EPSILON apart are the sphere about the first end; a radius
+of 0 is the segment as a box of no thickness (CM_OrientedBoxTrace).
+==================
+*/
+static trace_t CM_CapsuleTrace (const vec3_t start, const vec3_t end, const cmshape_t *shape, int headnode,
+						  int brushmask)
+{
+	const cmsegment_t	*segment = shape->segment;
+	cmobody_t			body;
+	vec3_t				mins, maxs, from, to;
+
+	if (!CM_SegmentBody (segment, &body))
+	{
+		VectorAdd (start, segment->a, from);
+		VectorAdd (end, segment->a, to);
+		trace_trace = CM_SphereTrace (from, to, shape->radius, headnode, brushmask);
+		CM_TraceEnd (start, end);
+		return trace_trace;
+	}
+	if (shape->radius == 0)
+		return CM_OrientedBoxTrace (start, end, &body.box, headnode, brushmask);
+
+	if (!CM_TraceBegin (start, end, brushmask))
+		return trace_trace;
+
+	CMO_ShapeBounds (shape, mins, maxs);
+	trace_body = &body;
+	trace_radius = shape->radius;
+	CM_ShapeWalk (start, end, mins, maxs, headnode, &round_clip);
+	trace_body = NULL;
 
 	return trace_trace;
 }
@@ -1953,6 +2095,8 @@ trace_t		CM_ShapeTrace (const vec3_t start, const vec3_t end, const cmshape_t *s
 {
 	if (shape->box)
 		return CM_OrientedBoxTrace (start, end, shape->box, headnode, brushmask);
+	if (shape->segment)
+		return CM_CapsuleTrace (start, end, shape, headnode, brushmask);
 	return CM_SphereTrace (start, end, shape->radius, headnode, brushmask);
 }
 
@@ -1975,12 +2119,35 @@ static void CM_SweepEnd (trace_t *trace, const vec3_t start, const vec3_t end)
 		trace->endpos[i] = start[i] + trace->fraction * (end[i] - start[i]);
 }
 
+// turns a box's axes or a capsule's ends into the hull's frame: the turned copy is written to box or segment, and
+// local is pointed at it
+static void CM_ShapeInto (const cmshape_t *shape, const cmplaced_t *hull, cmshape_t *local, cmobox_t *box,
+						  cmsegment_t *segment)
+{
+	int		i;
+
+	if (shape->box)
+	{
+		*box = *shape->box;
+		for (i=0 ; i<3 ; i++)
+			CM_TurnIn (box->axis[i], hull->forward, hull->right, hull->up);
+		local->box = box;
+	}
+	else if (shape->segment)
+	{
+		*segment = *shape->segment;
+		CM_TurnIn (segment->a, hull->forward, hull->right, hull->up);
+		CM_TurnIn (segment->b, hull->forward, hull->right, hull->up);
+		local->segment = segment;
+	}
+}
+
 /*
 ==================
 CM_PlacedShapeTrace
 
-CM_ShapeTrace through a placed hull: the points and a box's axes taken into its frame, the plane's normal turned back,
-the end point in the world
+CM_ShapeTrace through a placed hull: the points, a box's axes and a capsule's ends taken into its frame, the plane's
+normal turned back, the end point in the world
 ==================
 */
 static trace_t CM_PlacedShapeTrace (const vec3_t start, const vec3_t end, const cmshape_t *shape, int brushmask,
@@ -1989,25 +2156,19 @@ static trace_t CM_PlacedShapeTrace (const vec3_t start, const vec3_t end, const 
 	trace_t		trace;
 	cmshape_t	local = *shape;
 	cmobox_t	box;
+	cmsegment_t	segment;
 	vec3_t		start_l, end_l;
-	int			i;
 
 	// subtract origin offset
 	VectorSubtract (start, hull->origin, start_l);
 	VectorSubtract (end, hull->origin, end_l);
 
-	// rotate start, end and a box's axes into the hull's frame of reference
+	// rotate start, end and the shape's axes or ends into the hull's frame of reference
 	if (hull->turned)
 	{
 		CM_TurnIn (start_l, hull->forward, hull->right, hull->up);
 		CM_TurnIn (end_l, hull->forward, hull->right, hull->up);
-		if (shape->box)
-		{
-			box = *shape->box;
-			for (i=0 ; i<3 ; i++)
-				CM_TurnIn (box.axis[i], hull->forward, hull->right, hull->up);
-			local.box = &box;
-		}
+		CM_ShapeInto (shape, hull, &local, &box, &segment);
 	}
 
 	// sweep the shape through the hull
@@ -2084,99 +2245,190 @@ void		CM_EntityBall (const cmentshape_t *entity, const vec3_t angles, vec3_t off
 
 /*
 ==================
+CM_EntityCapsule
+
+The ends turned out of the entity's frame; the radius is how far mins lies below the lower end along the first axis
+==================
+*/
+void		CM_EntityCapsule (const cmentshape_t *entity, const vec3_t angles, cmsegment_t *turned, float *radius)
+{
+	cmplaced_t	frame;
+
+	CM_EntityFrame (vec3_origin, angles, &frame);
+	VectorCopy (entity->a, turned->a);
+	VectorCopy (entity->b, turned->b);
+	CM_TurnOut (turned->a, frame.forward, frame.right, frame.up);
+	CM_TurnOut (turned->b, frame.forward, frame.right, frame.up);
+	*radius = (entity->a[0] < entity->b[0] ? entity->a[0] : entity->b[0]) - entity->mins[0];
+}
+
+/*
+==================
 CM_EntityReach
 
 Whether a sweep can come near an entity's shape, from bounds alone. However it is turned, the shape lies inside the
 ball about the entity's origin through the farthest corner of mins..maxs. The sweep lies inside the box from start to
-end grown by the swept shape's bounds along the world's axes and one unit. False when the two are apart.
+end grown by the swept shape's bounds (CMO_ShapeBounds) and one unit. False when the two are apart.
 ==================
 */
 static qboolean CM_EntityReach (const vec3_t start, const vec3_t end, const cmshape_t *shape,
 						  const cmentshape_t *entity, const vec3_t origin)
 {
-	cmobody_t	body;
+	vec3_t		mins, maxs;
 	double		corner, ball = 0, gap = 0, d;
 	int			i;
 
-	if (shape->box)
-		CMO_Body (shape->box, &body);
-	else
-	{
-		VectorSet (body.bounds[0], -shape->radius, -shape->radius, -shape->radius);
-		VectorSet (body.bounds[1], shape->radius, shape->radius, shape->radius);
-	}
-
+	CMO_ShapeBounds (shape, mins, maxs);
 	for (i=0 ; i<3 ; i++)
 	{
 		corner = fabs (entity->mins[i]) > fabs (entity->maxs[i]) ? fabs (entity->mins[i]) : fabs (entity->maxs[i]);
 		ball += corner * corner;
-		d = (double)(start[i] < end[i] ? start[i] : end[i]) + body.bounds[0][i] - 1 - origin[i];
+		d = (double)(start[i] < end[i] ? start[i] : end[i]) + mins[i] - 1 - origin[i];
 		if (d > 0)
 			gap += d * d;
-		d = origin[i] - ((double)(start[i] > end[i] ? start[i] : end[i]) + body.bounds[1][i] + 1);
+		d = origin[i] - ((double)(start[i] > end[i] ? start[i] : end[i]) + maxs[i] + 1);
 		if (d > 0)
 			gap += d * d;
 	}
 	return gap <= ball;
 }
 
-// an entity's ball: its centre's offset from the entity's origin and its place in the world, and its radius
+// an entity's ball or capsule, turned and placed in the world. A ball is a capsule whose ends are one point
 typedef struct
 {
-	vec3_t	middle, centre;
-	float	radius;
-} cmball_t;
+	cmsegment_t	offset, place;	// the ends: from the entity's origin, and in the world
+	vec3_t		middle, centre;	// halfway between the ends: its offset from the entity's origin, and its place
+	float		radius;
+	qboolean	ball;			// the ends are one point
+} cmround_t;
 
-/*
-==================
-CM_BallFromBox
-
-A box swept against a ball, solved the other way round: the ball's centre is swept as a sphere from centre - start to
-centre - end against the box's hull in the box's frame, and the normal is turned back and reversed. The mask is the
-entity's contents: CM_EntityShapeTrace has already checked the trace's mask.
-==================
-*/
-static trace_t CM_BallFromBox (const vec3_t start, const vec3_t end, const cmobox_t *box, const cmball_t *ball)
+// round is the entity's ball or capsule turned out of its frame, at origin. A capsule whose ends are no more than
+// CMH_EPSILON apart is the ball about its first end
+static void CM_EntityRound (const cmentshape_t *entity, const vec3_t origin, const vec3_t angles, cmround_t *round)
 {
-	cmplaced_t	mover;
-	cmshape_t	sphere = { NULL, 0 };
-	vec3_t		mins, maxs, from, to;
-	trace_t		trace;
+	int		i;
+
+	if (entity->kind == CM_ENTSHAPE_CAPSULE)
+	{
+		CM_EntityCapsule (entity, angles, &round->offset, &round->radius);
+		round->ball = CM_SegmentShort (&round->offset);
+	}
+	else
+	{
+		CM_EntityBall (entity, angles, round->offset.a, &round->radius);
+		round->ball = true;
+	}
+	if (round->ball)
+		VectorCopy (round->offset.a, round->offset.b);
+	for (i=0 ; i<3 ; i++)
+	{
+		round->middle[i] = (round->offset.a[i] + round->offset.b[i]) * 0.5f;
+		round->centre[i] = origin[i] + round->middle[i];
+		round->place.a[i] = origin[i] + round->offset.a[i];
+		round->place.b[i] = origin[i] + round->offset.b[i];
+	}
+}
+
+// the dist, from the entity's origin, of the plane that touches the round shape along normal: its farther end along
+// normal, plus the radius
+static float CM_RoundPlaneDist (const vec3_t normal, const cmround_t *round)
+{
+	float	a = DotProduct (normal, round->offset.a), b = DotProduct (normal, round->offset.b);
+
+	return (a > b ? a : b) + round->radius;
+}
+
+// frame is the placed hull of box's mins..maxs at the origin, turned to the box's own axes
+static void CM_BoxFrame (const cmobox_t *box, cmplaced_t *frame)
+{
+	vec3_t	mins, maxs;
 
 	VectorCopy (box->mins, mins);
 	VectorCopy (box->maxs, maxs);
-	mover.headnode = CM_HeadnodeForBox (mins, maxs);
-	VectorClear (mover.origin);
-	mover.turned = true;
-	VectorCopy (box->axis[0], mover.forward);
-	VectorNegate (box->axis[1], mover.right);
-	VectorCopy (box->axis[2], mover.up);
-	sphere.radius = ball->radius;
-	VectorSubtract (ball->centre, start, from);
-	VectorSubtract (ball->centre, end, to);
+	frame->headnode = CM_HeadnodeForBox (mins, maxs);
+	VectorClear (frame->origin);
+	frame->turned = true;
+	VectorCopy (box->axis[0], frame->forward);
+	VectorNegate (box->axis[1], frame->right);
+	VectorCopy (box->axis[2], frame->up);
+}
 
-	trace = CM_PlacedShapeTrace (from, to, &sphere, CONTENTS_MONSTER, &mover);
+/*
+==================
+CM_RoundFromBox
+
+A box swept against a round shape, solved the other way round: the shape (a sphere, or a capsule about its middle) is
+swept from centre - start to centre - end through the box's hull in the box's frame, and the normal is turned back and
+reversed. The mask is the entity's contents: CM_EntityShapeTrace has already checked the trace's mask.
+==================
+*/
+static trace_t CM_RoundFromBox (const vec3_t start, const vec3_t end, const cmobox_t *box, const cmround_t *round)
+{
+	cmplaced_t	mover;
+	cmshape_t	moving = { NULL, 0, NULL };
+	cmsegment_t	ends;
+	vec3_t		from, to;
+	trace_t		trace;
+
+	CM_BoxFrame (box, &mover);
+	moving.radius = round->radius;
+	if (!round->ball)
+	{
+		VectorSubtract (round->offset.a, round->middle, ends.a);
+		VectorSubtract (round->offset.b, round->middle, ends.b);
+		moving.segment = &ends;
+	}
+	VectorSubtract (round->centre, start, from);
+	VectorSubtract (round->centre, end, to);
+
+	trace = CM_PlacedShapeTrace (from, to, &moving, CONTENTS_MONSTER, &mover);
 	if (trace.fraction != 1 && !trace.startsolid)
 	{
 		VectorNegate (trace.plane.normal, trace.plane.normal);
-		trace.plane.dist = DotProduct (trace.plane.normal, ball->middle) + ball->radius;
+		trace.plane.dist = CM_RoundPlaneDist (trace.plane.normal, round);
 		CMH_PlaneBits (trace.plane.normal, &trace.plane.type, &trace.plane.signbits);
 	}
 	return trace;
 }
 
+// clips the sweep of a point (mover NULL) or of a capsule's segment against the round shape, both radii already in
+// sweep->radius. The moving point is swept against the target less the mover's segment: for a point, the ball's
+// centre or the capsule's segment; for a capsule, a segment (a ball target) or a parallelogram (a capsule target)
+static void CM_RoundSweep (const cmsweep_t *sweep, const cmsegment_t *mover, const cmround_t *round, cmsclip_t *out)
+{
+	vec3_t	a, b, corner, u, v;
+
+	if (!mover && round->ball)
+		CMS_ClipBall (sweep, round->centre, out);
+	else if (!mover)
+		CMS_ClipSegment (sweep, round->place.a, round->place.b, out);
+	else if (round->ball)
+	{
+		VectorSubtract (round->centre, mover->a, a);
+		VectorSubtract (round->centre, mover->b, b);
+		CMS_ClipSegment (sweep, a, b, out);
+	}
+	else
+	{
+		VectorSubtract (round->place.a, mover->a, corner);
+		VectorSubtract (round->offset.b, round->offset.a, u);
+		VectorSubtract (mover->a, mover->b, v);
+		CMS_ClipParallelogram (sweep, corner, u, v, out);
+	}
+}
+
 /*
 ==================
-CM_BallClip
+CM_RoundClip
 
-A sphere of radius (0: a point) swept against a ball: CMS_ClipBall with the two radii summed. The answer is filled as
-the box trace fills a brush's (CM_ClipEnd); when start equals end it says only whether the sphere is inside the ball.
+A point, a sphere or a capsule swept against a round shape: CM_RoundSweep with the two radii summed. The answer is
+filled as the box trace fills a brush's (CM_ClipEnd); when start equals end it says only whether the two overlap.
 ==================
 */
-static trace_t CM_BallClip (const vec3_t start, const vec3_t end, float radius, const cmball_t *ball)
+static trace_t CM_RoundClip (const vec3_t start, const vec3_t end, const cmshape_t *shape, const cmround_t *round)
 {
 	cmsweep_t	sweep;
-	cmsclip_t	ball_clip;
+	cmsclip_t	round_clip;
 	cmclip_t	c = clip_none;
 	cplane_t	plane = { { 0 } };
 
@@ -2185,13 +2437,13 @@ static trace_t CM_BallClip (const vec3_t start, const vec3_t end, float radius, 
 
 	VectorCopy (start, sweep.start);
 	VectorCopy (end, sweep.end);
-	sweep.radius = ball->radius + radius;
+	sweep.radius = round->radius + (shape->box ? 0 : shape->radius);
 	sweep.stop = DIST_EPSILON;
-	CMS_ClipBall (&sweep, ball->centre, &ball_clip);
+	CM_RoundSweep (&sweep, shape->box ? NULL : shape->segment, round, &round_clip);
 
 	if (start[0] == end[0] && start[1] == end[1] && start[2] == end[2])
 	{
-		if (!ball_clip.startout)
+		if (!round_clip.startout)
 		{
 			trace_trace.startsolid = trace_trace.allsolid = true;
 			trace_trace.fraction = 0;
@@ -2200,14 +2452,14 @@ static trace_t CM_BallClip (const vec3_t start, const vec3_t end, float radius, 
 		return trace_trace;
 	}
 
-	c.startout = ball_clip.startout;
-	c.getout = ball_clip.getout;
-	if (ball_clip.hit)
+	c.startout = round_clip.startout;
+	c.getout = round_clip.getout;
+	if (round_clip.hit)
 	{
 		c.enter = 0;
-		c.enterfrac = ball_clip.fraction;
-		CM_HullPlane (&ball_clip.plane, &plane);
-		plane.dist = DotProduct (plane.normal, ball->middle) + ball->radius;
+		c.enterfrac = round_clip.fraction;
+		CM_HullPlane (&round_clip.plane, &plane);
+		plane.dist = CM_RoundPlaneDist (plane.normal, round);
 	}
 	CM_ClipEnd (&c, &trace_trace, &plane, &nullsurface.c, CONTENTS_MONSTER);
 	return trace_trace;
@@ -2218,14 +2470,14 @@ static trace_t CM_BallClip (const vec3_t start, const vec3_t end, float radius, 
 CM_EntityShapeSweep
 
 The sweep of CM_EntityShapeTrace once the shape can be met. A box is the box hull of mins..maxs turned to the entity's
-frame; a ball is CM_EntityBall's. A hit's plane dist is from the entity's origin.
+frame; a ball or a capsule is CM_EntityRound's. A hit's plane dist is from the entity's origin.
 ==================
 */
 static trace_t CM_EntityShapeSweep (const vec3_t start, const vec3_t end, const cmshape_t *shape,
 						  const cmentshape_t *entity, const vec3_t origin, const vec3_t angles, int brushmask)
 {
 	cmplaced_t	frame;
-	cmball_t	ball;
+	cmround_t	round;
 	vec3_t		mins, maxs;
 	trace_t		trace;
 
@@ -2241,12 +2493,11 @@ static trace_t CM_EntityShapeSweep (const vec3_t start, const vec3_t end, const 
 		return trace;
 	}
 
-	CM_EntityBall (entity, angles, ball.middle, &ball.radius);
-	VectorAdd (origin, ball.middle, ball.centre);
+	CM_EntityRound (entity, origin, angles, &round);
 	if (shape->box && !CM_BoxPoint (shape->box))
-		trace = CM_BallFromBox (start, end, shape->box, &ball);
+		trace = CM_RoundFromBox (start, end, shape->box, &round);
 	else
-		trace = CM_BallClip (start, end, shape->box ? 0 : shape->radius, &ball);
+		trace = CM_RoundClip (start, end, shape, &round);
 	CM_SweepEnd (&trace, start, end);
 	return trace;
 }
@@ -2264,7 +2515,7 @@ trace_t		CM_EntityShapeTrace (const vec3_t start, const vec3_t end, const cmshap
 {
 	trace_t		trace;
 
-	if (!(brushmask & CONTENTS_MONSTER) || (entity->kind != CM_ENTSHAPE_BOX && entity->kind != CM_ENTSHAPE_BALL)
+	if (!(brushmask & CONTENTS_MONSTER) || entity->kind < CM_ENTSHAPE_BOX || entity->kind > CM_ENTSHAPE_CAPSULE
 		|| !CM_EntityReach (start, end, shape, entity, origin))
 	{
 		CM_TraceBegin (start, end, brushmask);
@@ -2275,13 +2526,22 @@ trace_t		CM_EntityShapeTrace (const vec3_t start, const vec3_t end, const cmshap
 	return CM_EntityShapeSweep (start, end, shape, entity, origin, angles, brushmask);
 }
 
-/*
-==================
-CM_EntityShapeBounds
-==================
-*/
-void		CM_EntityShapeBounds (const cmentshape_t *entity, const vec3_t origin, const vec3_t angles,
-						  vec3_t mins, vec3_t maxs)
+// a round shape's bounds in the world: on each axis from the lower of its ends less the radius to the higher plus it
+static void CM_RoundBounds (const cmround_t *round, const vec3_t origin, vec3_t mins, vec3_t maxs)
+{
+	const float	*a = round->offset.a, *b = round->offset.b;
+	int			i;
+
+	for (i=0 ; i<3 ; i++)
+	{
+		mins[i] = origin[i] + (a[i] < b[i] ? a[i] : b[i]) - round->radius;
+		maxs[i] = origin[i] + (a[i] < b[i] ? b[i] : a[i]) + round->radius;
+	}
+}
+
+// a box shape's bounds in the world: its middle less and plus the reach of its turned half sides
+static void CM_BoxBounds (const cmentshape_t *entity, const vec3_t origin, const vec3_t angles, vec3_t mins,
+						  vec3_t maxs)
 {
 	cmplaced_t	frame;
 	vec3_t		middle, half;
@@ -2294,12 +2554,29 @@ void		CM_EntityShapeBounds (const cmentshape_t *entity, const vec3_t origin, con
 		half[i] = (entity->maxs[i] - entity->mins[i]) * 0.5f;
 	for (i=0 ; i<3 ; i++)
 	{
-		reach = half[0];
-		if (entity->kind != CM_ENTSHAPE_BALL)
-			reach = fabs (frame.forward[i]) * half[0] + fabs (frame.right[i]) * half[1] + fabs (frame.up[i]) * half[2];
+		reach = fabs (frame.forward[i]) * half[0] + fabs (frame.right[i]) * half[1] + fabs (frame.up[i]) * half[2];
 		mins[i] = origin[i] + middle[i] - reach;
 		maxs[i] = origin[i] + middle[i] + reach;
 	}
+}
+
+/*
+==================
+CM_EntityShapeBounds
+==================
+*/
+void		CM_EntityShapeBounds (const cmentshape_t *entity, const vec3_t origin, const vec3_t angles,
+						  vec3_t mins, vec3_t maxs)
+{
+	cmround_t	round;
+
+	if (entity->kind == CM_ENTSHAPE_BOX)
+	{
+		CM_BoxBounds (entity, origin, angles, mins, maxs);
+		return;
+	}
+	CM_EntityRound (entity, origin, angles, &round);
+	CM_RoundBounds (&round, origin, mins, maxs);
 }
 
 

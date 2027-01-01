@@ -12,11 +12,12 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-// unit tests that the two worlds of a movement module's shaped traces agree, for a turned box and for a sphere: the
-// server's (server/sv_world.c, SV_MoveShapeTrace) and the client's (client/cl_world.c, CL_WorldShapeTrace with the clip
-// CL_PMShapeTrace makes). One world is built twice, as server edicts linked into the server's area grid and as the
-// snapshot of the same entities (their entity states as the server linked them, so the packed boxes are the server's),
-// and a query is made on each over the collision model of fakes_cm.c, which records every call and answers from a table
+// unit tests that the two worlds of a movement module's shaped traces agree, for a turned box, a sphere and (though no
+// module can sweep one yet) a capsule: the server's (server/sv_world.c, SV_MoveShapeTrace) and the client's
+// (client/cl_world.c, CL_WorldShapeTrace with the clip CL_PMShapeTrace makes). One world is built twice, as server
+// edicts linked into the server's area grid and as the snapshot of the same entities (their entity states as the server
+// linked them, so the packed boxes are the server's), and a query is made on each over the collision model of
+// fakes_cm.c, which records every call and answers from a table
 //
 // What the two sides share and this test therefore checks: the same set of collision calls (each entity once, the same
 // head node, origin, angles, shape, sweep and mask) and the same answer. What they do not share (kp_trace has the same
@@ -25,7 +26,8 @@ See the GNU General Public License for more details.
 //
 // Partitions (what the query meets, what is checked, case):
 //
-//   the shape              a turned box, a sphere (radius 20.5)            every case below, once for each shape         all
+//   the shape              a turned box, a sphere (radius 20.5), a        every case below, once for each shape         all
+//                          capsule (radius 20.5)
 //   entities               map nearest, the other player nearest, a box    four answers in four orders                   agree_nearest
 //                          nearest, the brush model nearest, nothing hit
 //   the mover              left out on both sides                          the mover's entity in the world, not called   agree_nearest
@@ -34,22 +36,28 @@ See the GNU General Public License for more details.
 //   a mover out of range   the same as no player's step                    maxclients, far above, below -1               server_mover_out_of_range
 //                          slot 7, the top one in range, is a player      mover 7                                       server_top_slot_is_a_player
 //   a box beside the line  inside the shape's reach: both call it         centre 28 off the line, face at 20 (the turned box
-//                                                                          reaches 22.4, the sphere 20.5)                 agree_nearest (the last two queries)
+//                                                                          reaches 22.4, the sphere 20.5, the capsule     agree_nearest (the last two queries)
+//                                                                          23.5)
 //                          the server's bounds are the radius's           radius 17 (not asked), 18 (asked)              server_sphere_bounds_are_the_radius
+//                          a capsule's: the ends' with the radius         ends 10 apart on y, radius 7 (not asked), 8    server_capsule_bounds_are_the_ends
+//                                                                          (asked)
 //   a rider's head         a small sphere above the mover's box never     the other player's box above the mover:        head_above_the_movers_box
 //                          asks for it and meets the player above         the token names that entity
 //   a box the sweep starts in  the box's answer wins on both sides       starts in solid: every call; all in solid: the  agree_start_solid
 //                                                                          answer (each side stops at its next entity)
 //
-// An entity's own shape (the eshape_* cases): the box entity on the line is given a turned box or a ball on both sides,
-// the server's through its store (SV_SetEntityShape, then linked again, as the game's table does) and the client's in
-// the view's shapes beside the snapshot, at angles {10, 30, 20}. Both sides make the same CM_EntityShapeTrace calls
-// (origin, angles, the entity's shape, the mover, the mask) and give the same answer.
+// An entity's own shape (the eshape_* cases): the box entity on the line is given a turned box, a ball or a capsule on
+// both sides, the server's through its store (SV_SetEntityShape, then linked again, as the game's table does) and the
+// client's in the view's shapes beside the snapshot, at angles {10, 30, 20}. Both sides make the same
+// CM_EntityShapeTrace calls (origin, angles, the entity's shape, the mover, the mask) and give the same answer.
 //
 //   the mover              a point, an upright box (SV_Trace against      the shape nearest, missed, the sweep         eshape_agree_upright
 //                          CL_WorldTrace: gi.trace's and Pmove's path)     starting in it
-//                          a turned box, a sphere (SV_MoveShapeTrace       the same                                     eshape_agree_shaped
-//                          against CL_WorldShapeTrace: the module's path)
+//                          a turned box, a sphere, a capsule              the same                                     eshape_agree_shaped
+//                          (SV_MoveShapeTrace against CL_WorldShapeTrace:
+//                          the module's path)
+// The collision model is the fake's: the geometry of a capsule is cmodel.c's, tested by unit.cmentshape. Here both
+// sides must make the same calls with the same record.
 #include "acutest.h"
 #include "fakes.h"
 #include "fakes_cm.h"
@@ -133,7 +141,9 @@ typedef struct
 static const cmobox_t	box_turned = { { { 0.8f, 0.6f, 0 }, { -0.6f, 0.8f, 0 }, { 0, 0, 1 } }, { -16, -16, -24 }, { 16, 16, 32 } };
 static const cmshape_t	shape_turned = { &box_turned, 0 };
 static const cmshape_t	shape_ball = { NULL, 20.5f };
-static const cmshape_t	*const shapes[] = { &shape_turned, &shape_ball };
+static const cmsegment_t	capsule_ends = { { -14, 3, -6 }, { 22, -7, 10 } };
+static const cmshape_t	shape_capsule = { NULL, 20.5f, &capsule_ends };
+static const cmshape_t	*const shapes[] = { &shape_turned, &shape_ball, &shape_capsule };
 #define NUM_SHAPES	((int)(sizeof(shapes) / sizeof(shapes[0])))
 
 static const cmshape_t	*shape_now = &shape_turned;		// the shape the queries sweep
@@ -284,11 +294,14 @@ static qboolean same_radius (float a, float b)
 	return bits_a == bits_b;
 }
 
-// the shape the call was given is shape: the box's axes and bounds, or no box and the radius's bits
+// whether the call was given shape: a box's axes and bounds, a sphere's radius bit for bit, a capsule's radius and ends
 static qboolean call_has_shape (const fake_shapecall_t *call, const cmshape_t *shape)
 {
 	int		i;
 
+	if (shape->segment)
+		return call->capsule && same_radius (call->radius, shape->radius) && same_vec (call->segment.a, shape->segment->a)
+			&& same_vec (call->segment.b, shape->segment->b);
 	if (!shape->box)
 		return call->sphere && same_radius (call->radius, shape->radius);
 	if (call->sphere)
@@ -313,16 +326,12 @@ static qboolean calls_have_shape (const fake_shapecall_t *calls, int n, const cm
 	return true;
 }
 
-static qboolean same_entity_shape (const cmentshape_t *a, const cmentshape_t *b)
-{
-	return a->kind == b->kind && same_vec (a->mins, b->mins) && same_vec (a->maxs, b->maxs);
-}
-
 static qboolean same_call (const fake_shapecall_t *a, const fake_shapecall_t *b)
 {
 	return a->transformed == b->transformed && a->headnode == b->headnode && a->mask == b->mask
-		&& same_entity_shape (&a->entity, &b->entity)
-		&& a->sphere == b->sphere && same_radius (a->radius, b->radius)
+		&& CM_EntityShapesEqual (&a->entity, &b->entity)
+		&& a->sphere == b->sphere && a->capsule == b->capsule && same_radius (a->radius, b->radius)
+		&& same_vec (a->segment.a, b->segment.a) && same_vec (a->segment.b, b->segment.b)
 		&& same_vec (a->origin, b->origin) && same_vec (a->angles, b->angles)
 		&& same_vec (a->start, b->start) && same_vec (a->end, b->end)
 		&& same_vec (a->box.axis[0], b->box.axis[0]) && same_vec (a->box.axis[1], b->box.axis[1])
@@ -551,6 +560,33 @@ static void test_server_sphere_bounds_are_the_radius (void)
 	}
 }
 
+// the same for a capsule: its bounds are its ends' with the radius each way. The ends lie 10 apart on y, so with the
+// grid's 1 a radius of 7 reaches 18 (the box beside the line, its bounds at 19, is not asked) and one of 8 reaches 19
+// (asked)
+static void test_server_capsule_bounds_are_the_ends (void)
+{
+	static const query_t	q = { 0.9f, 0.6f, 0.3f, 0.8f, 0, 400, 0, 0.05f };
+	static const float		radii[] = { 7, 8 };
+	static const cmsegment_t	ends = { { 0, 0, 0 }, { 0, 10, 0 } };
+	vec3_t					smins = {-8, -8, -16}, bmaxs = {8, 8, 24};
+	cmshape_t				capsule = { NULL, 0, &ends };
+	int						side, i, j;
+
+	for (i = 0 ; i < (int)(sizeof(radii) / sizeof(radii[0])) ; i++)
+	{
+		capsule.radius = radii[i];
+		shape_now = &capsule;
+		build_world (&q);
+		server_trace (&q);
+		side = 0;
+		for (j = 0 ; j < fake_shapecall_count ; j++)
+			side += fake_shapecalls[j].headnode == CM_HeadnodeForBox (smins, bmaxs);
+		TEST_CHECK (side == i);
+		TEST_CHECK (fake_shapecall_count == 4 + i);
+		TEST_MSG ("radius %g: %d calls, the side box %d times", radii[i], fake_shapecall_count, side);
+	}
+}
+
 // a rider's head: a sphere well above the mover's own box asks neither side for that box (the server's grid does not
 // meet it, the client leaves the mover out), and meets the box of another player above it, which both sides name as the
 // token
@@ -592,17 +628,25 @@ static void test_head_above_the_movers_box (void)
 
 static const vec3_t	eshape_box[2] = { {-24, -6, -10}, {24, 6, 30} };		// a long, low box
 static const vec3_t	eshape_ball[2] = { {-4, -12, -12}, {20, 12, 12} };		// a ball of radius 12 about (8, 0, 0)
+static const vec3_t	eshape_capsule_ends[2] = { {-12, -2, -4}, {16, 6, 4} };	// the ends of a capsule of radius 4
+static const vec3_t	eshape_capsule[2] = { {-16, -6, -8}, {20, 10, 8} };		// its bounds
 
-// the box entity on the line given its own shape of kind (CM_ENTSHAPE_BOX or _BALL) on both sides, at angles
+// the box entity on the line given its own shape of kind (CM_ENTSHAPE_BOX, _BALL or _CAPSULE) on both sides, at angles
 // {10, 30, 20}; whether the server collides it as that shape
 static qboolean give_shape (int kind)
 {
-	const vec3_t	*bounds = kind == CM_ENTSHAPE_BOX ? eshape_box : eshape_ball;
-	cmentshape_t	shape;
+	const vec3_t	*bounds = kind == CM_ENTSHAPE_BOX ? eshape_box
+							: kind == CM_ENTSHAPE_BALL ? eshape_ball : eshape_capsule;
+	cmentshape_t	shape = { 0 };
 
 	shape.kind = kind;
 	VectorCopy (bounds[0], shape.mins);
 	VectorCopy (bounds[1], shape.maxs);
+	if (kind == CM_ENTSHAPE_CAPSULE)
+	{
+		VectorCopy (eshape_capsule_ends[0], shape.a);
+		VectorCopy (eshape_capsule_ends[1], shape.b);
+	}
 	VectorSet (edicts[E_BOX].s.angles, 10, 30, 20);
 	SV_SetEntityShape (E_BOX, &shape);
 	SV_LinkEdict (&edicts[E_BOX]);
@@ -649,7 +693,7 @@ static void check_agree (const trace_t *ts, const trace_t *tc, const fake_shapec
 		if (server_calls[i].headnode != -1)
 			continue;
 		shaped++;
-		TEST_CHECK (server_calls[i].entity.kind == snapshot_shapes[E_BOX - 1].kind);
+		TEST_CHECK (CM_EntityShapesEqual (&server_calls[i].entity, &snapshot_shapes[E_BOX - 1]));
 		TEST_CHECK (same_vec (server_calls[i].origin, edicts[E_BOX].s.origin));
 		TEST_CHECK (same_vec (server_calls[i].angles, edicts[E_BOX].s.angles));
 		TEST_CHECK (server_calls[i].mask == MASK_PLAYERSOLID);
@@ -674,7 +718,7 @@ static void test_eshape_agree_upright (void)
 
 	if (!store_keeps_shape ())
 		return;
-	for (kind = CM_ENTSHAPE_BOX ; kind <= CM_ENTSHAPE_BALL ; kind++)
+	for (kind = CM_ENTSHAPE_BOX ; kind <= CM_ENTSHAPE_CAPSULE ; kind++)
 	{
 		for (mover = 0 ; mover < 2 ; mover++)
 		{
@@ -703,7 +747,7 @@ static void test_eshape_agree_upright (void)
 	}
 }
 
-// a turned box and a sphere: the module's shaped traces (SV_MoveShapeTrace and CL_WorldShapeTrace)
+// a turned box, a sphere and a capsule: the module's shaped traces (SV_MoveShapeTrace and CL_WorldShapeTrace)
 static void test_eshape_agree_shaped (void)
 {
 	static const query_t	q = { 0.9f, 0.6f, 0.3f, 0.8f, 0, 400, 0, 1 };
@@ -713,7 +757,7 @@ static void test_eshape_agree_shaped (void)
 
 	if (!store_keeps_shape ())
 		return;
-	for (kind = CM_ENTSHAPE_BOX ; kind <= CM_ENTSHAPE_BALL ; kind++)
+	for (kind = CM_ENTSHAPE_BOX ; kind <= CM_ENTSHAPE_CAPSULE ; kind++)
 	{
 		for (s = 0 ; s < NUM_SHAPES ; s++)
 		{
@@ -743,6 +787,7 @@ TEST_LIST = {
 	{ "server_mover_out_of_range", test_server_mover_out_of_range },
 	{ "server_top_slot_is_a_player", test_server_top_slot_is_a_player },
 	{ "server_sphere_bounds_are_the_radius", test_server_sphere_bounds_are_the_radius },
+	{ "server_capsule_bounds_are_the_ends", test_server_capsule_bounds_are_the_ends },
 	{ "head_above_the_movers_box", test_head_above_the_movers_box },
 	{ "eshape_agree_upright", test_eshape_agree_upright },
 	{ "eshape_agree_shaped", test_eshape_agree_shaped },

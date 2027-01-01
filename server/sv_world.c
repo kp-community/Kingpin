@@ -452,7 +452,7 @@ typedef struct
 	trace_t		trace;
 	edict_t		*passedict;
 	int			contentmask;
-	const cmshape_t	*shape;		// the shape that moves (a box with axes of its own or a sphere); NULL: mins, maxs
+	const cmshape_t	*shape;		// the shape that moves (CM_ShapeTrace's); NULL: mins, maxs
 	qboolean	no_boxes;		// clip the brush models only
 } moveclip_t;
 
@@ -738,28 +738,12 @@ trace_t SV_Trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end, edict_t *p
 	return clip.trace;
 }
 
-// the shape's bounds along the world's axes about its origin: a box's from CMO_Body, a sphere's its radius each way
-static void SV_ShapeBounds (const cmshape_t *shape, vec3_t mins, vec3_t maxs)
-{
-	cmobody_t	body;
-
-	if (shape->box)
-	{
-		CMO_Body (shape->box, &body);
-		VectorCopy (body.bounds[0], mins);
-		VectorCopy (body.bounds[1], maxs);
-		return;
-	}
-	VectorSet (mins, -shape->radius, -shape->radius, -shape->radius);
-	VectorSet (maxs, shape->radius, shape->radius, shape->radius);
-}
-
 /*
 ==================
 SV_ShapeClip
 
-Moves the shape (a box with axes of its own or a sphere) through the map and the solid entities, with passedict as
-gi.trace's pass entity; no_boxes: the brush models only
+Moves the shape (cmshape_t) through the map and the solid entities, with passedict as gi.trace's pass entity;
+no_boxes: the brush models only
 ==================
 */
 static trace_t SV_ShapeClip (const vec3_t start, const vec3_t end, const cmshape_t *shape, int mask, edict_t *passedict,
@@ -786,7 +770,7 @@ static trace_t SV_ShapeClip (const vec3_t start, const vec3_t end, const cmshape
 	clip.passedict = passedict;
 	clip.no_boxes = no_boxes;
 
-	SV_ShapeBounds (shape, mins, maxs);
+	CMO_ShapeBounds (shape, mins, maxs);
 	SV_TraceBounds (from, mins, maxs, to, clip.boxmins, clip.boxmaxs);
 	SV_ClipMoveToEntities (&clip);
 
@@ -825,35 +809,50 @@ qboolean SV_TouchHullForEntity (edict_t *ent, int *headnode)
 	return true;
 }
 
+// an entity's volume as a mover: its shape, and the box or the segment the shape points to
+typedef struct
+{
+	cmshape_t		shape;
+	cmobox_t		box;
+	cmsegment_t		segment;
+	vec3_t			offset;		// the moving point's offset from the entity's origin
+} svmover_t;
+
+// the entity's box shape, turned by its angles, as a mover's box
+static void SV_MoverBox (const edict_t *ent, const cmentshape_t *own, svmover_t *mover)
+{
+	CMO_EntityAxes (ent->s.angles, mover->box.axis);
+	VectorCopy (own->mins, mover->box.mins);
+	VectorCopy (own->maxs, mover->box.maxs);
+	mover->shape.box = &mover->box;
+}
+
 /*
 ==================
 SV_MoverShape
 
-ent's volume as a mover (ShapeTouching's first entity, ShapeSweep); NULL when it moves as its upright box, having no
-shape or angles that are not finite. A box shape is returned with its own axes in box; a ball as a sphere, with offset
-the ball's centre from ent's origin (zeros for a box).
+Fills mover with ent's volume as a mover (ShapeTouching's first entity, ShapeSweep) and returns its shape; NULL when
+ent moves as its upright box (no shape, or angles that are not finite). A ball moves about its centre, which offset
+gives; a box and a capsule move about the origin.
 ==================
 */
-static const cmshape_t *SV_MoverShape (const edict_t *ent, cmshape_t *shape, cmobox_t *box, vec3_t offset)
+static const cmshape_t *SV_MoverShape (const edict_t *ent, svmover_t *mover)
 {
-	const cmentshape_t	*own;
+	const cmentshape_t	*own = SV_EntityShapeRecord ((int)NUM_FOR_EDICT (ent));
 
-	VectorClear (offset);
-	own = SV_EntityShapeRecord ((int)NUM_FOR_EDICT (ent));
+	memset (mover, 0, sizeof(*mover));
 	if (!CM_EntityShapeApplies (own, ent->s.angles))
 		return NULL;
 	if (own->kind == CM_ENTSHAPE_BOX)
+		SV_MoverBox (ent, own, mover);
+	else if (own->kind == CM_ENTSHAPE_CAPSULE)
 	{
-		CMO_EntityAxes (ent->s.angles, box->axis);
-		VectorCopy (own->mins, box->mins);
-		VectorCopy (own->maxs, box->maxs);
-		shape->box = box;
-		shape->radius = 0;
-		return shape;
+		CM_EntityCapsule (own, ent->s.angles, &mover->segment, &mover->shape.radius);
+		mover->shape.segment = &mover->segment;
 	}
-	CM_EntityBall (own, ent->s.angles, offset, &shape->radius);
-	shape->box = NULL;
-	return shape;
+	else
+		CM_EntityBall (own, ent->s.angles, mover->offset, &mover->shape.radius);
+	return &mover->shape;
 }
 
 /*
@@ -866,9 +865,8 @@ A position test of ent's volume at its origin against other, through every conte
 qboolean SV_EntitiesTouch (edict_t *ent, edict_t *other)
 {
 	moveclip_t	clip;
-	cmshape_t	shape;
-	cmobox_t	box;
-	vec3_t		offset, centre;
+	svmover_t	mover;
+	vec3_t		centre;
 	int			headnode;
 
 	if (!other->area.prev || other->solid == SOLID_NOT)
@@ -877,8 +875,8 @@ qboolean SV_EntitiesTouch (edict_t *ent, edict_t *other)
 		return false;
 
 	memset (&clip, 0, sizeof (moveclip_t));
-	clip.shape = SV_MoverShape (ent, &shape, &box, offset);
-	VectorAdd (ent->s.origin, offset, centre);
+	clip.shape = SV_MoverShape (ent, &mover);
+	VectorAdd (ent->s.origin, mover.offset, centre);
 	clip.start = clip.end = centre;
 	clip.mins = ent->mins;
 	clip.maxs = ent->maxs;
@@ -890,29 +888,28 @@ qboolean SV_EntitiesTouch (edict_t *ent, edict_t *other)
 ==================
 SV_SweepEntity
 
-ent's volume from its origin to end: gi.trace's box sweep when it moves as its box, else its shape's, with ent as the
-pass entity and no lag compensation for a shape's sweep; a ball's sweep runs from its centre and endpos is taken back
-to the origin
+ent's volume from its origin to end. When it moves as its box: gi.trace's box sweep. Else its shape's sweep, with ent
+as the pass entity and no lag compensation; a ball sweeps from its centre and endpos is taken back to the origin, a
+box and a capsule sweep from the origin
 ==================
 */
 trace_t SV_SweepEntity (edict_t *ent, const vec3_t end, int contentmask)
 {
-	cmshape_t	shape;
-	cmobox_t	box;
-	vec3_t		offset, from, to;
+	svmover_t	mover;
+	vec3_t		from, to;
 	trace_t		trace;
 
-	if (!SV_MoverShape (ent, &shape, &box, offset))
+	if (!SV_MoverShape (ent, &mover))
 	{
 		VectorCopy (end, to);
 		return SV_Trace (ent->s.origin, ent->mins, ent->maxs, to, ent, contentmask);
 	}
-	VectorAdd (ent->s.origin, offset, from);
-	VectorAdd (end, offset, to);
-	trace = SV_ShapeClip (from, to, &shape, contentmask, ent, false);
+	VectorAdd (ent->s.origin, mover.offset, from);
+	VectorAdd (end, mover.offset, to);
+	trace = SV_ShapeClip (from, to, &mover.shape, contentmask, ent, false);
 	if (trace.fraction == 1)
 		VectorCopy (end, trace.endpos);
 	else
-		VectorSubtract (trace.endpos, offset, trace.endpos);
+		VectorSubtract (trace.endpos, mover.offset, trace.endpos);
 	return trace;
 }

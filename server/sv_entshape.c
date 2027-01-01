@@ -48,7 +48,7 @@ static void ES_Put (edict_t *ent, int32_t entity, const cmentshape_t *shape)
 int32_t KP_EXT_CALL SV_ShapeSetBox (int32_t entity, const float *mins, const float *maxs)
 {
 	edict_t			*ent = SV_LibraryEntity (entity);
-	cmentshape_t	shape;
+	cmentshape_t	shape = { 0 };
 	int				i;
 
 	if (!ent)
@@ -63,26 +63,40 @@ int32_t KP_EXT_CALL SV_ShapeSetBox (int32_t entity, const float *mins, const flo
 	return KP_ENTITY_OK;
 }
 
+// a ball is the capsule whose ends are one point
 int32_t KP_EXT_CALL SV_ShapeSetBall (int32_t entity, const float *centre, float radius)
 {
+	return SV_ShapeSetCapsule (entity, centre, centre, radius);
+}
+
+// the capsule about the segment a..b; ends that meet once rounded make the ball about a, with a and b stored as zeros
+int32_t KP_EXT_CALL SV_ShapeSetCapsule (int32_t entity, const float *a, const float *b, float radius)
+{
 	edict_t			*ent = SV_LibraryEntity (entity);
-	cmentshape_t	shape;
-	vec3_t			c;
+	cmentshape_t	shape = { 0 };
+	vec3_t			end[2];
 	float			r;
 	int				i;
 
 	if (!ent)
 		return KP_ENTITY_BAD_ENTITY;
-	if (!centre || !ES_Lengths (centre, 3, c) || !ES_Lengths (&radius, 1, &r) || r < CM_ENTSHAPE_STEP)
+	if (!a || !b || !ES_Lengths (a, 3, end[0]) || !ES_Lengths (b, 3, end[1]) || !ES_Lengths (&radius, 1, &r)
+		|| r < CM_ENTSHAPE_STEP)
 		return KP_ENTITY_BAD_VALUE;
 	for (i = 0; i < 3; i++)
 	{
-		shape.mins[i] = c[i] - r;
-		shape.maxs[i] = c[i] + r;
+		shape.mins[i] = (end[0][i] < end[1][i] ? end[0][i] : end[1][i]) - r;
+		shape.maxs[i] = (end[0][i] > end[1][i] ? end[0][i] : end[1][i]) + r;
 		if (shape.mins[i] < -KP_ENTITY_SHAPE_MAX || shape.maxs[i] > KP_ENTITY_SHAPE_MAX)
 			return KP_ENTITY_BAD_VALUE;
 	}
 	shape.kind = CM_ENTSHAPE_BALL;
+	if (!VectorCompare (end[0], end[1]))
+	{
+		shape.kind = CM_ENTSHAPE_CAPSULE;
+		VectorCopy (end[0], shape.a);
+		VectorCopy (end[1], shape.b);
+	}
 	ES_Put (ent, entity, &shape);
 	return KP_ENTITY_OK;
 }

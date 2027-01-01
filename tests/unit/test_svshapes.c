@@ -33,10 +33,14 @@ See the GNU General Public License for more details.
 //                        trigger; a shaped mover (box, ball) and a shaped other                    touching_shapes
 //   Sweep                no shape and NaN angles: SV_Trace's answer; a box: its axes, the pass      sweep
 //                        entity and its own; a ball: from its centre, endpos back to the origin
+//   a capsule mover      Touching and Sweep: its segment turned, the radius, offset 0 (from the    capsule_mover
+//                        origin, endpos as swept); the entities gathered are those within the
+//                        ends' bounds with the radius
 //   lag compensation     no shapes: by the box (a turned player is not moved, a start inside the antilag_without_shapes
-//                        box is not rewound); a shape: a changed angle or shape alone moves him,    antilag_with_shapes
-//                        put back with angles and shape, the hit carried by the offset; the start
-//                        tested exactly against the rewound shape, both ways                       antilag_start_inside
+//                        box is not rewound); a shape: a changed angle or shape alone moves him     antilag_with_shapes
+//                        (a capsule's ends alone too), put back with angles and shape, the hit
+//                        carried by the offset; the start tested exactly against the rewound
+//                        shape, both ways                                                          antilag_start_inside
 //   cost                 64 boxed entities: point and box traces with no shapes, all shaped in      timing (prints)
 //                        reach, all shaped out of reach
 #include <time.h>
@@ -167,6 +171,24 @@ static cmentshape_t shape_ball (float x, float y, float z, float r)
 	return s;
 }
 
+// the record of a capsule of radius r about the segment a..b
+static cmentshape_t shape_capsule (const vec3_t a, const vec3_t b, float r)
+{
+	cmentshape_t	s;
+	int				i;
+
+	memset (&s, 0, sizeof(s));
+	s.kind = CM_ENTSHAPE_CAPSULE;
+	VectorCopy (a, s.a);
+	VectorCopy (b, s.b);
+	for (i = 0 ; i < 3 ; i++)
+	{
+		s.mins[i] = (a[i] < b[i] ? a[i] : b[i]) - r;
+		s.maxs[i] = (a[i] < b[i] ? b[i] : a[i]) + r;
+	}
+	return s;
+}
+
 // ent gets the shape and these angles, and is linked again
 static void give (edict_t *ent, const cmentshape_t *shape, float pitch, float yaw, float roll)
 {
@@ -183,11 +205,6 @@ static qboolean same_vec (const vec3_t a, const vec3_t b)
 static qboolean near_vec (const vec3_t a, const vec3_t b)
 {
 	return fabsf (a[0] - b[0]) < 1e-3f && fabsf (a[1] - b[1]) < 1e-3f && fabsf (a[2] - b[2]) < 1e-3f;
-}
-
-static qboolean same_shape (const cmentshape_t *a, const cmentshape_t *b)
-{
-	return a->kind == b->kind && same_vec (a->mins, b->mins) && same_vec (a->maxs, b->maxs);
 }
 
 // the recorded shaped call at this origin, NULL when none was made
@@ -222,7 +239,7 @@ static void test_store_set_and_clear (void)
 	ent = standing (5, 0, 0, 0);
 	SV_SetEntityShape (5, &box);
 	SV_SetEntityShape (6, &box);
-	TEST_CHECK (same_shape (SV_EntityShapeRecord (5), &box));
+	TEST_CHECK (CM_EntityShapesEqual (SV_EntityShapeRecord (5), &box));
 	TEST_CHECK (SV_EntityShape (ent) == SV_EntityShapeRecord (5));
 
 	SV_SetEntityShape (5, &none);
@@ -379,7 +396,7 @@ static void test_link_with_shape (void)
 		if (i < 2)
 		{
 			TEST_CHECK (fake_boundscall_count == 1);
-			TEST_CHECK (same_shape (&fake_boundscalls[0].entity, &box));
+			TEST_CHECK (CM_EntityShapesEqual (&fake_boundscalls[0].entity, &box));
 			TEST_CHECK (same_vec (fake_boundscalls[0].origin, origin) && same_vec (fake_boundscalls[0].angles, angles));
 			TEST_CHECK (same_vec (ent->absmin, shaped_min) && same_vec (ent->absmax, shaped_max));
 		}
@@ -467,7 +484,7 @@ static void test_clip_with_shapes (void)
 	trace = SV_MoveShapeTrace (start, end, &sphere, MASK_SHOT, 0);
 	TEST_CHECK (fake_shapecall_count == 3);
 	c = call_at (at_box);
-	TEST_CHECK (c && c->headnode == -1 && same_shape (&c->entity, &box) && same_vec (c->angles, turned));
+	TEST_CHECK (c && c->headnode == -1 && CM_EntityShapesEqual (&c->entity, &box) && same_vec (c->angles, turned));
 	TEST_CHECK (c && c->sphere && c->radius == 4 && c->mask == MASK_SHOT);
 	TEST_CHECK (c && same_vec (c->start, start) && same_vec (c->end, end));
 	c = call_at (at_model);
@@ -513,7 +530,7 @@ static void test_point_contents (void)
 	give (&edicts[2], &box, 0, 45, 0);
 	TEST_CHECK (SV_PointContents (beside) == 0);
 	c = &fake_shapecalls[0];
-	TEST_CHECK (fake_shapecall_count == 1 && c->headnode == -1 && same_shape (&c->entity, &box));
+	TEST_CHECK (fake_shapecall_count == 1 && c->headnode == -1 && CM_EntityShapesEqual (&c->entity, &box));
 	TEST_CHECK (same_vec (c->start, beside) && same_vec (c->end, beside) && c->sphere && c->radius == 0);
 	TEST_CHECK (c->mask == MASK_ALL && same_vec (c->origin, edicts[2].s.origin) && same_vec (c->angles, edicts[2].s.angles));
 	FakeCM_EntityShapeAnswer (edicts[2].s.origin, 0, CONTENTS_MONSTER);
@@ -626,7 +643,7 @@ static void test_touching_shapes (void)
 	give (other, &box, 10, 20, 30);
 	TEST_CHECK (!SV_EntitiesTouch (ent, other));
 	c = &fake_shapecalls[0];
-	TEST_CHECK (fake_shapecall_count == 1 && c->headnode == -1 && same_shape (&c->entity, &box));
+	TEST_CHECK (fake_shapecall_count == 1 && c->headnode == -1 && CM_EntityShapesEqual (&c->entity, &box));
 	TEST_CHECK (same_vec (c->box.mins, stand_mins) && same_vec (c->box.maxs, stand_maxs) && c->box.axis[0][0] == 1);
 	TEST_CHECK (same_vec (c->angles, other->s.angles) && c->mask == MASK_ALL);
 
@@ -694,6 +711,51 @@ static void test_sweep (void)
 	c = &fake_shapecalls[0];
 	TEST_CHECK (c->sphere && c->radius == 4 && near_vec (c->start, centre_from)
 		&& near_vec (c->end, centre_to));
+	TEST_CHECK (swept.fraction == 1 && same_vec (swept.endpos, end));
+	FakeCM_ShapeAnswer (0, 0.5f, CONTENTS_SOLID);
+	swept = SV_SweepEntity (ent, end, MASK_PLAYERSOLID);
+	TEST_CHECK (swept.fraction == 0.5f && swept.ent == ge->edicts && near_vec (swept.endpos, half));
+}
+
+// a capsule mover: its segment turned with the entity (yaw 90: its x along the world's y), offset 0 (it moves from the
+// origin), and the server gathers the entities within the segment's bounds with the radius, not the radius alone
+static void test_capsule_mover (void)
+{
+	const vec3_t	seg_a = {0, 0, 0}, seg_b = {16, 0, 0}, turned_b = {0, 16, 0}, end = {300, 0, 0}, half = {150, 0, 0};
+	cmentshape_t	capsule = shape_capsule (seg_a, seg_b, 4);
+	edict_t			*ent, *other;
+	const fake_shapecall_t	*c;
+	trace_t			swept;
+	int				i, asked;
+
+	// Touching: the turned segment and the radius, from the origin itself
+	world ();
+	ent = standing (5, 0, 0, 0);
+	other = standing (6, 20, 0, 0);
+	give (ent, &capsule, 0, 90, 0);
+	SV_EntitiesTouch (ent, other);
+	TEST_CHECK (fake_shapecall_count == 1);
+	c = &fake_shapecalls[0];
+	TEST_CHECK (c->capsule && !c->sphere && c->radius == 4 && c->mask == MASK_ALL);
+	TEST_CHECK (same_vec (c->start, ent->s.origin) && same_vec (c->end, ent->s.origin));
+	TEST_CHECK (near_vec (c->segment.a, seg_a) && near_vec (c->segment.b, turned_b));
+
+	// Sweep: from the origin to end, endpos not moved by an offset; the entities asked are the ones within the
+	// segment's bounds (y from -4 to 20, one more for the grid): the box at y 36 (its bounds from 20) is, the one at
+	// y 40 (from 24) is not
+	world ();
+	ent = standing (5, 0, 0, 0);
+	give (ent, &capsule, 0, 90, 0);
+	standing (6, 100, 36, 0);
+	standing (7, 100, 40, 0);
+	swept = SV_SweepEntity (ent, end, MASK_PLAYERSOLID);
+	asked = 0;
+	for (i = 0 ; i < fake_shapecall_count ; i++)
+		asked += fake_shapecalls[i].headnode == CM_HeadnodeForBox (stand_mins, stand_maxs);
+	TEST_CHECK (fake_shapecall_count == 2 && asked == 1);		// the map, and one of the two boxes
+	c = &fake_shapecalls[0];
+	TEST_CHECK (c->capsule && c->radius == 4 && same_vec (c->start, ent->s.origin) && same_vec (c->end, end));
+	TEST_CHECK (near_vec (c->segment.a, seg_a) && near_vec (c->segment.b, turned_b));
 	TEST_CHECK (swept.fraction == 1 && same_vec (swept.endpos, end));
 	FakeCM_ShapeAnswer (0, 0.5f, CONTENTS_SOLID);
 	swept = SV_SweepEntity (ent, end, MASK_PLAYERSOLID);
@@ -789,6 +851,7 @@ static void test_antilag_with_shapes (void)
 {
 	pose_t		then = {{100, 0, 0}, {0, 0, 30}}, now;
 	const vec3_t	hit = {150, 50, 0};
+	const vec3_t	a1 = {0, -4, 0}, b1 = {16, 4, 0}, a2 = {0, 4, 0}, b2 = {16, -4, 0};
 	edict_t		*target;
 	const fake_shapecall_t	*c;
 	qboolean	moved;
@@ -804,10 +867,10 @@ static void test_antilag_with_shapes (void)
 	TEST_CHECK (moved && fake_shapecall_count == 2);
 	c = &fake_shapecalls[0];
 	TEST_CHECK (same_vec (c->start, vec3_origin) && same_vec (c->end, vec3_origin) && c->sphere && c->radius == 0);
-	TEST_CHECK (same_vec (c->origin, then.origin) && same_vec (c->angles, then.angles) && same_shape (&c->entity, &then.shape));
+	TEST_CHECK (same_vec (c->origin, then.origin) && same_vec (c->angles, then.angles) && CM_EntityShapesEqual (&c->entity, &then.shape));
 	c = &fake_shapecalls[1];
 	TEST_CHECK (same_vec (c->angles, then.angles) && c->end[0] == 300);
-	TEST_CHECK (same_vec (target->s.angles, now.angles) && same_shape (SV_EntityShapeRecord (TARGET), &now.shape));
+	TEST_CHECK (same_vec (target->s.angles, now.angles) && CM_EntityShapesEqual (SV_EntityShapeRecord (TARGET), &now.shape));
 
 	// a changed shape alone moves him; the hit on the rewound shape is carried onto his body now by the offset
 	now = then;
@@ -817,8 +880,19 @@ static void test_antilag_with_shapes (void)
 	FakeCM_EntityShapeAnswer (then.origin, 0.5f, CONTENTS_MONSTER);
 	trace = shoot (0, 0, &moved);
 	TEST_CHECK (moved && trace.ent == target && trace.fraction == 0.5f && same_vec (trace.endpos, hit));
-	TEST_CHECK (same_shape (&fake_shapecalls[1].entity, &then.shape));
-	TEST_CHECK (same_vec (target->s.origin, now.origin) && same_shape (SV_EntityShapeRecord (TARGET), &now.shape));
+	TEST_CHECK (CM_EntityShapesEqual (&fake_shapecalls[1].entity, &then.shape));
+	TEST_CHECK (same_vec (target->s.origin, now.origin) && CM_EntityShapesEqual (SV_EntityShapeRecord (TARGET), &now.shape));
+
+	// a capsule's ends alone differ (the same bounds): he is moved, and the record put back is his own
+	then.shape = shape_capsule (a1, b1, 4);
+	now = then;
+	now.shape = shape_capsule (a2, b2, 4);
+	TEST_CHECK (!CM_EntityShapesEqual (&then.shape, &now.shape));
+	target = antilag_world (&then, &now);
+	shoot (0, 0, &moved);
+	TEST_CHECK (moved && CM_EntityShapesEqual (SV_EntityShapeRecord (TARGET), &now.shape));
+	TEST_CHECK (CM_EntityShapesEqual (&fake_shapecalls[1].entity, &then.shape));
+	then.shape = shape_box (8);
 
 	// nothing differs: not moved
 	target = antilag_world (&then, &then);
@@ -831,7 +905,7 @@ static void test_antilag_with_shapes (void)
 	target = antilag_world (&then, &now);
 	shoot (0, 0, &moved);
 	TEST_CHECK (moved && fake_shapecall_count == 0);		// his box then: CM_TransformedBoxTrace
-	TEST_CHECK (same_shape (SV_EntityShapeRecord (TARGET), &now.shape));
+	TEST_CHECK (CM_EntityShapesEqual (SV_EntityShapeRecord (TARGET), &now.shape));
 }
 
 // the start of the shot tested against the rewound shape exactly, not its bounds, both ways
@@ -923,6 +997,7 @@ TEST_LIST =
 	{ "touching_boxes", test_touching_boxes },
 	{ "touching_shapes", test_touching_shapes },
 	{ "sweep", test_sweep },
+	{ "capsule_mover", test_capsule_mover },
 	{ "antilag_without_shapes", test_antilag_without_shapes },
 	{ "antilag_with_shapes", test_antilag_with_shapes },
 	{ "antilag_start_inside", test_antilag_start_inside },

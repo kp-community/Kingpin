@@ -40,8 +40,9 @@ See the GNU General Public License for more details.
  *   dir e= set= x= y=                           an entity whose direction members (KP_direction.set, .x and .y) are not
  *                                               those of its last dir line (all 0 before the first; kept while the
  *                                               entity is away and across levels)
- *   shape e= kind= mins= maxs=                  an entity whose shape members (KP_shape.kind, .mins and .maxs, as sent)
- *                                               are not those of its last shape line (kept as the dir line's are)
+ *   shape e= kind= mins= maxs= [a= b=]          an entity whose shape members (KP_shape.kind, .mins, .maxs and, for a
+ *                                               capsule, .a and .b, as sent) are not those of its last shape line
+ *                                               (kept as the dir line's are)
  *   layout e= layout=                           an entity whose KP_part_layout is not that of its last layout line (kept
  *                                               as the dir line's are)
  *   light e= light=                             an entity whose KP_light is not that of its last light line (kept as
@@ -180,6 +181,7 @@ typedef struct
 {
 	byte		kind;			// KP_shape.kind
 	float		mins[3], maxs[3];	// KP_shape.mins and .maxs
+	float		a[3], b[3];			// KP_shape.a and .b
 } skshape_t;
 
 // the content a client fetched, by hash and length: kept for the process, so that a later connection resumes or holds it
@@ -736,13 +738,21 @@ static void ShapeLine (skc_t *k, unsigned number, const msgk_entity_t *row)
 	skshape_t	*h = &k->shape[number];
 
 	if (h->kind == row->shape_kind && !memcmp (h->mins, row->shape_mins, sizeof(h->mins))
-		&& !memcmp (h->maxs, row->shape_maxs, sizeof(h->maxs)))
+		&& !memcmp (h->maxs, row->shape_maxs, sizeof(h->maxs)) && !memcmp (h->a, row->shape_a, sizeof(h->a))
+		&& !memcmp (h->b, row->shape_b, sizeof(h->b)))
 		return;
 	h->kind = row->shape_kind;
 	memcpy (h->mins, row->shape_mins, sizeof(h->mins));
 	memcpy (h->maxs, row->shape_maxs, sizeof(h->maxs));
-	Logf (k, "shape e=%u kind=%u mins=%g,%g,%g maxs=%g,%g,%g", number, (unsigned)h->kind, h->mins[0], h->mins[1],
-		h->mins[2], h->maxs[0], h->maxs[1], h->maxs[2]);
+	memcpy (h->a, row->shape_a, sizeof(h->a));
+	memcpy (h->b, row->shape_b, sizeof(h->b));
+	if (h->kind != CM_ENTSHAPE_CAPSULE)
+		Logf (k, "shape e=%u kind=%u mins=%g,%g,%g maxs=%g,%g,%g", number, (unsigned)h->kind, h->mins[0], h->mins[1],
+			h->mins[2], h->maxs[0], h->maxs[1], h->maxs[2]);
+	else
+		Logf (k, "shape e=%u kind=%u mins=%g,%g,%g maxs=%g,%g,%g a=%g,%g,%g b=%g,%g,%g", number, (unsigned)h->kind,
+			h->mins[0], h->mins[1], h->mins[2], h->maxs[0], h->maxs[1], h->maxs[2], h->a[0], h->a[1], h->a[2],
+			h->b[0], h->b[1], h->b[2]);
 }
 
 // a line for an entity whose part layout number is not that of its last line
