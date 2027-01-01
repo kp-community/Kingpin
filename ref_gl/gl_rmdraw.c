@@ -228,7 +228,7 @@ static rmpose_t		rm_pose;
 static const ranim_req_t	*rm_cur_req;		// the animation request of the model draw in progress (r_animdebug)
 static rmg_draw_t	rm_gd;					// the pose and set-up of the last model draw: the shadow of the same entity reuses it
 static float		rm_mats[RM_MAX_JOINTS * 12];	// skeletal replacements: the joint matrices of the last model draw (RM_SkelPose)
-static float		*rm_shellnormals;		// [num_verts][3] scratch for the same-frame shell (retail's U6)
+static float		*rm_shellnormals;		// [num_verts][3] scratch for RM_SameFrameShellNormals
 static int			rm_shellcap;
 
 // r_modeltest record mode (gl_rmtest.c): when set, the draws are reported here instead of going to the GPU.
@@ -324,7 +324,8 @@ float *RM_PoseVert (int pv)
 	{
 		if (shell)
 		{
-			// shell normals = retail (U6, as GL_LerpVerts_SameFrame): the normal index of vertex 2*pv of the frame, bounded; own: the vertex's own
+			// shell normals = own: the vertex's own normal; retail: as the original game's same-frame pose (GL_LerpVerts_SameFrame),
+			// the normal of vertex 2*pv of the frame, when the frame has one
 			if (rm->props.shell_normals != RMP_SHELL_RETAIL)
 			{
 				if (cv[pv].lightnormalindex <= 161)
@@ -352,8 +353,9 @@ float *RM_PoseVert (int pv)
 	return dst;
 }
 
-// the shell offset of a same-frame pose uses the normal of vertex 2*i (retail's U6): per render vertex, for the shader's normal stream
-static const float *RM_ShellNormalsU6 (const rmodel_t *rm, int frame)
+// the normals a same-frame shell pushes out along, as the original game: each render vertex gets the normal of vertex 2*i of the frame,
+// where i is its pose vertex (for the shader's normal stream)
+static const float *RM_SameFrameShellNormals (const rmodel_t *rm, int frame)
 {
 	const int			n = rm->num_poseverts;
 	const dtrivertx_t	*cv = rm->vframes + (size_t)frame * n;
@@ -363,7 +365,7 @@ static const float *RM_ShellNormalsU6 (const rmodel_t *rm, int frame)
 	{
 		free (rm_shellnormals);
 		rm_shellcap = rm->num_verts < 4096 ? 4096 : rm->num_verts;
-		rm_shellnormals = (float *)R_Malloc ((size_t)rm_shellcap * 3 * sizeof(float), "RM_ShellNormalsU6");
+		rm_shellnormals = (float *)R_Malloc ((size_t)rm_shellcap * 3 * sizeof(float), "RM_SameFrameShellNormals");
 	}
 	for (rv = 0; rv < rm->num_verts; rv++)
 	{
@@ -1488,7 +1490,7 @@ static void RM_SubmitMesh (rmodel_t *rm, entity_t *ent, int pass, const rm_posed
 		VectorCopy (shadelight, draw->shade);
 		draw->shell = 1;
 		if (same && !posed && props->shell_normals == RMP_SHELL_RETAIL)
-			draw->shell_normals = RM_ShellNormalsU6 (rm, frame);
+			draw->shell_normals = RM_SameFrameShellNormals (rm, frame);
 	}
 	else
 	{

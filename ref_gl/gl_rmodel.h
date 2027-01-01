@@ -229,10 +229,10 @@ typedef struct
 // With no .props file and no glTF the resolved values are exactly what the draw code used before the property model.
 
 enum { RMP_LIGHT_TABLE, RMP_LIGHT_DIRECTIONAL, RMP_LIGHT_FLAT };			// lighting =
-enum { RMP_DIR_LIGHTS, RMP_DIR_VERTEX3 };									// lighting directional = lights | vertex3 (U3: retail MD2)
+enum { RMP_DIR_LIGHTS, RMP_DIR_VERTEX3 };									// lighting directional = lights | vertex3 (what an MD2 gets, as the original game)
 enum { RMP_NORMALS_TABLE, RMP_NORMALS_FILE, RMP_NORMALS_SMOOTH };			// normals =
 enum { RMP_SHADOW_NONE, RMP_SHADOW_MD2, RMP_SHADOW_MDX };					// shadow =
-enum { RMP_SHELL_RETAIL, RMP_SHELL_OWN };									// shell normals = retail (U6) | own
+enum { RMP_SHELL_RETAIL, RMP_SHELL_OWN };									// shell normals = retail (the original game's same-frame rule) | own
 enum { RMP_DLIGHT_ORIGIN, RMP_DLIGHT_VERTEX, RMP_DLIGHT_WORLD };			// dlight response =
 enum { RMP_SKIN_ENGINE, RMP_SKIN_EMBEDDED, RMP_SKIN_PATH };				// skin =
 enum { RMP_ALPHA_AUTO, RMP_ALPHA_OPAQUE, RMP_ALPHA_MASK, RMP_ALPHA_BLEND };	// alpha =
@@ -682,7 +682,7 @@ enum { FXW_REPEAT, FXW_CLAMP };								// texture wrap (texture level)
 #define FXD_RAMP		0x4000
 #define FXD_WIDTH		0x8000
 		// 0x10000 was `trim vertices` (removed)
-#define FXD_COLOR_HI	0x20000		// a colour channel above 255 (needs the PROPS program)
+#define FXD_COLOR_HI	0x20000		// a colour channel above 255 (needs the fx program)
 
 typedef struct
 {

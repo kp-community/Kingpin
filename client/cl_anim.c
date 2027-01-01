@@ -16,7 +16,7 @@ See the GNU General Public License for more details.
  * cl_anim.c: the client's half of the animation layer.
  *
  * The tracker (cl_animcore.c) watches the frame numbers the server sends, once per server frame, against the state table the model declares in its sidecar
- * (re.ModelAnimDef): the local player's view weapon (slot 0, stage A1) and every other entity whose first model declares one (stage A2: players, monsters,
+ * (re.ModelAnimDef): the local player's view weapon (slot 0) and every other entity whose first model declares one (players, monsters,
  * multi-part characters). Each rendered frame the tracker's request goes to the renderer (re.SetEntityAnims) and the entity's parts refer to it by handle
  * (entity_t.anim). An entity whose model declares nothing never gets a tracker, a request or a handle: its pose is the (frame, oldframe, backlerp) it always was.
  */

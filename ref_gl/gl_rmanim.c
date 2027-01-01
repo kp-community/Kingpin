@@ -353,7 +353,7 @@ void RM_AnimFree (rmodel_t *rm)
 
 
 //=============================================================================
-// the pose of a request (stage A1): vertex models resolve it to the (frame, oldframe, backlerp) of today's two-stream shader; skeletal
+// the pose of a request: vertex models resolve it to the (frame, oldframe, backlerp) of today's two-stream shader; skeletal
 // models sample the clip at the continuous time of every sample (RM_SkelPoseReq, gl_rmskel.c).
 
 typedef struct

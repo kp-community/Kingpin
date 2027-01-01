@@ -710,7 +710,7 @@ usercmd_t CL_CreateCmd (void)
 	if (cl_async_input_frame != cls.framecount + 1 && !in_script->value)
 		IN_Move (&cmd);
 
-	// N6 (cl_async): the mouse movement gathered by the render frames since the last command
+	// cl_async: the mouse movement gathered by the render frames since the last command
 	cmd.forwardmove += cl_async_move.forwardmove;
 	cmd.sidemove += cl_async_move.sidemove;
 	cmd.upmove += cl_async_move.upmove;

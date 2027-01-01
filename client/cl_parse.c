@@ -65,7 +65,7 @@ char *svc_strings[256] =
 
 //=============================================================================
 
-cvar_t	*download_main;		// N2 (community patch name): 1 = maps are downloaded to main, not to the mod directory
+cvar_t	*download_main;		// named as in the community patch: 1 = maps are downloaded to main, not to the mod directory
 
 /*
 As the community patch: players/ and models/actors/ are always downloaded to main; with download_main also maps/, textures/, env/
@@ -92,7 +92,7 @@ void CL_DownloadFileName(char *dest, int destlen, char *fn)
 }
 
 /*
-N2: files the server said it does not have, so they are asked for only once per connection (the patch's "repeated requests for a
+Files the server said it does not have, so they are asked for only once per connection (the patch's "repeated requests for a
 missing file" fix). Cleared by CL_Disconnect.
 */
 #define	DL_MAX_MISSING	256
@@ -123,7 +123,7 @@ static qboolean CL_DownloadIsMissing (const char *name)
 }
 
 /*
-N2: a file name for a download request: quoted when it has a space (the player weapon models "w_grenade launcher.mdx" and
+A file name for a download request: quoted when it has a space (the player weapon models "w_grenade launcher.mdx" and
 "w_heavy machinegun.mdx" were cut at the space, so no server ever found them). The server's command tokenizer has always taken quotes.
 */
 static char *CL_DownloadArg (const char *name)
@@ -137,7 +137,7 @@ static char *CL_DownloadArg (const char *name)
 }
 
 /*
-N2: the parts of the current server packet that carried download data, so a recorded demo leaves them out (CL_WriteDemoMessage)
+The parts of the current server packet that carried download data, so a recorded demo leaves them out (CL_WriteDemoMessage)
 */
 int		cl_dlranges[16][2];
 int		cl_numdlranges;
@@ -337,7 +337,7 @@ qboolean	CL_CheckOrDownloadFile (char *filename)
 		return true;
 
 	if (CL_DownloadIsMissing (filename))
-		return true;		// N2: the server said it does not have it
+		return true;		// the server said it does not have it
 
 	strcpy (cls.downloadname, filename);
 
@@ -356,7 +356,7 @@ qboolean	CL_CheckOrDownloadFile (char *filename)
 //ZOID
 	// check to see if we already have a tmp for this file, if so, try to resume
 	// open the file if not opened yet
-	// N2: no FS_CreatePath here (the patch's "no empty directories"): a missing directory simply means no partial file to resume,
+	// no FS_CreatePath here (the patch's "no empty directories"): a missing directory simply means no partial file to resume,
 	// and the directories are made when the first data arrives (CL_ParseDownload, CL_ParsePushDownload)
 	CL_DownloadFileName(name, sizeof(name), cls.downloadtempname);
 
@@ -2297,7 +2297,7 @@ static void CL_ParseCommand (int cmd)
 	case svc_download:
 	case svc_pushdownload:
 	case svc_xdownload:
-		i = net_message.readcount - 1;		// N2: the message's bytes, from its command byte, stay out of a recorded demo
+		i = net_message.readcount - 1;		// the message's bytes, from its command byte, stay out of a recorded demo
 		if (cmd == svc_download)
 			CL_ParseDownload ();
 		else if (cmd == svc_pushdownload)

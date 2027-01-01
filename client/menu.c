@@ -2641,7 +2641,7 @@ static int JS_Compare (const void *pa, const void *pb)
 	return a->seq - b->seq;
 }
 
-// One row from the server's info text ("name map n/m", as Quake II's info reply or built from a GameSpy reply). J1, as the community patch:
+// One row from the server's info text ("name map n/m", as Quake II's info reply or built from a GameSpy reply). As the community patch:
 // the players first, then (ours) the ping, then the whole name to the end of the row; the map and game type columns are gone so the name has
 // the room. A name longer than the row (rare: 50 and more characters at 1600x1200) still ends with "...".
 static void JS_FormatRow (char *out, size_t outsize, const joinserver_t *s)
@@ -2886,7 +2886,7 @@ void JoinServer_MenuInit( void )
 	if (w <= 0)
 		w = 347;
 	plaque_right = (int)(w * (M_VW() * 0.0015625f));
-	left = plaque_right + 8;		// J1: the rows start at the plaque's edge and run to the screen edge, as the community patch's list
+	left = plaque_right + 8;		// the rows start at the plaque's edge and run to the screen edge, as the community patch's list
 	strip = M_VW() - 8 - left;
 	SRVL_Layout (&js_layout, strip / 8);	// only js_layout.cols is used (JS_FormatRow)
 	rowsw = js_layout.cols * 8;
@@ -4294,7 +4294,7 @@ qboolean PlayerConfig_MenuInit( void )
 	}
 	PlayerConfig_FillExtrasLists();
 
-	// J2: "connect speed" (rate) is not in the menu any more, as the community patch (the cvar stays, console only)
+	// no "connect speed" (rate) item, as the community patch: the cvar is console only
 	s_download_skins_title.generic.type = MTYPE_SEPARATOR;
 	s_download_skins_title.generic.name	= "download skins";
 	s_download_skins_title.generic.x	= -16;

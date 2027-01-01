@@ -413,7 +413,7 @@ void FXS_Write (const char *path)
 /*
 =============================================================================
 
-  The batcher (S1): every effect path emits through it
+  The batcher: every effect path emits through it
 
 =============================================================================
 */
@@ -438,10 +438,10 @@ typedef struct
 	int		env, shade;
 	int		afunc;
 	float	aref;
-	int		prog;					// S6: 0 fixed function, 1 the fx PROPS program (textured), 2 untextured
-	float	tint[4];				// S6: the program's colour multiplier (colour / 255 x intensity; alpha 1)
-	int		fog;					// S6: FXG_AUTO the engine's fog, FXG_OFF no fog, FXG_FADE fog towards black
-	float	soft;					// S8: the soft distance (0 = hard)
+	int		prog;					// 0 fixed function, else 1 + the index into fx_prog
+	float	tint[4];				// the program's colour multiplier (colour / 255 x intensity; alpha 1)
+	int		fog;					// FXG_AUTO the engine's fog, FXG_OFF no fog, FXG_FADE fog towards black
+	float	soft;					// the soft distance (0 = hard)
 } fxstate_t;
 
 #define FXF_TEX		0x0001
@@ -459,7 +459,7 @@ typedef struct
 #define FXF_FOG		0x1000
 
 /*
- * S6: the fx program. Only a draw whose effect has a colour channel above 255 or an intensity other than 1 uses it; an
+ * The fx program. Only a draw whose effect has a colour channel above 255, an intensity other than 1 or soft edges uses it; an
  * unmodified install never builds it. Vertex and texture as the fixed-function path (texenv MODULATE), the colour multiplied by u_tint,
  * fog by the shared snippet (GL_EXP from gl_Fog). The fog keys need no program: off disables the fixed-function fog for the draw, fade
  * sets its colour to black (the sprite fades out instead of turning fog-coloured; right for additive sprites).
@@ -633,7 +633,7 @@ static unsigned short	fx_quadidx[FX_MAXVERTS / 4 * 6];
 static float		fx_st[2];
 #define FX_STREAMBYTES	(4 << 20)
 static int			fx_vbo_head;		// next free byte of the vertex ring
-static glbuf_t		fx_vbo, fx_ibo;	// S2: stream vertex buffer, static quad index buffer (made on first use, freed at shutdown)
+static glbuf_t		fx_vbo, fx_ibo;	// stream vertex buffer, static quad index buffer (made on first use, freed at shutdown)
 static float		fx_rgba[4] = { 1, 1, 1, 1 };
 static byte			fx_rgbab[4] = { 255, 255, 255, 255 };
 static int			fx_colorset;	// 0: the path has given no colour, 1: float, 2: bytes (the last one given)
@@ -757,7 +757,7 @@ static void FX_Apply (const fxstate_t *s, int all)
 }
 
 /*
- * S3, the zero-alpha kill: a fragment with alpha 0 writes Cs * 0 + Cd * 1 = Cd under (SRC_ALPHA, ONE_MINUS_SRC_ALPHA) and
+ * The zero-alpha kill: a fragment with alpha 0 writes Cs * 0 + Cd * 1 = Cd under (SRC_ALPHA, ONE_MINUS_SRC_ALPHA) and
  * Cs * 0 + Cd = Cd under (SRC_ALPHA, ONE); with depth writes off it changes nothing, so the alpha test GL_GREATER 0 may discard it before
  * the blend. Only for a draw whose path has set all of it explicitly: blending on with one of those two functions, depth writes off and
  * the alpha test off (a path that inherits any of these is left alone). Fog changes rgb only. Afterwards the engine's alpha function
@@ -804,7 +804,7 @@ void FX_Flush (void)
 		FX_Apply (&fx_key, 0);
 	if (fxd_on)
 		FXD_Draw (fx_path, FX_GLPrim (fx_prim), fx_count, fx_verts, fx_count * vs);
-	// S2: the vertices go through one stream buffer, the quad indices are a static buffer (same bytes, same draws as client arrays)
+	// the vertices go through one stream buffer, the quad indices are a static buffer (same bytes, same draws as client arrays)
 	if (!fx_vbo.id)
 	{
 		GLB_CreateStream (&fx_vbo, GLC_ARRAY_BUFFER, FX_STREAMBYTES);
@@ -816,8 +816,8 @@ void FX_Flush (void)
 	if (fx_vbo.id && fx_ibo.id)
 	{
 		// the upload: an unsynchronized mapped range of the ring (each draw's range is new since the last orphan, so the driver
-		// need not wait); at the end of the ring the store is orphaned. glBufferSubData into a buffer the GPU still reads made the
-		// driver wait for it on every draw (poison -62 % in the first S2 build).
+		// need not wait); at the end of the ring the store is orphaned. glBufferSubData into a buffer the GPU still reads would make the
+		// driver wait for it on every draw.
 		int		bytes = fx_count * vs, off = (fx_vbo_head + 63) & ~63;
 		byte	*dst;
 
@@ -1160,7 +1160,7 @@ void FX_ResolveEffects (void)
  * The property hooks of the paths. Each is a no-op unless an effect's .props changed that value; the callers test the
  * effect's differs bits first, so an unmodified install runs the 1999 lines.
  */
-// rgb *= color / 255 (up to 255: above that the PROPS program scales, S6); alpha *= the blend factor
+// rgb *= color / 255 (up to 255: above that the fx program scales); alpha *= the blend factor
 void FX_PropsRGBA (const fx_props_t *fp, float *c)
 {
 	if ((fp->differs & FXD_COLOR) && !(fp->differs & FXD_COLOR_HI))
@@ -1230,13 +1230,13 @@ void FX_PropsMask (const fx_props_t *fp)
 	}
 }
 
-// S6: intensity / a colour above 255 (the fx program) and fog = off | fade, for the effect's draws that follow. Only touches the key when
-// some effect of the install uses one of these keys (fx_props_any), so the default keys stay what they were.
+// intensity, a colour above 255 and soft edges (the fx program), and fog = off | fade, for the effect's draws that follow. Sets nothing
+// unless some effect of the install uses one of these keys (fx_props_any), so an unmodified install's draws are untouched.
 void FX_PropsShade (const fx_props_t *fp)
 {
 	if (fx_props_any & (FXD_INTENSITY | FXD_COLOR_HI | FXD_SOFT))
 	{
-		// soft (S8): only with this frame's depth copy, and not for depth-hacked draws (their depth is in another range)
+		// soft edges: only with this frame's depth copy, and not for depth-hacked draws (their depth is in another range)
 		int		soft = fp && (fp->differs & FXD_SOFT) && fx_soft_valid && !((fx_want.set & FXF_DRANGE) && fx_want.dmax != gldepthmax);
 
 		if (fp && ((fp->differs & (FXD_INTENSITY | FXD_COLOR_HI)) || soft))
