@@ -16,7 +16,7 @@ See the GNU General Public License for more details.
 /*
  * gl_fx.h (include after gl_local.h): effects (SFX sprites, particles, beams, sprite models, the muzzle flash).
  *
- * Stage S0 (measurement):
+ * Measurement:
  *   r_fxdigest FILE      every draw of the effect paths, in order, with the GL state in force and a CRC32 of its vertex bytes, one line per
  *                        run of draws with an identical state; per world frame the SFX spawn calls (count and CRC32 of their arguments).
  *                        Consecutive draws with the same state are folded into one line (vertex count and CRC continued), so a build that
@@ -52,7 +52,7 @@ void	FXS_Write (const char *path);	// Lag_Dump: per-type table
 double	FXS_PolyPixels (const float *xyz, int stride, int n);
 double	FXS_Pixels (const float *xyz, int stride);	// on-screen pixels of a world-space quad in the current view
 
-// the batcher (S1): the effect paths emit through it; state set here is logical and applied at the draw
+// the batcher: the effect paths emit through it; state set here is logical and applied at the draw
 enum { FXP_TRIS, FXP_QUADS, FXP_QUADIDX, FXP_STRIP };	// GL_TRIANGLES, GL_QUADS, quads as indexed triangles (0,1,2) (0,2,3), GL_TRIANGLE_STRIP
 enum { FXV_F, FXV_B };									// vertex formats: xyz st rgba as floats (36 bytes) / rgba as bytes (24 bytes)
 void	FX_BatchInit (void);
@@ -91,6 +91,6 @@ void	FX_BlendFromProps (const fx_props_t *props, GLenum fallbackSrc, GLenum fall
 void	FX_PropsMask (const fx_props_t *fp);
 void	FX_InheritedBlend (GLenum *src, GLenum *dst);
 void	FX_PropsShade (const fx_props_t *fp);
-void	FX_SoftCopy (void);				// S8: the scene depth for soft effects, once per frame
+void	FX_SoftCopy (void);				// the scene depth for soft effects, once per frame
 
 #endif

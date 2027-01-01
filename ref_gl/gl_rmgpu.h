@@ -55,7 +55,7 @@ typedef struct
 	struct image_s	*mr;					// glTF metallicRoughness image (texture unit 2) or NULL: metallic and roughness per pixel
 	float		roughness_factor;			// roughnessFactor (multiplies the image's G)
 	float		highlight_direction[3], highlight_color[3], eye[3];	// the highlight's light direction (model space, unit) and colour; the eye in model space
-	const float	*shell_normals;				// shell with the same-frame pose (retail's U6): [num_verts][3] normals to push out along, else NULL
+	const float	*shell_normals;				// shell with the same-frame pose, as the original game: [num_verts][3] normals to push out along, else NULL
 	int			skin;						// skeletal replacement: the program skins every vertex with the joint matrices below
 	const float	*joints;					// skin: num_joints * 12 floats (3 rows of 4 per joint, Quake axes): RM_SkelPose of the draw
 	// property values that are not the compiled-in literals (the variant with property uniforms; a model whose values are all the defaults never sets this)

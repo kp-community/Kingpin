@@ -986,7 +986,7 @@ int WINAPI WinMain (HINSTANCE hInstance, HINSTANCE hPrevInstance, LPSTR lpCmdLin
 			double			now, interval = 0;
 
 			{
-				float			fps = CL_FrameRateLimit ();		// cl_maxfps, or r_maxfps with cl_async (N6)
+				float			fps = CL_FrameRateLimit ();		// cl_maxfps, or r_maxfps with cl_async
 
 				if (fps > 0)
 					interval = 1000000.0 / fps;

@@ -89,10 +89,10 @@ static void Props_Derive (rmodel_t *rm)
 	rm_props_t	*p = &rm->props;
 
 	// the 1999 format rules, as values
-	p->directional = rm->source == RM_SRC_MD2 ? RMP_DIR_VERTEX3 : RMP_DIR_LIGHTS;		// U3: an MD2 under directional lighting takes vertex 3's colour
+	p->directional = rm->source == RM_SRC_MD2 ? RMP_DIR_VERTEX3 : RMP_DIR_LIGHTS;		// as the original game: an MD2 under directional lighting takes vertex 3's colour
 	p->shadow = rm->source == RM_SRC_MD2 ? RMP_SHADOW_MD2 : RMP_SHADOW_MDX;
 	p->skin_scale = rm->source == RM_SRC_MD2 ? RMP_TEXSCALE_INTENSITY : RMP_TEXSCALE_GAMMA;		// MD2 skins load as it_skin, MDX skins as it_sprite
-	p->shell_normals = rm->gltf ? RMP_SHELL_OWN : RMP_SHELL_RETAIL;					// U6 for the original art; a replacement's vertices are numbered differently
+	p->shell_normals = rm->gltf ? RMP_SHELL_OWN : RMP_SHELL_RETAIL;					// the original game's rule for the original art; a replacement's vertices are numbered differently
 	if (rm->skel || (rm->gltf && rm->smooth))
 		p->normals = RMP_NORMALS_FILE;													// a replacement whose normals are not all table normals
 	else

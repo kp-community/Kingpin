@@ -281,7 +281,7 @@ qboolean CL_Predict (const predin_t *in, prediction_t *p)
 	else
 	{
 		// every command sent has been acknowledged, so no movement step ran and pm.viewangles is the memset's
-		// (0, 0, 0). Quake II sent a command every frame before this call, so one was always outstanding; with cl_async (N6) commands go
+		// (0, 0, 0). Quake II sent a command every frame before this call, so one was always outstanding; with cl_async commands go
 		// out at cl_maxfps and frames are drawn in between, and those frames looked north (yaw 0) until the next command: the view
 		// alternated between two directions at a high frame rate. The angles are those of the last command sent, as PM_ClampAngles
 		// makes them (the origin above is the server's, which has run that command).
