@@ -106,7 +106,10 @@ CVARS: dict[str, CvarRow] = {
     ),
     "r_debug_lighting": CvarRow("picture", "0", "1: models without their textures", SwitchShot("1", "alias", None, "")),
     "r_showbbox": CvarRow(
-        "outside", "0", "1: a grey box at each MDX object's bounds; the wall's models are MD2 and have none"
+        "picture",
+        "0",
+        "1: a grey box at each MDX object's bounds, or at a posed entity's",
+        SceneProof("models_debug_draws"),
     ),
     "gl_clear": CvarRow("diagnostic", "0", "1: clears the colour buffer first; the backing wall covers all of it"),
     "gl_cull": CvarRow(

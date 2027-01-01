@@ -21,8 +21,8 @@ See the GNU General Public License for more details.
  * model. The arithmetic and the stacks are gl_matcore.c's.
  *
  * A GLM_ call that changes a matrix updates the stacks, then loads GL's matrix from them through the driver's entry
- * point, so both hold the same floats; GLM_Ortho, pushes and pops make the matching GL call instead. A core context has
- * no GL matrices: there only the stacks change.
+ * point, so both hold the same floats. GLM_Ortho, the GLM_Fixed calls, pushes and pops make the matching GL call
+ * instead, so GL holds the driver's own product. A core context has no GL matrices: there only the stacks change.
  *
  * The qgl matrix entry points are wrapped once after QGL_Init, so fixed-function code's calls update the stacks too and
  * still go to GL. Those calls belong inside a legacy bracket; KP_GL_CHECKS builds report one that is not
@@ -178,12 +178,21 @@ static void APIENTRY w_PopMatrix (void)
 		Pop (ModeTarget ());
 }
 
+// Translates stack which, and GL's matrix outside a core context
+static void Translate (int which, float x, float y, float z)
+{
+	GLMC_Translate (&glm, which, x, y, z);
+	if (!GLC_IsCoreProfile ())
+		o_Translatef (x, y, z);
+}
+
 static void APIENTRY w_Translatef (GLfloat x, GLfloat y, GLfloat z)
 {
 	LegacyCall ("glTranslatef");
-	if (ModeTarget () >= 0)
-		GLMC_Translate (&glm, ModeTarget (), x, y, z);
-	o_Translatef (x, y, z);
+	if (ModeTarget () < 0)
+		o_Translatef (x, y, z);
+	else
+		Translate (ModeTarget (), x, y, z);
 }
 
 static void APIENTRY w_Translated (GLdouble x, GLdouble y, GLdouble z)
@@ -194,12 +203,21 @@ static void APIENTRY w_Translated (GLdouble x, GLdouble y, GLdouble z)
 	o_Translated (x, y, z);
 }
 
+// Rotates stack which, and GL's matrix outside a core context
+static void Rotate (int which, float degrees, float x, float y, float z)
+{
+	GLMC_Rotate (&glm, which, degrees, x, y, z);
+	if (!GLC_IsCoreProfile ())
+		o_Rotatef (degrees, x, y, z);
+}
+
 static void APIENTRY w_Rotatef (GLfloat a, GLfloat x, GLfloat y, GLfloat z)
 {
 	LegacyCall ("glRotatef");
-	if (ModeTarget () >= 0)
-		GLMC_Rotate (&glm, ModeTarget (), a, x, y, z);
-	o_Rotatef (a, x, y, z);
+	if (ModeTarget () < 0)
+		o_Rotatef (a, x, y, z);
+	else
+		Rotate (ModeTarget (), a, x, y, z);
 }
 
 static void APIENTRY w_Rotated (GLdouble a, GLdouble x, GLdouble y, GLdouble z)
@@ -210,12 +228,21 @@ static void APIENTRY w_Rotated (GLdouble a, GLdouble x, GLdouble y, GLdouble z)
 	o_Rotated (a, x, y, z);
 }
 
+// Scales stack which, and GL's matrix outside a core context
+static void Scale (int which, float x, float y, float z)
+{
+	GLMC_Scale (&glm, which, x, y, z);
+	if (!GLC_IsCoreProfile ())
+		o_Scalef (x, y, z);
+}
+
 static void APIENTRY w_Scalef (GLfloat x, GLfloat y, GLfloat z)
 {
 	LegacyCall ("glScalef");
-	if (ModeTarget () >= 0)
-		GLMC_Scale (&glm, ModeTarget (), x, y, z);
-	o_Scalef (x, y, z);
+	if (ModeTarget () < 0)
+		o_Scalef (x, y, z);
+	else
+		Scale (ModeTarget (), x, y, z);
 }
 
 static void APIENTRY w_Scaled (GLdouble x, GLdouble y, GLdouble z)
@@ -328,6 +355,24 @@ void GLM_Scale (glmstack_t s, float x, float y, float z)
 	SelectStack (s);
 	GLMC_Scale (&glm, s, x, y, z);
 	LoadGL (s);
+}
+
+void GLM_FixedTranslate (glmstack_t s, float x, float y, float z)
+{
+	SelectStack (s);
+	Translate (s, x, y, z);
+}
+
+void GLM_FixedRotate (glmstack_t s, float degrees, float x, float y, float z)
+{
+	SelectStack (s);
+	Rotate (s, degrees, x, y, z);
+}
+
+void GLM_FixedScale (glmstack_t s, float x, float y, float z)
+{
+	SelectStack (s);
+	Scale (s, x, y, z);
 }
 
 void GLM_MulTop (glmstack_t s, const double *b)

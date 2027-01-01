@@ -20,8 +20,8 @@ See the GNU General Public License for more details.
  *   gl_matrix.c   projection, view and model matrices (their arithmetic: gl_matcore.c)
  *   gl_ublock.c   the frame uniform block KpFrame
  *   gl_program.c  program builds (GLSL 3.30 with the prelude, and the GLSL 1.20 ones not yet converted), cached uniforms
- *   gl_env.c      base programs standing in for the texture environments and the alpha test
- *   gl_vstate.c   vertex set-up, the bound-object cache, the legacy brackets and the state audit
+ *   gl_env.c      base programs standing in for the texture environments, the fog and the alpha test
+ *   gl_vstate.c   vertex set-up, the bound-object cache, the draw target, the legacy brackets and the state audit
  *   gl_buffer.c   static buffers and streamed rings
  *   gl_quad.c     the quad and triangle queue
  *   gl_selftest.c development console command gl_selftest
@@ -254,6 +254,15 @@ void         GLM_Pop (glmstack_t s);
 void         GLM_Translate (glmstack_t s, float x, float y, float z);
 void         GLM_Rotate (glmstack_t s, float degrees, float x, float y, float z);
 void         GLM_Scale (glmstack_t s, float x, float y, float z);
+/*
+ * GLM_Translate, GLM_Rotate and GLM_Scale for the models until the core switch. The stacks change the same way; in a
+ * compatibility context the driver also multiplies GL's matrix, as a fixed-function call does, so a model lands on
+ * the same pixels as fixed-function code. Not for GLM_VIEW. Between a model's push and pop, change its stack with
+ * these alone.
+ */
+void         GLM_FixedTranslate (glmstack_t s, float x, float y, float z);
+void         GLM_FixedRotate (glmstack_t s, float degrees, float x, float y, float z);
+void         GLM_FixedScale (glmstack_t s, float x, float y, float z);
 void         GLM_MulTop (glmstack_t s, const double *b);	// top = top * b (a frustum the scene built)
 void         GLM_Ortho (float left, float right, float bottom, float top, float znear, float zfar);	// on the projection's top
 const float *GLM_Top (glmstack_t s);
@@ -369,7 +378,7 @@ void     GLT_Shutdown (void);		// frees the full-screen buffer and binds the win
 typedef enum {
 	GLA_POSITION, GLA_POSITION_OLD, GLA_NORMAL, GLA_NORMAL_OLD, GLA_TEXCOORD0, GLA_TEXCOORD1,
 	GLA_COLOR, GLA_JOINTS, GLA_WEIGHTS, GLA_MISC,
-	GLA_POSITION_3, GLA_NORMAL_3,		/* the third frame stream of a model that fades (BLEND3) */
+	GLA_POSITION_3, GLA_NORMAL_3,		/* the third frame stream of a model that fades (three frames) */
 	GLA_TANGENT, GLA_TANGENT_OLD, GLA_TANGENT_3,	/* tangents of the models with a pbr normal map (xyz, w), per frame for morph models with tangent deltas */
 	GLA_COUNT
 } glattrib_t;
@@ -399,6 +408,12 @@ qboolean GLP_Build (glprog_t *p, const char *name, const char *vs, const char *f
  * returns false.
  */
 qboolean GLP_Build330 (glprog_t *p, const char *name, const char *vs, const char *fs, const char *defines);
+#define GLP_MAX_PARTS	24		/* the most source parts one stage may give GLP_Build330Parts */
+/*
+ * GLP_Build330 with each stage given as a list of source parts ending in NULL, put after the prelude and the defines in
+ * order. A stage of more than GLP_MAX_PARTS parts fails the build with a message.
+ */
+qboolean GLP_Build330Parts (glprog_t *p, const char *name, const char *const *vs, const char *const *fs, const char *defines);
 const char *GLP_FmaDefines (void);					// where the driver has fma (glcaps.shader_fma): the line that enables
 														// GL_ARB_gpu_shader5 and "#define KP_FMA 1", for a program's text to test; else ""
 void  GLP_CommitModel (void);							// called by GLV_Draw: uploads the model matrix to the bound GLSL 3.30
@@ -424,12 +439,13 @@ void  GLP_InvalidateCache (void);						// after state was changed behind the lay
 
 extern int glp_stats_uniform_sets, glp_stats_uniform_skipped;	// uniform calls issued / skipped by the cache
 
-/* ---- base programs (gl_env.c): one source, a variant per texture environment ----------------------------- */
+/* ---- base programs (gl_env.c): one source, a variant per combination of the flags below ------------------- */
 
 #define GLE_TEXTURE		1	// unit 0's texture; without it the vertex colour alone
 #define GLE_REPLACE		2	// the texture alone (GL_REPLACE); without it texture * vertex colour (GL_MODULATE)
-#define GLE_VARIANTS	4	// the programs: one per combination of the flags above
-#define GLE_ATEST		4	// GLE_Use's alpha test: keeps alpha above alpha_ref. It does not select a program
+#define GLE_FOG			4	// a 3D draw in place of a fixed-function one: the fixed function's position and the frame's fog
+#define GLE_VARIANTS	8	// the programs: one per combination of the flags above
+#define GLE_ATEST		8	// GLE_Use's alpha test: keeps alpha above alpha_ref. It does not select a program
 
 void GLE_Init (void);						// R_Init, after GLF_Init: builds every variant; one that fails refuses to start the renderer
 void GLE_Use (int flags, float alpha_ref);	// binds the variant and sets its alpha test with GLE_AlphaTest, on every call
@@ -443,7 +459,7 @@ void GLE_Use (int flags, float alpha_ref);	// binds the variant and sets its alp
 void GLE_AlphaTest (glprog_t *p, GLenum func, float ref);
 enum { GLE_ALPHA_NONE, GLE_ALPHA_GREATER, GLE_ALPHA_GEQUAL };	// a core program's kp_AlphaFunc.x: the test's function
 
-/* ---- vertex set-up, state cache and the legacy brackets (gl_vstate.c) --------------------------------------- */
+/* ---- vertex set-up, state cache, the draw target and the legacy brackets (gl_vstate.c) ---------------------- */
 
 typedef struct { byte attrib; byte size; GLenum type; byte normalized; unsigned short offset; } glvattr_t;
 typedef struct { const glvattr_t *attrs; int num_attrs; int stride; } glvformat_t;
@@ -469,6 +485,19 @@ void GLV_Reset      (void);													// no program; in a compatibility contex
 void GLV_Shutdown   (void);													// GLC_Shutdown, after GLV_Reset: deletes the layer's vertex array
 void GLV_Invalidate (void);													// forget what is bound (after code changed it behind our back)
 unsigned GLV_BoundBuffer (GLenum target);									// cached id, (unsigned)-1 if unknown
+
+/*
+ * What a draw writes to besides the blend and the depth mask: the depth range, whether colour is written, and the
+ * planar shadows' stencil test, which lets each pixel be drawn once (equal to 0, then incremented). The audit
+ * compares GL with it.
+ */
+typedef struct {
+	double		depth_near, depth_far;		// doubles, as glDepthRange takes them
+	qboolean	color_write;
+	qboolean	stencil_once;
+} glvtarget_t;
+void GLV_SetTarget (const glvtarget_t *t);		// NULL: back to the frame's own target
+void GLV_FrameTarget (glvtarget_t *t);			// the frame's own target: its depth range, colour written, no stencil test
 
 /*
  * Fixed-function code (immediate mode, GL's matrix stack, texture environments, fixed fog and alpha test, client arrays,

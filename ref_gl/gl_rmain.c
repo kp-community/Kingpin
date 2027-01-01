@@ -242,11 +242,11 @@ qboolean R_CullBox (vec3_t mins, vec3_t maxs)
 
 void R_RotateForEntity (entity_t *e)
 {
-    qglTranslatef (e->origin[0],  e->origin[1],  e->origin[2]);
+    GLM_FixedTranslate (GLM_MODEL, e->origin[0],  e->origin[1],  e->origin[2]);
 
-    qglRotatef (e->angles[1],  0, 0, 1);
-    qglRotatef (-e->angles[0],  0, 1, 0);
-    qglRotatef (-e->angles[2],  1, 0, 0);
+    GLM_FixedRotate (GLM_MODEL, e->angles[1],  0, 0, 1);
+    GLM_FixedRotate (GLM_MODEL, -e->angles[0],  0, 1, 0);
+    GLM_FixedRotate (GLM_MODEL, -e->angles[2],  1, 0, 0);
 }
 
 
@@ -374,6 +374,28 @@ static void R_DrawSpriteModel_ (entity_t *ent)
 }
 
 
+// one triangle of the null model: the point on the axis at centre_z, then the ring's points at quarter turns from and to
+static void R_NullTriangle (glqvert_t *v, float centre_z, int from, int to, const vec3_t color)
+{
+	const int	quarters[3] = { -1, from, to };
+	int			i;
+
+	for (i = 0; i < 3; i++, v++)
+	{
+		v->xyz[0] = v->xyz[1] = 0;
+		v->xyz[2] = centre_z;
+		if (quarters[i] >= 0)
+		{
+			v->xyz[0] = (float)(16 * cos (quarters[i] * M_PI / 2));
+			v->xyz[1] = (float)(16 * sin (quarters[i] * M_PI / 2));
+			v->xyz[2] = 0;
+		}
+		v->st[0] = v->st[1] = 0;
+		VectorCopy (color, v->rgba);
+		v->rgba[3] = 1;
+	}
+}
+
 /*
 =============
 R_DrawNullModel
@@ -381,8 +403,11 @@ R_DrawNullModel
 */
 void R_DrawNullModel (void)
 {
-	vec3_t	shadelight;
-	int		quarter;
+	vec3_t		shadelight;
+	glqstate_t	state = { .env = GLE_FOG, .blend_src = GL_ONE, .blend_dst = GL_ZERO, .depth_test = 1 };
+	GLboolean	depth_write;
+	glqvert_t	*v;
+	int			tri;
 
 	if (currententity->flags & RF_FULLBRIGHT)
 		shadelight[0] = shadelight[1] = shadelight[2] = 1.0F;
@@ -391,27 +416,19 @@ void R_DrawNullModel (void)
 	else
 		R_LightPoint (currententity->origin, shadelight);
 
-	qglPushMatrix ();
+	GLM_Push (GLM_MODEL);
 	R_RotateForEntity (currententity);
 
-	qglDisable (GL_TEXTURE_2D);
-	qglColor3fv (shadelight);
-
-	qglBegin (GL_TRIANGLE_FAN);
-	qglVertex3f (0, 0, -16);
-	for (quarter = 0; quarter <= 4; quarter++)
-		qglVertex3f (16 * cos (quarter * M_PI / 2), 16 * sin (quarter * M_PI / 2), 0);
-	qglEnd ();
-
-	qglBegin (GL_TRIANGLE_FAN);
-	qglVertex3f (0, 0, 16);
-	for (quarter = 4; quarter >= 0; quarter--)
-		qglVertex3f (16 * cos (quarter * M_PI / 2), 16 * sin (quarter * M_PI / 2), 0);
-	qglEnd ();
-
-	qglColor3f (1, 1, 1);
-	qglPopMatrix ();
-	qglEnable (GL_TEXTURE_2D);
+	qglGetBooleanv (GL_DEPTH_WRITEMASK, &depth_write);
+	state.depth_write = depth_write;
+	v = GLQ_Tris (&state, 8);
+	for (tri = 0; tri < 4; tri++)
+	{
+		R_NullTriangle (v + tri * 3, -16, tri, tri + 1, shadelight);
+		R_NullTriangle (v + (4 + tri) * 3, 16, 4 - tri, 3 - tri, shadelight);
+	}
+	RM_QueueEnd (depth_write);
+	GLM_Pop (GLM_MODEL);
 }
 
 //==================================================================================
@@ -455,8 +472,8 @@ static int R_TransEntCompare (const void *a, const void *b)
 =============
 R_DrawTranslucentEntity
 
-One entity of the translucent pass (not a beam): a model, a sprite or the null model. All but a brush model are
-fixed function, drawn in a legacy bracket.
+One entity of the translucent pass (not a beam): a brush model, a model, a sprite or the null model. Only the sprite is
+fixed function, drawn in its own legacy bracket.
 =============
 */
 void R_DrawTranslucentEntity (entity_t *ent)
@@ -470,16 +487,18 @@ void R_DrawTranslucentEntity (entity_t *ent)
 		R_DrawBrushModel (ent);
 		return;
 	}
-	GLV_LegacyBegin ("R_DrawTranslucentEntity");
 	if (!currentmodel)
 		R_DrawNullModel ();
 	else if (currentmodel->type == mod_alias)
 		R_DrawMeshModel (ent, 0);
 	else if (currentmodel->type == mod_sprite)
+	{
+		GLV_LegacyBegin ("R_DrawTranslucentEntity");
 		R_DrawSpriteModel (ent);
+		GLV_LegacyEnd ();
+	}
 	else
 		ri.Sys_Error (ERR_DROP, "Bad modeltype");
-	GLV_LegacyEnd ();
 }
 
 /*
@@ -662,16 +681,16 @@ static void R_DrawBeams (void)
 	qglBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 }
 
-// one legacy bracket over each run of entities drawn with fixed function: opened before such an entity, closed before a
-// brush model and at the end of the list (ent NULL); *open says whether it is open
+// one legacy bracket over each run of beams: opened before a beam, closed before any other entity and at the end of the
+// list (ent NULL); *open says whether it is open
 static void R_EntityBracket (qboolean *open, const entity_t *ent)
 {
-	qboolean	fixed = ent && ((ent->flags & RF_BEAM) || !ent->model || ((const model_t *)ent->model)->type != mod_brush);
+	qboolean	beam = ent && (ent->flags & RF_BEAM);
 
-	if (*open == fixed)
+	if (*open == beam)
 		return;
-	*open = fixed;
-	if (fixed)
+	*open = beam;
+	if (beam)
 		GLV_LegacyBegin ("R_DrawEntitiesOnList");
 	else
 		GLV_LegacyEnd ();
@@ -681,9 +700,9 @@ static void R_EntityBracket (qboolean *open, const entity_t *ent)
 =============
 R_DrawEntitiesOnList
 
-Opaque (and reflective) entities first, with depth writes, each but a brush model inside a legacy bracket. The beams that
-are not opaque wait for R_DrawBeams; the translucent and blended models and sprites are only listed here, far to near,
-for R_DrawAlphaSurfaces to draw between the map's translucent faces.
+Opaque (and reflective) entities first, with depth writes; the beams among them are drawn in a legacy bracket. The beams
+that are not opaque wait for R_DrawBeams; the translucent and blended models and sprites are only listed here, far to
+near, for R_DrawAlphaSurfaces to draw between the map's translucent faces.
 =============
 */
 void R_DrawEntitiesOnList (void)
@@ -756,6 +775,7 @@ void R_DrawEntitiesOnList (void)
 			break;
 		}
 	}
+	R_EntityBracket (&bracket_open, NULL);
 
 	// then the rest, without z writes: listed for R_DrawAlphaSurfaces
 	qglDepthMask (0);
@@ -769,7 +789,6 @@ void R_DrawEntitiesOnList (void)
 		// a host with a longer entity list than ours: the ones past the list are drawn now, in list order
 		if (r_num_transents == MAX_ENTITIES)
 		{
-			R_EntityBracket (&bracket_open, ent);
 			R_DrawTranslucentEntity (ent);
 			continue;
 		}
@@ -789,7 +808,6 @@ void R_DrawEntitiesOnList (void)
 		te->dist = DotProduct (offset, offset);
 	}
 	qglDepthMask (1);		// back to writing
-	R_EntityBracket (&bracket_open, NULL);
 
 	// far to near
 	qsort (r_transents, r_num_transents, sizeof (r_transent_t), R_TransEntCompare);
@@ -1208,8 +1226,7 @@ static void R_Clear (void)
 		qglDepthFunc (GL_LEQUAL);
 	}
 
-	qglDepthRange (gldepthmin, gldepthmax);
-
+	GLV_SetTarget (NULL);
 }
 
 void R_Flash( void )
@@ -2015,7 +2032,7 @@ R_BeginFrame
 void R_BeginFrame (float camera_separation)
 {
 	GLV_LegacyReset ();
-	GLQ_Flush ();
+	GLV_SetTarget (NULL);
 	r_picture_finished = false;
 	gl_state.camera_separation = camera_separation;
 

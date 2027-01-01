@@ -618,83 +618,83 @@ static void RecHook (int what, const rmg_draw_t *g, int a, int b)
 	L (g->frame); L (g->oldframe);
 	if (g->shadow)
 	{
-		for (k = 0; k < 3; k++) LF (g->shadevec[k]);
-		LF (g->lheight); LF (g->height);
+		for (k = 0; k < 3; k++) LF (g->shadow_vector[k]);
+		LF (g->height_above_floor); LF (g->floor_z);
 		if (g->shadow == 3)
 		{
-			for (k = 0; k < 9; k++) LF (g->rot[k]);
-			for (k = 0; k < 3; k++) LF (g->trans[k]);
+			for (k = 0; k < 9; k++) LF (g->rotation[k]);
+			for (k = 0; k < 3; k++) LF (g->origin[k]);
 		}
 		return;
 	}
 	for (k = 0; k < 3; k++) LF (g->shade[k]);
 	LF (g->alpha); LF (g->backlerp);
 	if (g->light == RMG_LIGHT_BASE)
-		L (Fnv ((const unsigned *)g->dots, 256));
+		L (Fnv ((const unsigned *)g->shadedots, 256));
 	else if (g->light == RMG_LIGHT_DIR)
 		for (k = 0; k < RMG_NUM_LIGHTS; k++)
 		{
 			int j;
 
-			for (j = 0; j < 3; j++) LF (g->lightvec[k][j]);
-			for (j = 0; j < 3; j++) LF (g->lightcol[k][j]);
+			for (j = 0; j < 3; j++) LF (g->light_vectors[k][j]);
+			for (j = 0; j < 3; j++) LF (g->light_colors[k][j]);
 		}
 	if (g->refl)
 	{
-		for (k = 0; k < 9; k++) LF (g->rot[k]);
-		for (k = 0; k < 3; k++) LF (g->trans[k]);
-		for (k = 0; k < 3; k++) LF (g->vieworg[k]);
-		for (k = 0; k < 3; k++) LF (g->los[k]);
+		for (k = 0; k < 9; k++) LF (g->rotation[k]);
+		for (k = 0; k < 3; k++) LF (g->origin[k]);
+		for (k = 0; k < 3; k++) LF (g->view_origin[k]);
+		for (k = 0; k < 3; k++) LF (g->sight[k]);
 	}
 	// the specular term and the smooth-light direction (glTF materials)
-	L (g->spec);
-	if (g->spec)
+	L (g->highlight);
+	if (g->highlight)
 	{
-		for (k = 0; k < 4; k++) LF (g->spec_mat[k]);
-		for (k = 0; k < 3; k++) LF (g->sdir[k]);
-		for (k = 0; k < 3; k++) LF (g->scol[k]);
+		for (k = 0; k < 4; k++) LF (g->material[k]);
+		for (k = 0; k < 3; k++) LF (g->highlight_direction[k]);
+		for (k = 0; k < 3; k++) LF (g->highlight_color[k]);
 		for (k = 0; k < 3; k++) LF (g->eye[k]);
 	}
 	if (g->light == RMG_LIGHT_SMOOTH)
-		for (k = 0; k < 3; k++) LF (g->ldir[k]);
+		for (k = 0; k < 3; k++) LF (g->smooth_light_direction[k]);
 	if (g->props)
 	{
-		// the property values of the PROPS variant (never set for a model whose values are the defaults: old records unchanged)
+		// the property values of the property-uniform variant (never set for a model whose values are the defaults: old records unchanged)
 		L (0x50524f50);
-		for (k = 0; k < 8; k++) LF (g->pvec[k]);
-		LF (g->penv);
+		for (k = 0; k < 8; k++) LF (g->prop_values[k]);
+		LF (g->env_gain);
 		L (g->dlights);
 		if (g->dlights)
 			for (k = 0; k < 8; k++)
 			{
 				int		j;
 
-				for (j = 0; j < 4; j++) LF (g->dlpos[k][j]);
-				for (j = 0; j < 4; j++) LF (g->dlcol[k][j]);
+				for (j = 0; j < 4; j++) LF (g->dlight_position[k][j]);
+				for (j = 0; j < 4; j++) LF (g->dlight_color[k][j]);
 			}
 	}
 	if (g->pbr)
 	{
 		// the uniforms of a pbr run (never set for a retail material: old records unchanged)
 		L (0x50425221);
-		L (g->pbr_nmap); L (g->pbr_lmode); L (g->ffront);
-		for (k = 0; k < 4; k++) LF (g->pbr_basef[k]);
-		for (k = 0; k < 3; k++) LF (g->pbr_mrf[k]);
-		for (k = 0; k < 3; k++) LF (g->pbr_emisf[k]);
-		for (k = 0; k < 30; k++) LF (g->pbr_xf[k / 6][k % 6]);
-		for (k = 0; k < 4; k++) LF (g->pbr_envp[k]);
+		L (g->pbr_normal_map); L (g->pbr_light_mode); L (g->front_face);
+		for (k = 0; k < 4; k++) LF (g->pbr_base_factor[k]);
+		for (k = 0; k < 3; k++) LF (g->pbr_factors[k]);
+		for (k = 0; k < 3; k++) LF (g->pbr_emission[k]);
+		for (k = 0; k < 30; k++) LF (g->pbr_transforms[k / 6][k % 6]);
+		for (k = 0; k < 4; k++) LF (g->pbr_env_params[k]);
 		L (g->pbr_occ != NULL);
 		for (k = 0; k < 3; k++) LF (g->pbr_peak[k]);
-		for (k = 0; k < 3; k++) LF (g->pbr_amb[k]);
-		for (k = 0; k < 3; k++) LF (g->pbr_aside[k]);
-		for (k = 0; k < 3; k++) LF (g->pbr_ldir0[k]);
+		for (k = 0; k < 3; k++) LF (g->pbr_ambient[k]);
+		for (k = 0; k < 3; k++) LF (g->pbr_terminator_ambient[k]);
+		for (k = 0; k < 3; k++) LF (g->pbr_table_light_direction[k]);
 		for (k = 0; k < 3; k++) LF (g->eye[k]);
 		for (k = 0; k < RMG_NUM_LIGHTS; k++)
 		{
 			int		j;
 
-			for (j = 0; j < 3; j++) LF (g->pbr_ld[k][j]);
-			for (j = 0; j < 3; j++) LF (g->pbr_lr[k][j]);
+			for (j = 0; j < 3; j++) LF (g->pbr_light_directions[k][j]);
+			for (j = 0; j < 3; j++) LF (g->pbr_light_radiances[k][j]);
 		}
 		L (g->dlights);
 		if (g->dlights)
@@ -702,8 +702,8 @@ static void RecHook (int what, const rmg_draw_t *g, int a, int b)
 			{
 				int		j;
 
-				for (j = 0; j < 4; j++) LF (g->dlpos[k][j]);
-				for (j = 0; j < 4; j++) LF (g->dlcol[k][j]);
+				for (j = 0; j < 4; j++) LF (g->dlight_position[k][j]);
+				for (j = 0; j < 4; j++) LF (g->dlight_color[k][j]);
 			}
 	}
 }
@@ -789,15 +789,12 @@ static void PxSetup3D (int fog)
 	qglClear (GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 	if (fog)
 	{
-		static const float	fc[4] = { 0.45f, 0.50f, 0.60f, 1 };
+		static const float	fc[3] = { 0.45f, 0.50f, 0.60f };
 
-		qglEnable (GL_FOG);
-		qglFogi (GL_FOG_MODE, GL_EXP);
-		qglFogfv (GL_FOG_COLOR, fc);
-		qglFogf (GL_FOG_DENSITY, 0.011f);
+		GLF_SetFog (true, fc, 0.011f);
 	}
 	else
-		qglDisable (GL_FOG);
+		GLF_SetFog (false, NULL, 0);
 }
 
 static void PxCase (const tcfg_t *c, model_t *tm, int nframes, dlight_t *testdl, int fog, byte *tile)
@@ -1041,7 +1038,7 @@ static void Px_f (const char *listfile, const char *prefix, int fog, int use_glt
 
 	rm_sprite_hook = NULL;
 	qglDisable (GL_SCISSOR_TEST);
-	qglDisable (GL_FOG);
+	GLF_SetFog (false, NULL, 0);
 	PxFreeSkins ();
 	*r_directional_lighting = saved_dir; *r_lefthand = saved_left; *r_showbbox = saved_bbox; *gl_shadows = saved_shadows;
 	gl_shadowstyle->value = saved_style;
@@ -1050,6 +1047,7 @@ static void Px_f (const char *listfile, const char *prefix, int fog, int use_glt
 	r_newrefdef.num_dlights = saved_ndl;
 	gldepthmin = saved_dmin;
 	gldepthmax = saved_dmax;
+	GLV_SetTarget (NULL);
 	r_newrefdef.time = saved_time;
 	R_SetGL2D ();
 	free (mosaic);
@@ -1522,7 +1520,7 @@ static void PtTile (model_t *mod, const ptile_t *t, int size, float dist, float 
 	qglDepthMask (1);
 	qglClearColor (0, 0, 0, 1);
 	qglClear (GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-	qglDisable (GL_FOG);
+	GLF_SetFog (false, NULL, 0);
 	qglEnable (GL_TEXTURE_2D);
 	currententity = &e;
 	currentmodel = mod;

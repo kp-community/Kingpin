@@ -261,7 +261,7 @@ static int Anim_CheckSkeletal (const rmodel_t *rm, const ranim_def_t *def, char 
 }
 
 // the samples a pose of this model can blend (a capability of the data): a vertex model has 3 frame streams
-// (BLEND3), a skeletal one blends any number of clip samples and takes RANIM_MAX_SAMPLES (4)
+// (the three-frame pose), a skeletal one blends any number of clip samples and takes RANIM_MAX_SAMPLES (4)
 int RM_AnimMaxSamples (const rmodel_t *rm)
 {
 	return rm->skel ? RANIM_MAX_SAMPLES : 3;
@@ -431,7 +431,7 @@ int RM_AnimFrameDrops (void)
 }
 
 // What a request means to a vertex model (MD2, MDX, morph glTF): at most maxf (1..3) distinct frames and their weights (sum 1), the streams the shader
-// blends: one frame and no lerp, two frames (the two-stream program of the legacy lerp), or three (BLEND3, a frozen pose fading into a moving one).
+// blends: one frame and no lerp, two frames (the two-stream program of the legacy lerp), or three (the three-frame pose, a frozen pose fading into a moving one).
 // Order: n = 2: frames[0] is the later-listed ("frame": the newer of a lerp), frames[1] the earlier one ("oldframe"); n = 3: frames[0] is the heaviest,
 // then the other two in listing order. A request that touches more than maxf frames loses the lightest, the rest is renormalised: a pop no larger
 // than that weight (counted, RM_AnimFrameDrops). Returns n, 0 when nothing is usable (the entity's own frames then).

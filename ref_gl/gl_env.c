@@ -15,7 +15,7 @@ See the GNU General Public License for more details.
 
 /*
  * gl_env.c: the base programs of the shared GL layer (gl_core.h), which stand in for the fixed-function texture
- * environments and the alpha test: one source, a variant per texture environment, all built at start.
+ * environments, fog and alpha test: one source, a variant per combination of the GLE_ flags, all built at start.
  */
 #include "gl_local.h"
 #include "gl_core.h"
@@ -27,9 +27,10 @@ _Static_assert (!(GLE_ATEST & (GLE_VARIANTS - 1)), "GLE_ATEST is outside the bit
 
 static void Env_Defines (int flags, char *defines, int size)
 {
-	Com_sprintf (defines, size, "%s%s",
+	Com_sprintf (defines, size, "%s%s%s",
 		(flags & GLE_TEXTURE) ? "#define GLE_TEXTURE 1\n" : "",
-		(flags & GLE_REPLACE) ? "#define GLE_REPLACE 1\n" : "");
+		(flags & GLE_REPLACE) ? "#define GLE_REPLACE 1\n" : "",
+		(flags & GLE_FOG) ? "#define GLE_FOG 1\n" : "");
 }
 
 void GLE_Init (void)

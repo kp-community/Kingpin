@@ -101,6 +101,7 @@ void R_RenderDlights (void)
 		R_RenderDlight (l);
 
 	qglColor3f (1,1,1);
+	qglShadeModel (GL_FLAT);
 	qglDisable (GL_BLEND);
 	qglEnable (GL_TEXTURE_2D);
 	qglBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);

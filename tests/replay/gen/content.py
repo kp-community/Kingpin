@@ -337,7 +337,7 @@ def _models(root: Path) -> None:
     write(root, "models/gen/cube.tga", texture((200, 60, 60), (240, 220, 220), cell=32))
     write(root, "models/gen/cube.md2", formats.md2(cube, ["models/gen/cube.tga"]))
     # a round model with shared vertices and smooth normals (the shells), two identical frames
-    ball = formats.AliasMesh.sphere((0, 0, 16), 16, stacks=8, slices=12, nframes=2)
+    ball = _ball(2)
     write(root, "models/gen/ball.tga", skin_a)
     write(root, "models/gen/ball.mdx", formats.mdx(ball, ["models/gen/ball.tga"]))
     # the animation model: 8 frames, idle 0..3 (still), walk 4..7 (the top moves forward and back)
@@ -442,6 +442,182 @@ def _props_models(root: Path, ball: formats.AliasMesh, box: formats.AliasMesh, s
         b"roughness = 0.8\n"
         b"metallic = 0.1\n",
     )
+
+
+OWN_SKIN = "# generated\nskin = embedded\n"  # .props: the skin is the glTF file's own image, not the original's
+PBR = "# generated\nshading = pbr\nenv = none\n"  # .props: pbr shading, no environment image
+
+
+def _ball(nframes: int) -> formats.AliasMesh:
+    """the rounded model of the model scenes: a sphere of radius 16 standing on the origin"""
+    return formats.AliasMesh.sphere((0, 0, 16), 16, stacks=8, slices=12, nframes=nframes)
+
+
+def _replacement(
+    root: Path, name: str, skin: bytes, mesh: formats.AliasMesh, glb: bytes, *, props: str = "", frames: str = ""
+) -> None:
+    """models/gen/NAME.mdx with its skin, the glTF file NAME.glb that replaces it, and its .props and .frames when
+    given. The original only gives the frame count and the bounds"""
+    write(root, f"models/gen/{name}.tga", skin)
+    write(root, f"models/gen/{name}.mdx", formats.mdx(mesh, [f"models/gen/{name}.tga"]))
+    write(root, f"models/gen/{name}.glb", glb)
+    if props:
+        write(root, f"models/gen/{name}.mdx.props", props.encode())
+    if frames:
+        write(root, f"models/gen/{name}.frames", frames.encode())
+
+
+def _one_box(mn: formats.Vec, mx: formats.Vec, nframes: int) -> formats.AliasMesh:
+    """one box with nframes identical frames: the original a glTF file replaces"""
+    return formats.AliasMesh.boxes([(0, mn, mx)], [[(0, 0, 0)]] * nframes)
+
+
+def _skinned(root: Path, name: str, g: formats.Glb, material: int, *, skin: bytes, props: str) -> None:
+    """a skinned glTF bar that replaces a 2-frame model: frame 0 is the bind pose, frame 1 bends the top half 60
+    degrees"""
+    lo, hi = (-8, -8, 0), (8, 8, 48)
+    g.skinned_bar(lo, hi, material, pivot_z=24, degrees=60)
+    _replacement(root, name, skin, _one_box(lo, hi, 2), g.pack(), props=props, frames="range 0 2 bend 0 1\n")
+
+
+def _feature_skins(root: Path) -> None:
+    """the skinned bars: with the MDX shadow (the default), with the MD2 shadow, and with a pbr material and a normal
+    map"""
+    cells = formats.png(16, 16, formats.checker(16, 16, (230, 170, 40), (60, 90, 200), cell=4))
+    for name, props in (("feat_skin", ""), ("feat_skin_md2", "shadow = md2\n")):
+        g = formats.Glb()
+        mat = g.material_png("bar", cells)
+        g.tune_material(mat, metallic=0.0)
+        _skinned(root, name, g, mat, skin=texture((200, 60, 60), (240, 220, 220)), props=OWN_SKIN + props)
+    # pbr with a normal map, so the skinned pbr program reads tangents
+    g = formats.Glb()
+    mat = g.material_pbr(
+        "bar",
+        base=g.texture("base", cells),
+        normal=g.texture("normal", overlay.normal_png(64, overlay.bricks, strength=3.0)),
+        roughness=0.6,
+    )
+    g.tune_material(mat, metallic=0.0)
+    _skinned(root, "feat_skin_pbr", g, mat, skin=texture((60, 160, 90), (220, 240, 220)), props=PBR)
+
+
+def _feature_panel(root: Path, skin: bytes) -> None:
+    """a double-sided glTF panel with a texture transform and emission"""
+    cells = formats.png(32, 32, formats.checker(32, 32, (240, 200, 60), (50, 70, 190), cell=8))
+    g = formats.Glb()
+    transform: formats.Json = {"offset": [0.25, 0.0], "rotation": 0.4, "scale": [1.5, 1.5]}
+    mat = g.material_pbr("panel", base=g.texture("panel", cells), emissive=(0.2, 0.1, 0.0), strength=1.0)
+    g.tune_material(mat, metallic=0.0, double_sided=True, transform=transform)
+    g.panel([(0, 20, 0), (0, -20, 0), (0, -20, 40), (0, 20, 40)], mat)
+    _replacement(root, "feat_panel", skin, _one_box((-1, -20, 0), (1, 20, 40), 1), g.pack(), props=OWN_SKIN)
+
+
+def _feature_masks(root: Path, skin: bytes) -> None:
+    """glTF boxes with an alpha mask: one material; two materials of different cutoffs; two of the same cutoff (the
+    second run then keeps the mask set for the first)"""
+    # an alpha ramp: opaque on the right, clear on the left
+    ramp = [(240, 150, 50, round(255 * x / 31)) for _ in range(32) for x in range(32)]
+    ramp_png = formats.png(32, 32, ramp)
+    lo, hi = (-12, -14, 0), (12, 14, 32)
+    for name, cutoffs in (("feat_mask1", (0.5,)), ("feat_mask2", (0.25, 0.75)), ("feat_mask_same", (0.5, 0.5))):
+        g = formats.Glb()
+        for k, cutoff in enumerate(cutoffs):
+            m = g.material_pbr(f"mask{k}", base=g.texture(f"mask{k}", ramp_png), mode="MASK")
+            # the second material is double-sided, so its run binds another program
+            g.tune_material(m, metallic=0.0, cutoff=cutoff, double_sided=k == 1)
+            y0 = lo[1] + (hi[1] - lo[1]) * k // len(cutoffs)
+            g.box((lo[0], y0, lo[2]), (hi[0], y0 + (hi[1] - lo[1]) // len(cutoffs), hi[2]), m, name=f"box{k}")
+        _replacement(root, name, skin, _one_box(lo, hi, 1), g.pack(), props=OWN_SKIN)
+
+
+def _feature_metal(root: Path, skin: bytes) -> None:
+    """a glTF ball with a metal-roughness texture and an environment image"""
+    cells = formats.png(32, 32, formats.checker(32, 32, (240, 200, 60), (50, 70, 190), cell=8))
+    # a metal-roughness image (green: roughness, blue: metallic): rough dull cells and polished metal cells
+    mr = [(0, 60, 255, 255) if (x // 4 + y // 4) & 1 else (0, 170, 40, 255) for y in range(16) for x in range(16)]
+    g = formats.Glb()
+    m = g.material_pbr("metal", base=g.texture("base", cells), roughness=1.0)
+    g.tune_material(m, metallic=1.0, mr=g.texture("mr", formats.png(16, 16, mr)))
+    ball = _ball(1)
+    g.alias_mesh(ball, m)
+    write(root, "models/gen/feat_env.tga", texture((250, 250, 255), (60, 90, 140), 32, 32, cell=8))
+    props = OWN_SKIN + "env = models/gen/feat_env.tga\nenv strength = 0.7\n"
+    _replacement(root, "feat_metal", skin, ball, g.pack(), props=props)
+
+
+def _feature_pbr(root: Path) -> None:
+    """pbr boxes with a normal map and occlusion: one keeps the occlusion in the metallic-roughness image's red
+    channel, one in an image of its own"""
+    cells = formats.png(16, 16, formats.checker(16, 16, (200, 200, 210), (90, 110, 150), cell=4))
+    normal = overlay.normal_png(64, overlay.bricks, strength=3.0)
+    orm = [(255 if (x // 8 + y // 8) & 1 else 70, 140, 30, 255) for y in range(16) for x in range(16)]
+    occ = [(255 if (x // 4 + y // 4) & 1 else 70, 0, 0, 255) for y in range(16) for x in range(16)]
+    mr = [(0, 140, 30, 255)] * 256
+    lo, hi = (-14, -14, 0), (14, 14, 28)
+    for name, packed in (("feat_pbr_packed", True), ("feat_pbr_own", False)):
+        g = formats.Glb()
+        base, nrm = g.texture("base", cells), g.texture("normal", normal)
+        if packed:
+            both = g.texture("orm", formats.png(16, 16, orm))
+            mat = g.material_pbr("pbr", base=base, normal=nrm, roughness=1.0)
+            g.tune_material(mat, metallic=1.0, mr=both, occlusion=both)
+        else:
+            mat = g.material_pbr("pbr", base=base, normal=nrm, roughness=1.0)
+            g.tune_material(
+                mat,
+                metallic=1.0,
+                mr=g.texture("mr", formats.png(16, 16, mr)),
+                occlusion=g.texture("occ", formats.png(16, 16, occ)),
+            )
+        g.box(lo, hi, mat)
+        skin = texture((90, 110, 150), (220, 220, 240))
+        _replacement(root, name, skin, _one_box(lo, hi, 1), g.pack(), props=PBR)
+
+
+def _feature_morph(root: Path) -> None:
+    """a pbr glTF box with one morph target per frame: frame k is the box raised by 3 k"""
+    lifts = [3.0 * k for k in range(4)]
+    lo, hi = (-14, -14, 0), (14, 14, 28)
+    g = formats.Glb()
+    mat = g.material_pbr(
+        "pbr",
+        base=g.texture("base", formats.png(16, 16, formats.checker(16, 16, (200, 90, 70), (230, 220, 210), cell=4))),
+        roughness=0.5,
+    )
+    g.tune_material(mat, metallic=0.0)
+    g.morph_box(lo, hi, mat, lifts)
+    original = formats.AliasMesh.boxes([(0, lo, hi)], [[(0, 0, lift)] for lift in lifts])
+    _replacement(root, "feat_morph", texture((200, 90, 70), (230, 220, 210)), original, g.pack(), props=PBR)
+
+
+def _feature_others(root: Path) -> None:
+    """the view weapon (a gun with a sight on one side), a ball whose .props sets a shell offset of 10, and a ball
+    whose .props lights it per vertex by dynamic lights"""
+    gun = formats.AliasMesh.boxes(
+        [(0, (0, -3, -4), (24, 3, 2)), (0, (-6, -2, -10), (2, 2, 0)), (0, (14, 3, 2), (18, 5, 5))],
+        [[(0, 0, 0)] * 3],
+    )
+    write(root, "models/gen/feat_gun.tga", texture((120, 120, 130), (200, 160, 60), cell=4))
+    write(root, "models/gen/feat_gun.mdx", formats.mdx(gun, ["models/gen/feat_gun.tga"]))
+    write(root, "models/gen/feat_shell.tga", texture((200, 160, 60), (240, 230, 200)))
+    write(root, "models/gen/feat_shell.mdx", formats.mdx(_ball(2), ["models/gen/feat_shell.tga"]))
+    write(root, "models/gen/feat_shell.mdx.props", b"# generated: the shell grows by 10 units\nshell offset = 10\n")
+    write(root, "models/gen/feat_dlight.tga", texture((220, 220, 230), (120, 120, 150)))
+    write(root, "models/gen/feat_dlight.mdx", formats.mdx(_ball(1), ["models/gen/feat_dlight.tga"]))
+    write(
+        root, "models/gen/feat_dlight.mdx.props", b"# generated: dynamic lights per vertex\ndlight response = vertex\n"
+    )
+
+
+def _feature_models(root: Path) -> None:
+    _feature_skins(root)
+    skin = texture((200, 120, 60), (240, 230, 210))
+    _feature_panel(root, skin)
+    _feature_masks(root, skin)
+    _feature_metal(root, skin)
+    _feature_pbr(root)
+    _feature_morph(root)
+    _feature_others(root)
 
 
 def _alpha_pair(root: Path) -> None:
@@ -613,6 +789,7 @@ def build(root: Path) -> None:
     _world(root)
     _models(root)
     _alpha_pair(root)
+    _feature_models(root)
     _replacements(root)
     _many(root)
     _damaged(root)

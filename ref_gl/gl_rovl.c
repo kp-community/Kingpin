@@ -4149,7 +4149,7 @@ lighting rgb, display space). On it:
 - the ripple normal: two samples of the normal map (layer i at TEXCOORD_0 x tiling_i + offset_i, the offsets scrolling), their slopes averaged and
   scaled by normalTexture.scale, on the surface's tangent frame;
 - the highlights: for each of up to 8 of the overlay's lights (OVL_WaterLights) the glTF 2.0 appendix B specular lobe (Schlick Fresnel with
-  F0 = 0.02, water's n = 1.333; Trowbridge-Reitz D; height-correlated Smith V; the lobe of gl_rmgpu.c's addlight), times N.L and the light's
+  F0 = 0.02, water's n = 1.333; Trowbridge-Reitz D; height-correlated Smith V; the lobe of the model programs' pbr_add_light), times N.L and the light's
   irradiance (intensity / 683 / d^2, KHR_lights_punctual's range window and spot cone), times water.specular. No diffuse term: the lightmap holds
   the lamps' pools already;
 - the roughness widened against sparkle: glTF's perceptual roughness squared is alpha; alpha^2 + the Toksvig variance of the normal map's mips

@@ -2763,7 +2763,7 @@ struct model_s *R_RegisterModel (char *name)
 	int			index;
 	dsprite_t	*spriteHeader;
 
-	GLV_LegacyBegin ("R_RegisterModel");		// a model's load builds its GLSL 1.20 programs (RM_WarmModel)
+	GLV_LegacyBegin ("R_RegisterModel");		// a map's load still uses fixed function (GL_EndBuildingLightmaps / OVL_Load)
 	model = Mod_ForName (name, false);
 	GLV_LegacyEnd ();
 	if (!model)
