@@ -1160,6 +1160,13 @@ def warpsky_overlay_room(*, qbsp: bool = False) -> bytes:
     return plate_map(mins, maxs, _plain_hall(mins, maxs), boxes=slabs, qbsp=qbsp)
 
 
+def overlay_slope_room(*, qbsp: bool = False) -> bytes:
+    """gen_ovl_slope: a plain room of 1024 x 512 for the two sloped water sheets of its overlay (gen/ovlslope.py), one
+    in each half, and a brush entity (*1): a slab with a plain warped top face"""
+    mins, maxs = (0, 0, 0), (1024, 512, 192)
+    return plate_map(mins, maxs, _plain_hall(mins, maxs), boxes=[_slab(72, ("warpsky/flow", SURF_WARP))], qbsp=qbsp)
+
+
 # ---- the map of the water reflection scene (world_water_reflect) ----
 
 REFLWATER_OPAQUE, REFLWATER_TRANS = "gen/reflwater_opaque", "gen/reflwater_trans"  # their .props set a reflection

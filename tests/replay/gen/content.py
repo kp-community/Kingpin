@@ -19,7 +19,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from gen import bsp, bspxlight, formats, glassroom, kerb, kindwall, limits, overlay, ramp, tiles
+from gen import bsp, bspxlight, formats, glassroom, kerb, kindwall, limits, overlay, ovlslope, ramp, tiles
 from gen.formats import RGB, Vec
 
 ICON_RADIUS = 14
@@ -164,6 +164,7 @@ SCENE_MAPS: dict[str, Callable[..., bytes]] = {
     "gen_warpsky_all": bsp.warpsky_all,
     WARPSKY_OVERLAY_MAP: bsp.warpsky_overlay_room,
     WARPSKY_OVERLAY2_MAP: bsp.warpsky_overlay_room,
+    ovlslope.MAP: bsp.overlay_slope_room,
     "gen_waterrefl": bsp.water_reflect_hall,
 }
 
@@ -196,6 +197,7 @@ def _world(root: Path) -> None:
         write(root, rel, data)
     _warp_sky(root)
     _water_reflect(root)
+    write(root, f"maps/{ovlslope.MAP}.overlay.glb", ovlslope.overlay_glb(SCENE_MAPS[ovlslope.MAP]()))
 
 
 def _fence_props(root: Path) -> None:
