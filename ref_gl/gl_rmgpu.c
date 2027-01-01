@@ -112,7 +112,7 @@ typedef struct
 	int			shadow_vector, height_above_floor, floor_z;
 	int			rotation, origin, view_origin, sight;
 	int			highlight_direction, highlight_color, eye, material, roughness_factor;
-	int			props, env_gain, dlight_position, dlight_color;
+	int			prop_values, env_gain, dlight_position, dlight_color;
 	int			base_transform, metal_transform, emission_transform, emission, use_emission_map, front_face;
 	const float	*dots_loaded;		// the shadedots row last uploaded (rows are static arrays)
 } rmg_prog_t;
@@ -128,7 +128,7 @@ static const rmg_handle_name_t rmg_prog_names[] =
 	RMG_PROG_HANDLE (rotation), RMG_PROG_HANDLE (origin), RMG_PROG_HANDLE (view_origin), RMG_PROG_HANDLE (sight),
 	RMG_PROG_HANDLE (highlight_direction), RMG_PROG_HANDLE (highlight_color), RMG_PROG_HANDLE (eye),
 	RMG_PROG_HANDLE (material), RMG_PROG_HANDLE (roughness_factor),
-	RMG_PROG_HANDLE (props), RMG_PROG_HANDLE (env_gain), RMG_PROG_HANDLE (dlight_position), RMG_PROG_HANDLE (dlight_color),
+	RMG_PROG_HANDLE (prop_values), RMG_PROG_HANDLE (env_gain), RMG_PROG_HANDLE (dlight_position), RMG_PROG_HANDLE (dlight_color),
 	RMG_PROG_HANDLE (base_transform), RMG_PROG_HANDLE (metal_transform), RMG_PROG_HANDLE (emission_transform),
 	RMG_PROG_HANDLE (emission), RMG_PROG_HANDLE (use_emission_map), RMG_PROG_HANDLE (front_face)
 };
@@ -177,7 +177,7 @@ static void RMG_AddPart (rmg_partlist_t *list, const rmg_part_t *part)
 static const rmg_part_t rmg_inputs_vs = RMG_PART (model_inputs, vert);
 static const rmg_part_t rmg_pose_vs[] = { RMG_PART (model_pose_frames, vert), RMG_PART (model_pose_three_frames, vert), RMG_PART (model_pose_skin, vert) };
 static const rmg_part_t rmg_props_vs[] = { RMG_PART (model_props_default, vert), RMG_PART (model_props_uniform, vert) };
-static const rmg_part_t rmg_place_vs[] = { RMG_PART (model_place_posed, vert), RMG_PART (model_place_shell, vert) };
+static const rmg_part_t rmg_place_vs[] = { RMG_PART (model_place_none, vert), RMG_PART (model_place_shell, vert) };
 static const rmg_part_t rmg_smooth_term_vs = RMG_PART (model_light_smooth_term, vert);
 static const rmg_part_t rmg_light_vs[] = { RMG_PART (model_light_shadedots, vert), RMG_PART (model_light_constant, vert), RMG_PART (model_light_directional, vert), RMG_PART (model_light_smooth, vert) };
 static const rmg_part_t rmg_dlights_vs[] = { RMG_PART (model_dlights_none, vert), RMG_PART (model_dlights_vertex, vert) };
@@ -842,7 +842,7 @@ int						rmg_pbr_builds;			// pbr programs built (r_profile, the model buffers l
 
 static int RMG_PbrKey (const rmg_draw_t *d)
 {
-	return (d->skin ? 1 : 0) | ((d->three_frames && !d->skin) ? 2 : 0) | (d->pbr_nmap ? 4 : 0) | (d->pbr_occ ? 8 : 0);
+	return (d->skin ? 1 : 0) | ((d->three_frames && !d->skin) ? 2 : 0) | (d->pbr_normal_map ? 4 : 0) | (d->pbr_occ ? 8 : 0);
 }
 
 static const rmg_part_t rmg_pbr_normal_map_vs = RMG_PART (model_pbr_normal_map, vert);
@@ -1034,7 +1034,7 @@ static void RMG_PropsUniforms (rmg_prog_t *p, const rmg_draw_t *d)
 
 	if (!d->props)
 		return;
-	GLP_Set4fvN (gp, p->props, 2, d->prop_values);
+	GLP_Set4fvN (gp, p->prop_values, 2, d->prop_values);
 	if (p->env_gain >= 0)
 		GLP_Set1f (gp, p->env_gain, d->env_gain);
 	if (d->dlights && p->dlight_position >= 0)
@@ -1063,7 +1063,7 @@ static void RMG_PbrMaterialUniforms (rmg_pbrprog_t *p, const rmg_draw_t *d)
 	GL_BindUnit (2, d->pbr_mr->texnum);
 	if (d->pbr_emission_map)
 		GL_BindUnit (3, d->pbr_emission_map->texnum);
-	if (d->pbr_nmap)
+	if (d->pbr_normal_map)
 		GL_BindUnit (4, d->pbr_nrm->texnum);
 }
 
@@ -1119,7 +1119,7 @@ static int RMG_BeginPbr (const rmg_draw_t *d)
 	rmg_cur.three_frames = d->three_frames && !d->skin;
 	rmg_cur.use_snrm = 0;
 	rmg_cur.use_nrm = 0;
-	rmg_cur.use_tan = d->pbr_nmap && g->tan.id;
+	rmg_cur.use_tan = d->pbr_normal_map && g->tan.id;
 	RMG_ApplyAlphaMask ();
 	if (!g->skin)
 		RMG_UseNormals (d);

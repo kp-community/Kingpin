@@ -677,7 +677,7 @@ static void RecHook (int what, const rmg_draw_t *g, int a, int b)
 	{
 		// the uniforms of a pbr run (never set for a retail material: old records unchanged)
 		L (0x50425221);
-		L (g->pbr_nmap); L (g->pbr_light_mode); L (g->front_face);
+		L (g->pbr_normal_map); L (g->pbr_light_mode); L (g->front_face);
 		for (k = 0; k < 4; k++) LF (g->pbr_base_factor[k]);
 		for (k = 0; k < 3; k++) LF (g->pbr_factors[k]);
 		for (k = 0; k < 3; k++) LF (g->pbr_emission[k]);

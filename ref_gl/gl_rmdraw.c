@@ -629,15 +629,15 @@ static void RM_DrawRun (const rmodel_t *rm, int first, int n)
 
 static int		rm_skin_missing;		// the engine found no skin for this draw (the fallback image was chosen): a glTF material's image takes over
 static image_t	*rm_env_engine;			// env = engine: the engine's reflection map when the draw can bind it (set per specular draw)
-static float	rm_spec_col[3], rm_spec_max;	// the dominant light's colour and its strongest component (the highlight colour is made per material)
+static float	rm_highlight_light_color[3], rm_highlight_light_peak;	// the dominant light's colour and its strongest component (the highlight colour is made per material)
 static int		rm_props_base;			// the model draw needs the property-uniform variant whatever the material (RM_PropsDraw)
 
 // the specular parameters of material `mat` (index into rm->mats, -1 = no specular material) into the draw
-static void RM_SetSpec (const rmodel_t *rm, rmg_draw_t *g, int mat, int spec_ok)
+static void RM_SetHighlight (const rmodel_t *rm, rmg_draw_t *g, int mat, int has_highlight_light)
 {
 	g->props = rm_props_base;
 	g->env_gain = 1.4f;
-	if (mat < 0 || !spec_ok || !rm->mats[mat].spec)
+	if (mat < 0 || !has_highlight_light || !rm->mats[mat].spec)
 	{
 		g->highlight = 0;
 		return;
@@ -645,7 +645,7 @@ static void RM_SetSpec (const rmodel_t *rm, rmg_draw_t *g, int mat, int spec_ok)
 	{
 		const rm_matprops_t	*m = &rm->mats[mat];
 		float				a = m->roughness < 0.05f ? 0.05f : m->roughness;
-		float				n, mx = rm_spec_max;
+		float				n, mx = rm_highlight_light_peak;
 		int					i;
 
 		// env = engine (the reflection map) / PATH (the material's image) / none
@@ -660,12 +660,12 @@ static void RM_SetSpec (const rmodel_t *rm, rmg_draw_t *g, int mat, int spec_ok)
 		if (!(m->differs & RMP_MD_SPECFLOOR))
 		{
 			for (i = 0; i < 3; i++)
-				g->highlight_color[i] = mx > 1e-4f ? rm_spec_col[i] * (0.35f + 0.65f * (mx > 1.0f ? 1.0f : mx)) / mx : 0.35f;
+				g->highlight_color[i] = mx > 1e-4f ? rm_highlight_light_color[i] * (0.35f + 0.65f * (mx > 1.0f ? 1.0f : mx)) / mx : 0.35f;
 		}
 		else
 		{
 			for (i = 0; i < 3; i++)
-				g->highlight_color[i] = mx > 1e-4f ? rm_spec_col[i] * (m->spec_floor + (1.0f - m->spec_floor) * (mx > 1.0f ? 1.0f : mx)) / mx : m->spec_floor;
+				g->highlight_color[i] = mx > 1e-4f ? rm_highlight_light_color[i] * (m->spec_floor + (1.0f - m->spec_floor) * (mx > 1.0f ? 1.0f : mx)) / mx : m->spec_floor;
 		}
 		a *= a;
 		n = 2.0f / (a * a) - 2.0f;			// Blinn-Phong exponent of roughness^2 (the usual mapping)
@@ -864,7 +864,7 @@ static void RM_SetPbr (const rmodel_t *rm, rmg_draw_t *g, int mat, int cull_mode
 	g->pbr_factors[2] = gm ? gm->nrm_scale : 1.0f;
 	g->pbr_mr = m->pbr_mr;
 	g->pbr_nrm = gm && gm->has_nrm ? gm->pbr_nrm : NULL;
-	g->pbr_nmap = g->pbr_nrm && rm->ftan && RMG_HasTangents (rm);
+	g->pbr_normal_map = g->pbr_nrm && rm->ftan && RMG_HasTangents (rm);
 	g->pbr_emission_map = gm ? gm->pbr_emis : NULL;
 	for (k = 0; k < 3; k++)
 		g->pbr_emission[k] = gm ? RM_PbrColour (gm->emis[k]) : 0.0f;
@@ -893,7 +893,7 @@ typedef struct
 {
 	const rmodel_t	*rm;
 	rmg_draw_t		*g;
-	int				spec_ok, begun, begun_mat, ok;
+	int				has_highlight_light, begun, begun_mat, ok;
 	int				first, n, mat, pal, pal_set;
 	image_t			*skin;
 	int				rebind;					// a run bound another image than the entity's skin: a later run without one binds rm_base_skin again
@@ -910,7 +910,7 @@ typedef struct
 static float	rm_default_cutoff = -1;	// the alpha test cutoff of a run whose material sets none (-1: no alpha test)
 
 // the glTF material variant's uniforms of material gx (1 + index) for the run; gx 0: the variant is not used
-static void RM_SetMatx (const rmodel_t *rm, rmg_draw_t *g, int gx, int own, int cull_mode)
+static void RM_SetGltfMaterial (const rmodel_t *rm, rmg_draw_t *g, int gx, int own, int cull_mode)
 {
 	static const float	ident[6] = { 1, 0, 0, 0, 1, 0 };
 	const rm_material_t	*gm;
@@ -957,8 +957,8 @@ static void RM_FlushRun (rm_runs_t *r)
 		else
 		{
 			r->g->pbr = 0;
-			RM_SetSpec (r->rm, r->g, r->mat, r->spec_ok);
-			RM_SetMatx (r->rm, r->g, r->gx, r->own, r->ds ? r->cull_mode : -1);
+			RM_SetHighlight (r->rm, r->g, r->mat, r->has_highlight_light);
+			RM_SetGltfMaterial (r->rm, r->g, r->gx, r->own, r->ds ? r->cull_mode : -1);
 		}
 		r->begun_gx = r->gx;
 		r->begun_ds = r->ds;
@@ -988,7 +988,7 @@ static void RM_FlushRun (rm_runs_t *r)
 	r->n = 0;
 }
 
-static void RM_SubmitRuns (const rmodel_t *rm, entity_t *e, rmg_draw_t *g, int has_parts, int objects, unsigned mask, int use_mat, int spec_ok)
+static void RM_SubmitRuns (const rmodel_t *rm, entity_t *e, rmg_draw_t *g, int has_parts, int objects, unsigned mask, int use_mat, int has_highlight_light)
 {
 	rm_runs_t	r;
 	int			c;
@@ -996,7 +996,7 @@ static void RM_SubmitRuns (const rmodel_t *rm, entity_t *e, rmg_draw_t *g, int h
 	memset (&r, 0, sizeof(r));
 	r.rm = rm;
 	r.g = g;
-	r.spec_ok = spec_ok;
+	r.has_highlight_light = has_highlight_light;
 	r.ok = 1;
 	r.begun_mat = -2;
 	r.pal_set = -1;
@@ -1122,7 +1122,7 @@ static void RM_FrameVert (const rmodel_t *rm, int frame, int pose_vert, float *o
 }
 
 // r_animdebug 2: the three-frame pose of the first vertices from the shader's streams, the CPU pose and the frame data, compared
-static void RM_Blend3Check (const rmodel_t *rm, const entity_t *ent, const int *frames, const float *weights, float ent_backlerp, const float *move_delta)
+static void RM_ThreeFramesCheck (const rmodel_t *rm, const entity_t *ent, const int *frames, const float *weights, float ent_backlerp, const float *move_delta)
 {
 	const rmg_draw_t	*draw = &rm_gd;
 	int					count = rm->num_poseverts < 16 ? rm->num_poseverts : 16, cpu_posed = !(ent->flags & RF_SHELL_MASK), pose_vert, axis, f;
@@ -1320,7 +1320,7 @@ static void RM_EntityTarget (const entity_t *ent, glvtarget_t *target)
 }
 
 // draws only the model's depth, where its skin is at least as opaque as alpha = mask's default cutoff
-static void RM_SubmitDepthFirst (const rmodel_t *rm, entity_t *ent, rmg_draw_t *draw, int has_parts, int spec_ok)
+static void RM_SubmitDepthFirst (const rmodel_t *rm, entity_t *ent, rmg_draw_t *draw, int has_parts, int has_highlight_light)
 {
 	GLboolean	depth_write;
 	glvtarget_t	target;
@@ -1331,7 +1331,7 @@ static void RM_SubmitDepthFirst (const rmodel_t *rm, entity_t *ent, rmg_draw_t *
 	GLV_SetTarget (&target);
 	qglDepthMask (GL_TRUE);
 	rm_default_cutoff = RMP_MASK_CUTOFF;
-	RM_SubmitRuns (rm, ent, draw, has_parts, rm->has_objects, ent->invisible_objects, 1, spec_ok);
+	RM_SubmitRuns (rm, ent, draw, has_parts, rm->has_objects, ent->invisible_objects, 1, has_highlight_light);
 	rm_default_cutoff = -1;
 	GL_Bind (rm_base_skin->texnum);		// a run may have bound a material's image: the colour pass expects the entity's skin
 	target.color_write = true;
@@ -1354,7 +1354,7 @@ static void RM_SubmitMesh (rmodel_t *rm, entity_t *ent, int pass, const rm_posed
 	const float			ent_backlerp = ent->backlerp;
 	float				backlerp = ent->backlerp;
 	float				weights[3] = {1, 0, 0}, frontlerp, delta[3], forward[3], right[3], up[3], move_delta[3];
-	int					anim_frames[3], frame = ent->frame, oldframe = ent->oldframe, frame3 = 0, three_frames = 0, same, num_lights, spec_ok = 0, i, c;
+	int					anim_frames[3], frame = ent->frame, oldframe = ent->oldframe, frame3 = 0, three_frames = 0, same, num_lights, has_highlight_light = 0, i, c;
 
 	if ((req && req->num_samples <= 0) || posed)
 		req = NULL;
@@ -1565,12 +1565,12 @@ static void RM_SubmitMesh (rmodel_t *rm, entity_t *ent, int pass, const rm_posed
 				float	eye_delta[3];
 
 				VectorScale (light_dir, 1.0f / length, draw->highlight_direction);
-				VectorCopy (light_col, rm_spec_col);
-				rm_spec_max = light_col[0];
-				if (light_col[1] > rm_spec_max)
-					rm_spec_max = light_col[1];
-				if (light_col[2] > rm_spec_max)
-					rm_spec_max = light_col[2];
+				VectorCopy (light_col, rm_highlight_light_color);
+				rm_highlight_light_peak = light_col[0];
+				if (light_col[1] > rm_highlight_light_peak)
+					rm_highlight_light_peak = light_col[1];
+				if (light_col[2] > rm_highlight_light_peak)
+					rm_highlight_light_peak = light_col[2];
 				rm_env_engine = (env_refl_image && !rm_test_hook) ? env_refl_image : NULL;
 				if (rm_warm && !rm_env_engine)
 					rm_env_engine = r_notexture;		// so the program with the environment is the one built
@@ -1578,7 +1578,7 @@ static void RM_SubmitMesh (rmodel_t *rm, entity_t *ent, int pass, const rm_posed
 				VectorSubtract (em_vieworg, em_trans, eye_delta);
 				for (c = 0; c < 3; c++)
 					draw->eye[c] = em_rot[c] * eye_delta[0] + em_rot[3 + c] * eye_delta[1] + em_rot[6 + c] * eye_delta[2];
-				spec_ok = 1;
+				has_highlight_light = 1;
 			}
 		}
 
@@ -1601,14 +1601,14 @@ static void RM_SubmitMesh (rmodel_t *rm, entity_t *ent, int pass, const rm_posed
 		frames3[0] = frame;
 		frames3[1] = oldframe;
 		frames3[2] = frame3;
-		RM_Blend3Check (rm, ent, frames3, weights, ent_backlerp, move_delta);
+		RM_ThreeFramesCheck (rm, ent, frames3, weights, ent_backlerp, move_delta);
 	}
 
 	// 6. submission
 	RM_PropsDraw (rm, draw, pass);
 	if (RM_DrawsDepthFirst (ent, pass))
-		RM_SubmitDepthFirst (rm, ent, draw, has_parts, spec_ok);
-	RM_SubmitRuns (rm, ent, draw, has_parts, rm->has_objects, hidden_mask, pass == 0, spec_ok);
+		RM_SubmitDepthFirst (rm, ent, draw, has_parts, has_highlight_light);
+	RM_SubmitRuns (rm, ent, draw, has_parts, rm->has_objects, hidden_mask, pass == 0, has_highlight_light);
 
 	// 7. emitters
 	if (pass == 0 && rm->num_emitters > 0 && !(r_newrefdef.rdflags & RDF_PAUSED) && !r_sfx_pause->value && !rm_warm)

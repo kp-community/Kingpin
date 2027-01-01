@@ -172,7 +172,7 @@ def position_parts(key: int, props: int) -> list[str]:
         "model_inputs.vert",
         pose_part(key & 1024, key & 2048),
         ("model_props_default.vert", "model_props_uniform.vert")[props],
-        ("model_place_posed.vert", "model_place_shell.vert")[(key >> 2) & 1],
+        ("model_place_none.vert", "model_place_shell.vert")[(key >> 2) & 1],
     ]
 
 

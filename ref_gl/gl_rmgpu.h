@@ -74,7 +74,7 @@ typedef struct
 	float		back_shade[3];				// LIGHT_CONST with a double-sided material: the back faces' colour (vertex 3 lit with the normal reversed)
 	// a run of a material with shading = pbr (lit pass-0 draws only): the pbr program and these values instead of the ones above
 	int			pbr;
-	int			pbr_nmap;					// the material has a normal map (tangent streams; the normal-map variant)
+	int			pbr_normal_map;				// the material has a normal map (tangent streams; the normal-map variant)
 	struct image_s	*pbr_mr, *pbr_nrm, *pbr_emission_map;	// texture units 2, 4, 3 (the base colour is the run's image on unit 0)
 	float		pbr_base_factor[4];			// baseColorFactor, linear, the vid_gamma curve applied (alpha as it is)
 	float		pbr_factors[3];				// metallic, roughness, normalTexture.scale
