@@ -560,8 +560,8 @@ static void R_DrawAlphaEntity (r_transent_t *te, int depthmask, float intensity)
 	msurface_t	*chained = r_alpha_surfaces, *s;
 
 	R_AlphaSpace (NULL);
-	// make unit 0 active for the entity's fixed-function draw. A lit face drawn before it leaves unit 1 active, and
-	// inside the overlay group's bracket the entity's own bracket does not reset the unit
+	// make unit 0 active for the entity's draw: a lit face drawn before it leaves unit 1 active, and inside the overlay
+	// group's bracket a sprite's own bracket does not reset the unit
 	GL_SelectTexture (GL_TEXTURE0_SGIS);
 	qglDepthMask (0);
 	R_DrawTranslucentEntity (te->ent);

@@ -140,13 +140,13 @@ _Static_assert (GLA_POSITION == 0 && GLA_POSITION_OLD == 1 && GLA_NORMAL == 2 &&
 #define RMG_NUM_VARIANTS	32768
 static rmg_prog_t	*rmg_progs[RMG_NUM_VARIANTS];
 
-// variant key: bits 0-1 light, 2 shell, 3 refl, 4 refl_vlos, 5-6 shadow, 7 spec, 8 env, 9 metallicRoughness texture, 10 skin, 11 blend3 (third frame stream),
+// variant key: bits 0-1 light, 2 shell, 3 refl, 4 refl_vlos, 5-6 shadow, 7 highlight, 8 env (highlight 2), 9 metallicRoughness texture, 10 skin, 11 three_frames,
 // 12 props (property values that differ from the compiled-in literals, as uniforms), 13 per-vertex dynamic lights (with props),
-// 14 glTF material extras (double-sided lighting, emission, texture transforms; lit pass-0 draws only)
+// 14 gltf_material (double-sided lighting, emission, texture transforms; lit pass-0 draws only)
 static int RMG_Key (const rmg_draw_t *d)
 {
-	return (d->light & 3) | (d->shell ? 4 : 0) | (d->refl ? 8 : 0) | (d->refl_vlos ? 16 : 0) | ((d->shadow & 3) << 5) | ((d->spec && !d->shadow) ? 128 : 0) | ((d->spec == 2 && !d->shadow) ? 256 : 0) | ((d->spec && d->mr && !d->shadow) ? 512 : 0) | (d->skin ? 1024 : 0) | ((d->blend3 && !d->skin) ? 2048 : 0)
-		| ((d->props && !d->shadow) ? 4096 : 0) | ((d->props && d->dlights && !d->shadow && !d->shell) ? 8192 : 0) | ((d->matx && !d->shadow && !d->shell && !d->refl) ? 16384 : 0);
+	return (d->light & 3) | (d->shell ? 4 : 0) | (d->refl ? 8 : 0) | (d->refl_vlos ? 16 : 0) | ((d->shadow & 3) << 5) | ((d->highlight && !d->shadow) ? 128 : 0) | ((d->highlight == 2 && !d->shadow) ? 256 : 0) | ((d->highlight && d->mr && !d->shadow) ? 512 : 0) | (d->skin ? 1024 : 0) | ((d->three_frames && !d->skin) ? 2048 : 0)
+		| ((d->props && !d->shadow) ? 4096 : 0) | ((d->props && d->dlights && !d->shadow && !d->shell) ? 8192 : 0) | ((d->gltf_material && !d->shadow && !d->shell && !d->refl) ? 16384 : 0);
 }
 
 // a part file's name (for the log) and its source
@@ -655,7 +655,7 @@ static struct
 	rm_gpu_t	*g;
 	rmg_prog_t	*prog;
 	struct rmg_pbrprog_s	*pbrprog;		// a pbr run (prog NULL then)
-	int			frame, oldframe, frame3, blend3;
+	int			frame, oldframe, frame3, three_frames;
 	int			use_nrm, use_snrm, snrm_off;
 	int			use_tan;					// the tangent streams (a pbr normal map)
 	int			posed;						// the positions, normals and tangents come from rmg_posedstream (rmg_posedlast)
@@ -772,7 +772,7 @@ static void RMG_SetStreams (void)
 		if (!g->skin)
 		{
 			GLV_SetStream (&rmg_f_tan_old, &g->tan, tf ? rmg_cur.oldframe * g->verts * 8 : 0);
-			if (rmg_cur.blend3)
+			if (rmg_cur.three_frames)
 				GLV_SetStream (&rmg_f_tan_3, &g->tan, tf ? rmg_cur.frame3 * g->verts * 8 : 0);
 		}
 	}
@@ -785,21 +785,21 @@ static void RMG_SetStreams (void)
 	{
 		GLV_SetStream (&rmg_f_pos_q8, &g->pos, rmg_cur.frame * g->verts * 4);
 		GLV_SetStream (&rmg_f_old_q8, &g->pos, rmg_cur.oldframe * g->verts * 4);
-		if (rmg_cur.blend3)
+		if (rmg_cur.three_frames)
 			GLV_SetStream (&rmg_f_3_q8, &g->pos, rmg_cur.frame3 * g->verts * 4);
 	}
 	else
 	{
 		GLV_SetStream (&rmg_f_pos_f, &g->pos, rmg_cur.frame * g->verts * 16);
 		GLV_SetStream (&rmg_f_old_f, &g->pos, rmg_cur.oldframe * g->verts * 16);
-		if (rmg_cur.blend3)
+		if (rmg_cur.three_frames)
 			GLV_SetStream (&rmg_f_3_f, &g->pos, rmg_cur.frame3 * g->verts * 16);
 	}
 	if (rmg_cur.use_nrm)
 	{
 		GLV_SetStream (&rmg_f_nrm, &g->nrm, rmg_cur.frame * g->verts * 8);
 		GLV_SetStream (&rmg_f_nrm_old, &g->nrm, rmg_cur.oldframe * g->verts * 8);
-		if (rmg_cur.blend3)
+		if (rmg_cur.three_frames)
 			GLV_SetStream (&rmg_f_nrm_3, &g->nrm, rmg_cur.frame3 * g->verts * 8);
 	}
 	else if (rmg_cur.use_snrm)
@@ -842,7 +842,7 @@ int						rmg_pbr_builds;			// pbr programs built (r_profile, the model buffers l
 
 static int RMG_PbrKey (const rmg_draw_t *d)
 {
-	return (d->skin ? 1 : 0) | ((d->blend3 && !d->skin) ? 2 : 0) | (d->pbr_nmap ? 4 : 0) | (d->pbr_occ ? 8 : 0);
+	return (d->skin ? 1 : 0) | ((d->three_frames && !d->skin) ? 2 : 0) | (d->pbr_nmap ? 4 : 0) | (d->pbr_occ ? 8 : 0);
 }
 
 static const rmg_part_t rmg_pbr_normal_map_vs = RMG_PART (model_pbr_normal_map, vert);
@@ -932,14 +932,14 @@ void RMG_SetAlphaMask (float cutoff)
 // the pose, for every model program
 static void RMG_PoseUniforms (glprog_t *gp, const rmg_pose_handles_t *h, const rmg_draw_t *d)
 {
-	GLP_Set3fv (gp, h->frame_scale, d->frontv);
-	GLP_Set3fv (gp, h->old_frame_scale, d->backv);
-	GLP_Set3fv (gp, h->frame_offset, d->move);
+	GLP_Set3fv (gp, h->frame_scale, d->frame_scale);
+	GLP_Set3fv (gp, h->old_frame_scale, d->old_frame_scale);
+	GLP_Set3fv (gp, h->frame_offset, d->frame_offset);
 	GLP_Set1f (gp, h->backlerp, d->backlerp);
-	if (d->blend3 && !d->skin)
+	if (d->three_frames && !d->skin)
 	{
-		GLP_Set3fv (gp, h->third_frame_scale, d->thirdv);
-		GLP_Set3fv (gp, h->normal_weights, d->nw);
+		GLP_Set3fv (gp, h->third_frame_scale, d->third_frame_scale);
+		GLP_Set3fv (gp, h->normal_weights, d->normal_weights);
 	}
 }
 
@@ -948,46 +948,46 @@ static void RMG_LightUniforms (rmg_prog_t *p, const rmg_draw_t *d)
 	glprog_t	*gp = &p->prog;
 
 	GLP_Set3fv (gp, p->shade, d->shade);
-	if (d->light == RMG_LIGHT_BASE && p->shadedots >= 0 && p->dots_loaded != d->dots)
+	if (d->light == RMG_LIGHT_BASE && p->shadedots >= 0 && p->dots_loaded != d->shadedots)
 	{
-		GLP_Set4fvN (gp, p->shadedots, 64, d->dots);
-		p->dots_loaded = d->dots;
+		GLP_Set4fvN (gp, p->shadedots, 64, d->shadedots);
+		p->dots_loaded = d->shadedots;
 	}
 	if (d->light == RMG_LIGHT_DIR)
 	{
-		GLP_Set3fvN (gp, p->light_vectors, RMG_NUM_LIGHTS, &d->lightvec[0][0]);
-		GLP_Set3fvN (gp, p->light_colors, RMG_NUM_LIGHTS, &d->lightcol[0][0]);
+		GLP_Set3fvN (gp, p->light_vectors, RMG_NUM_LIGHTS, &d->light_vectors[0][0]);
+		GLP_Set3fvN (gp, p->light_colors, RMG_NUM_LIGHTS, &d->light_colors[0][0]);
 		GLP_Set4fv (gp, p->post_floor, d->post_floor);
 		GLP_Set3fv (gp, p->post_dlight, d->post_dlight);
-		GLP_Set4fv (gp, p->post_options, d->post_opt);
+		GLP_Set4fv (gp, p->post_options, d->post_options);
 	}
-	if (d->light == RMG_LIGHT_SMOOTH || (p->smooth_light_direction >= 0 && d->matx))
-		GLP_Set3fv (gp, p->smooth_light_direction, d->ldir);
-	if (d->matx && p->back_shade >= 0)
-		GLP_Set3fv (gp, p->back_shade, d->shade_b);
+	if (d->light == RMG_LIGHT_SMOOTH || (p->smooth_light_direction >= 0 && d->gltf_material))
+		GLP_Set3fv (gp, p->smooth_light_direction, d->smooth_light_direction);
+	if (d->gltf_material && p->back_shade >= 0)
+		GLP_Set3fv (gp, p->back_shade, d->back_shade);
 }
 
 static void RMG_ShadowUniforms (rmg_prog_t *p, const rmg_draw_t *d)
 {
 	glprog_t	*gp = &p->prog;
 
-	GLP_Set3fv (gp, p->shadow_vector, d->shadevec);
-	GLP_Set1f (gp, p->height_above_floor, d->lheight);
-	GLP_Set1f (gp, p->floor_z, d->height);
+	GLP_Set3fv (gp, p->shadow_vector, d->shadow_vector);
+	GLP_Set1f (gp, p->height_above_floor, d->height_above_floor);
+	GLP_Set1f (gp, p->floor_z, d->floor_z);
 	GLP_Set1f (gp, p->alpha, d->alpha);
 	if (d->shadow == 3)
 	{
-		GLP_Set3fvN (gp, p->rotation, 3, d->rot);
-		GLP_Set3fv (gp, p->origin, d->trans);
+		GLP_Set3fvN (gp, p->rotation, 3, d->rotation);
+		GLP_Set3fv (gp, p->origin, d->origin);
 	}
 }
 
 static void RMG_ReflectionUniforms (rmg_prog_t *p, const rmg_draw_t *d)
 {
-	GLP_Set3fvN (&p->prog, p->rotation, 3, d->rot);
-	GLP_Set3fv (&p->prog, p->origin, d->trans);
-	GLP_Set3fv (&p->prog, p->view_origin, d->vieworg);
-	GLP_Set3fv (&p->prog, p->sight, d->los);
+	GLP_Set3fvN (&p->prog, p->rotation, 3, d->rotation);
+	GLP_Set3fv (&p->prog, p->origin, d->origin);
+	GLP_Set3fv (&p->prog, p->view_origin, d->view_origin);
+	GLP_Set3fv (&p->prog, p->sight, d->sight);
 }
 
 // the highlight, its metal-roughness image and its environment image
@@ -995,16 +995,16 @@ static void RMG_HighlightUniforms (rmg_prog_t *p, const rmg_draw_t *d)
 {
 	glprog_t	*gp = &p->prog;
 
-	GLP_Set3fv (gp, p->highlight_direction, d->sdir);
-	GLP_Set3fv (gp, p->highlight_color, d->scol);
+	GLP_Set3fv (gp, p->highlight_direction, d->highlight_direction);
+	GLP_Set3fv (gp, p->highlight_color, d->highlight_color);
 	GLP_Set3fv (gp, p->eye, d->eye);
-	GLP_Set4fv (gp, p->material, d->spec_mat);
+	GLP_Set4fv (gp, p->material, d->material);
 	if (d->mr)
 	{
-		GLP_Set1f (gp, p->roughness_factor, d->mr_rough);
+		GLP_Set1f (gp, p->roughness_factor, d->roughness_factor);
 		GL_BindUnit (2, d->mr->texnum);
 	}
-	if (d->spec == 2 && d->env)
+	if (d->highlight == 2 && d->env)
 		GL_BindUnit (1, d->env->texnum);
 }
 
@@ -1015,16 +1015,16 @@ static void RMG_MaterialUniforms (rmg_prog_t *p, const rmg_draw_t *d)
 
 	GLP_Set1f (gp, p->alpha, d->alpha);
 	GLP_Set1f (gp, p->use_texture, (d->notex || d->shell) ? 0.0f : 1.0f);
-	if (!d->matx || p->base_transform < 0)
+	if (!d->gltf_material || p->base_transform < 0)
 		return;
-	GLP_Set3fvN (gp, p->base_transform, 2, d->xf[0]);
-	GLP_Set3fvN (gp, p->metal_transform, 2, d->xf[1]);
-	GLP_Set3fvN (gp, p->emission_transform, 2, d->xf[2]);
-	GLP_Set3fv (gp, p->emission, d->emis);
-	GLP_Set1f (gp, p->use_emission_map, d->emis_tex ? 1.0f : 0.0f);
-	GLP_Set1f (gp, p->front_face, (float)d->ffront);
-	if (d->emis_tex)
-		GL_BindUnit (3, d->emis_tex->texnum);
+	GLP_Set3fvN (gp, p->base_transform, 2, d->transforms[0]);
+	GLP_Set3fvN (gp, p->metal_transform, 2, d->transforms[1]);
+	GLP_Set3fvN (gp, p->emission_transform, 2, d->transforms[2]);
+	GLP_Set3fv (gp, p->emission, d->emission);
+	GLP_Set1f (gp, p->use_emission_map, d->emission_map ? 1.0f : 0.0f);
+	GLP_Set1f (gp, p->front_face, (float)d->front_face);
+	if (d->emission_map)
+		GL_BindUnit (3, d->emission_map->texnum);
 }
 
 // the model's property values (the programs that read them are the ones with key bit 12)
@@ -1034,13 +1034,13 @@ static void RMG_PropsUniforms (rmg_prog_t *p, const rmg_draw_t *d)
 
 	if (!d->props)
 		return;
-	GLP_Set4fvN (gp, p->props, 2, d->pvec);
+	GLP_Set4fvN (gp, p->props, 2, d->prop_values);
 	if (p->env_gain >= 0)
-		GLP_Set1f (gp, p->env_gain, d->penv);
+		GLP_Set1f (gp, p->env_gain, d->env_gain);
 	if (d->dlights && p->dlight_position >= 0)
 	{
-		GLP_Set4fvN (gp, p->dlight_position, 8, &d->dlpos[0][0]);
-		GLP_Set4fvN (gp, p->dlight_color, 8, &d->dlcol[0][0]);
+		GLP_Set4fvN (gp, p->dlight_position, 8, &d->dlight_position[0][0]);
+		GLP_Set4fvN (gp, p->dlight_color, 8, &d->dlight_color[0][0]);
 	}
 }
 
@@ -1050,19 +1050,19 @@ static void RMG_PbrMaterialUniforms (rmg_pbrprog_t *p, const rmg_draw_t *d)
 	glprog_t	*gp = &p->prog;
 
 	GLP_Set1f (gp, p->alpha, d->alpha);
-	GLP_Set1f (gp, p->front_face, (float)d->ffront);
+	GLP_Set1f (gp, p->front_face, (float)d->front_face);
 	GLP_Set3fv (gp, p->eye, d->eye);
-	GLP_Set4fv (gp, p->base_factor, d->pbr_basef);
-	GLP_Set3fv (gp, p->pbr_factors, d->pbr_mrf);
-	GLP_Set3fv (gp, p->emission, d->pbr_emisf);
-	GLP_Set1f (gp, p->use_emission_map, d->pbr_emis ? 1.0f : 0.0f);
-	GLP_Set3fvN (gp, p->base_transform, 2, d->pbr_xf[0]);
-	GLP_Set3fvN (gp, p->metal_transform, 2, d->pbr_xf[1]);
-	GLP_Set3fvN (gp, p->normal_transform, 2, d->pbr_xf[2]);
-	GLP_Set3fvN (gp, p->emission_transform, 2, d->pbr_xf[3]);
+	GLP_Set4fv (gp, p->base_factor, d->pbr_base_factor);
+	GLP_Set3fv (gp, p->pbr_factors, d->pbr_factors);
+	GLP_Set3fv (gp, p->emission, d->pbr_emission);
+	GLP_Set1f (gp, p->use_emission_map, d->pbr_emission_map ? 1.0f : 0.0f);
+	GLP_Set3fvN (gp, p->base_transform, 2, d->pbr_transforms[0]);
+	GLP_Set3fvN (gp, p->metal_transform, 2, d->pbr_transforms[1]);
+	GLP_Set3fvN (gp, p->normal_transform, 2, d->pbr_transforms[2]);
+	GLP_Set3fvN (gp, p->emission_transform, 2, d->pbr_transforms[3]);
 	GL_BindUnit (2, d->pbr_mr->texnum);
-	if (d->pbr_emis)
-		GL_BindUnit (3, d->pbr_emis->texnum);
+	if (d->pbr_emission_map)
+		GL_BindUnit (3, d->pbr_emission_map->texnum);
 	if (d->pbr_nmap)
 		GL_BindUnit (4, d->pbr_nrm->texnum);
 }
@@ -1074,25 +1074,25 @@ static void RMG_PbrLightUniforms (rmg_pbrprog_t *p, const rmg_draw_t *d)
 	float			light_mode[4] = { 0, 0, 0, 0 };
 	static const float	zero[8][4] = { { 0 } };
 
-	light_mode[0] = d->pbr_lmode == 0 ? 1.0f : 0.0f;
+	light_mode[0] = d->pbr_light_mode == 0 ? 1.0f : 0.0f;
 	light_mode[1] = d->pbr_noceil ? 1.0f : 0.0f;
 	GLP_Set4fv (gp, p->light_mode, light_mode);
 	GLP_Set3fv (gp, p->peak, d->pbr_peak);
-	GLP_Set3fv (gp, p->ambient, d->pbr_amb);
-	GLP_Set3fv (gp, p->table_light_direction, d->pbr_ldir0);
-	GLP_Set3fvN (gp, p->light_directions, RMG_NUM_LIGHTS, &d->pbr_ld[0][0]);
-	GLP_Set3fvN (gp, p->light_radiances, RMG_NUM_LIGHTS, &d->pbr_lr[0][0]);
+	GLP_Set3fv (gp, p->ambient, d->pbr_ambient);
+	GLP_Set3fv (gp, p->table_light_direction, d->pbr_table_light_direction);
+	GLP_Set3fvN (gp, p->light_directions, RMG_NUM_LIGHTS, &d->pbr_light_directions[0][0]);
+	GLP_Set3fvN (gp, p->light_radiances, RMG_NUM_LIGHTS, &d->pbr_light_radiances[0][0]);
 	// the dynamic lights (RM_PropsDraw: model space, w the intensity / the formula); none: zero intensity
-	GLP_Set4fvN (gp, p->dlight_position, 8, d->dlights ? &d->dlpos[0][0] : &zero[0][0]);
-	GLP_Set4fvN (gp, p->dlight_color, 8, d->dlights ? &d->dlcol[0][0] : &zero[0][0]);
-	GLP_Set1f (gp, p->dlight_divisor, d->pvec[6] > 0 ? d->pvec[6] : 256.0f);
-	GLP_Set4fv (gp, p->env_params, d->pbr_envp);
-	GLP_Set3fv (gp, p->terminator_ambient, d->pbr_aside);
-	GLP_Set3fvN (gp, p->rotation, 3, d->rot);
+	GLP_Set4fvN (gp, p->dlight_position, 8, d->dlights ? &d->dlight_position[0][0] : &zero[0][0]);
+	GLP_Set4fvN (gp, p->dlight_color, 8, d->dlights ? &d->dlight_color[0][0] : &zero[0][0]);
+	GLP_Set1f (gp, p->dlight_divisor, d->prop_values[6] > 0 ? d->prop_values[6] : 256.0f);
+	GLP_Set4fv (gp, p->env_params, d->pbr_env_params);
+	GLP_Set3fv (gp, p->terminator_ambient, d->pbr_terminator_ambient);
+	GLP_Set3fvN (gp, p->rotation, 3, d->rotation);
 	GL_BindUnit (1, d->pbr_env->texnum);
 	if (d->pbr_occ)
 	{
-		GLP_Set3fvN (gp, p->occlusion_transform, 2, d->pbr_xf[4]);
+		GLP_Set3fvN (gp, p->occlusion_transform, 2, d->pbr_transforms[4]);
 		GL_BindUnit (5, d->pbr_occ->texnum);		// often the metallic-roughness image (unit 2) again
 	}
 }
@@ -1116,7 +1116,7 @@ static int RMG_BeginPbr (const rmg_draw_t *d)
 	rmg_cur.frame = d->frame;
 	rmg_cur.oldframe = d->oldframe;
 	rmg_cur.frame3 = d->frame3;
-	rmg_cur.blend3 = d->blend3 && !d->skin;
+	rmg_cur.three_frames = d->three_frames && !d->skin;
 	rmg_cur.use_snrm = 0;
 	rmg_cur.use_nrm = 0;
 	rmg_cur.use_tan = d->pbr_nmap && g->tan.id;
@@ -1169,7 +1169,7 @@ static void RMG_SelectNormals (const rmg_draw_t *d, const rm_gpu_t *g)
 {
 	if (g->skin)
 		return;		// normals come from the skin stream
-	if (!d->shadow && (d->light == RMG_LIGHT_DIR || d->light == RMG_LIGHT_SMOOTH || d->refl || d->spec || (d->props && d->dlights && !d->shell) || (d->matx && !d->shell)))
+	if (!d->shadow && (d->light == RMG_LIGHT_DIR || d->light == RMG_LIGHT_SMOOTH || d->refl || d->highlight || (d->props && d->dlights && !d->shell) || (d->gltf_material && !d->shell)))
 		RMG_UseNormals (d);
 	else if (d->shell && d->shell_normals)
 		RMG_UseShellNormals (d, g);
@@ -1199,7 +1199,7 @@ int RMG_Begin (const rmg_draw_t *d)
 		RMG_LightUniforms (p, d);
 		RMG_MaterialUniforms (p, d);
 		RMG_PropsUniforms (p, d);
-		if (d->spec)
+		if (d->highlight)
 			RMG_HighlightUniforms (p, d);
 		if (d->refl)
 			RMG_ReflectionUniforms (p, d);
@@ -1212,14 +1212,14 @@ int RMG_Begin (const rmg_draw_t *d)
 	rmg_cur.frame = d->frame;
 	rmg_cur.oldframe = d->oldframe;
 	rmg_cur.frame3 = d->frame3;
-	rmg_cur.blend3 = d->blend3 && !d->skin;
+	rmg_cur.three_frames = d->three_frames && !d->skin;
 	rmg_cur.use_nrm = rmg_cur.use_snrm = 0;
 	RMG_ApplyAlphaMask ();
 	RMG_SelectNormals (d, g);
 	return RMG_BeginPosed (d);
 }
 
-// the joint matrices of one palette of the skeletal model of the current draw (d->mats: all joints; the palette picks and orders its own)
+// the joint matrices of one palette of the skeletal model of the current draw (d->joints: all joints; the palette picks and orders its own)
 void RMG_SetPalette (const rmg_draw_t *d, int palette)
 {
 	const rm_skel_t	*sk = d->rm->skel;
@@ -1235,7 +1235,7 @@ void RMG_SetPalette (const rmg_draw_t *d, int palette)
 	if (n > RM_PaletteSize ())			// the size u_joints was built with
 		n = RM_PaletteSize ();
 	for (i = 0; i < n; i++)
-		memcpy (rows + i * 12, d->mats + sk->pal_joints[sk->pal_first[palette] + i] * 12, 12 * sizeof(float));
+		memcpy (rows + i * 12, d->joints + sk->pal_joints[sk->pal_first[palette] + i] * 12, 12 * sizeof(float));
 	GLP_Set4fvN (gp, joints, n * 3, rows);
 }
 

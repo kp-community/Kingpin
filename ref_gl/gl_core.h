@@ -377,7 +377,7 @@ void     GLT_Shutdown (void);		// frees the full-screen buffer and binds the win
 typedef enum {
 	GLA_POSITION, GLA_POSITION_OLD, GLA_NORMAL, GLA_NORMAL_OLD, GLA_TEXCOORD0, GLA_TEXCOORD1,
 	GLA_COLOR, GLA_JOINTS, GLA_WEIGHTS, GLA_MISC,
-	GLA_POSITION_3, GLA_NORMAL_3,		/* the third frame stream of a model that fades (BLEND3) */
+	GLA_POSITION_3, GLA_NORMAL_3,		/* the third frame stream of a model that fades (three frames) */
 	GLA_TANGENT, GLA_TANGENT_OLD, GLA_TANGENT_3,	/* tangents of the models with a pbr normal map (xyz, w), per frame for morph models with tangent deltas */
 	GLA_COUNT
 } glattrib_t;

@@ -30,67 +30,67 @@ typedef struct
 {
 	rmodel_t	*rm;
 	int			frame, oldframe;
-	int			blend3;						// a third frame stream (a pose fading into two others): pose = v*frontv + ov*backv + v3*thirdv + move
+	int			three_frames;				// a third frame stream (a pose fading into two others): pose = v*frame_scale + ov*old_frame_scale + v3*third_frame_scale + frame_offset
 	int			frame3;
-	float		thirdv[3];
-	float		nw[3];						// blend3: the weights of the three normals (frame, oldframe, frame3)
+	float		third_frame_scale[3];
+	float		normal_weights[3];			// three_frames: the weights of the three normals (frame, oldframe, frame3)
 	int			light;						// RMG_LIGHT_*
 	int			shell;						// RF_SHELL_*: constant colour, positions pushed out along the normal
 	int			refl;						// pass 1: texcoords from the reflection map
 	int			refl_vlos;					// line of sight per vertex (entity nearer than 196 units) instead of per entity
 	int			shadow;						// 0 = model, 1 = MD2 shadow, 2 = MDX shadow, 3 = MDX directional shadow
 	int			notex;						// r_debug_lighting: no texturing
-	float		frontv[3], backv[3], move[3];	// pose: v*frontv + ov*backv + move
+	float		frame_scale[3], old_frame_scale[3], frame_offset[3];	// pose: v*frame_scale + ov*old_frame_scale + frame_offset
 	float		shade[3], alpha;			// shadelight (RMG_LIGHT_BASE / CONST: the colour; BASE multiplies it by the dot)
-	const float	*dots;						// the shadedots row (256 floats), BASE
+	const float	*shadedots;					// the shadedots row (256 floats), BASE
 	float		backlerp;					// normal lerp (DIR, reflection)
-	float		lightvec[RMG_NUM_LIGHTS][3], lightcol[RMG_NUM_LIGHTS][3];	// DIR: model-space light vectors and shade colours, unused zero
-	float		rot[9], trans[3], vieworg[3], los[3];						// entity transform (row-major), view origin, entity line of sight
-	float		shadevec[3], lheight, height;								// shadow
-	const rm_posed_t	*posed;				// an entity's posed points (gl_rpose.c): one stream of positions, normals (and tangents) of the draw, no frames (frontv 1, backv 0, move 0); NULL: the frames
-	float		ldir[3];					// SMOOTH: the model-space direction of the light the shadedots row was made for
-	int			spec;						// glTF material with a specular term (not for shadows, shells, the reflection pass): 1 = highlight, 2 = highlight + environment
-	struct image_s	*env;					// spec 2: the engine's reflection map (textures/reflmap.tga), bound to texture unit 1
-	float		spec_mat[4];				// metallic, shininess (exponent), strength, environment mix (with mr: shininess unused, the mix is multiplied by the pixel's metallic)
+	float		light_vectors[RMG_NUM_LIGHTS][3], light_colors[RMG_NUM_LIGHTS][3];	// DIR: model-space light vectors and shade colours, unused zero
+	float		rotation[9], origin[3], view_origin[3], sight[3];			// entity transform (row-major), view origin, entity line of sight
+	float		shadow_vector[3], height_above_floor, floor_z;			// shadow: its direction, the entity's height above the floor, the floor's z
+	const rm_posed_t	*posed;				// an entity's posed points (gl_rpose.c): one stream of positions, normals (and tangents) of the draw, no frames (frame_scale 1, old_frame_scale 0, frame_offset 0); NULL: the frames
+	float		smooth_light_direction[3];	// SMOOTH: the model-space direction of the light the shadedots row was made for
+	int			highlight;					// glTF material with a specular term (not for shadows, shells, the reflection pass): 1 = highlight, 2 = highlight + environment
+	struct image_s	*env;					// highlight 2: the engine's reflection map (textures/reflmap.tga), bound to texture unit 1
+	float		material[4];				// metallic, shininess (exponent), strength, environment mix (with mr: shininess unused, the mix is multiplied by the pixel's metallic)
 	struct image_s	*mr;					// glTF metallicRoughness image (texture unit 2) or NULL: metallic and roughness per pixel
-	float		mr_rough;				// roughnessFactor (multiplies the image's G)
-	float		sdir[3], scol[3], eye[3];	// specular light direction (model space, unit) and colour; the eye in model space
+	float		roughness_factor;			// roughnessFactor (multiplies the image's G)
+	float		highlight_direction[3], highlight_color[3], eye[3];	// the highlight's light direction (model space, unit) and colour; the eye in model space
 	const float	*shell_normals;				// shell with the same-frame pose (retail's U6): [num_verts][3] normals to push out along, else NULL
 	int			skin;						// skeletal replacement: the program skins every vertex with the joint matrices below
-	const float	*mats;						// skin: num_joints * 12 floats (3 rows of 4 per joint, Quake axes): RM_SkelPose of the draw
-	// property values that are not the compiled-in literals (the PROPS variant; a model whose values are all the defaults never sets this)
+	const float	*joints;					// skin: num_joints * 12 floats (3 rows of 4 per joint, Quake axes): RM_SkelPose of the draw
+	// property values that are not the compiled-in literals (the variant with property uniforms; a model whose values are all the defaults never sets this)
 	int			props;
-	float		pvec[8];					// [0..2] directional ambient (lighting ambient * rgb), [3] unused, [4] shell offset, [5] reflection strength, [6] dlight divisor
-	float		penv;						// env gain
-	int			dlights;					// dlight response = vertex / world: dlpos / dlcol hold up to 8 lights (model space; w: intensity / mode 1 vertex, 2 world)
-	float		dlpos[8][4], dlcol[8][4];
-	// glTF material extras of the run (the MATX variant; lit pass-0 draws only)
-	int			matx;
-	float		xf[3][6];					// texture transforms of the base colour, metallicRoughness and emissive textures (rows of three)
-	float		emis[3];					// emission, display space (may exceed 1)
-	struct image_s	*emis_tex;				// emissiveTexture (texture unit 3) or NULL
-	int			ffront;						// 1: GL's front-facing triangles are the model's front faces (culling GL_BACK), 0: GL's back-facing ones, 2: single-sided run
-	float		post_floor[4], post_dlight[3], post_opt[4];	// DIR: the extra rules of ml_post (floor colour and k, dynamic light, keep hue / glow on, pulse, floor fraction), all zero = off
-	float		shade_b[3];					// LIGHT_CONST with a double-sided material: the back faces' colour (vertex 3 lit with the normal reversed)
+	float		prop_values[8];				// [0..2] directional ambient (lighting ambient * rgb), [3] unused, [4] shell offset, [5] reflection strength, [6] dlight divisor
+	float		env_gain;					// env gain
+	int			dlights;					// dlight response = vertex / world: dlight_position / dlight_color hold up to 8 lights (model space; w: intensity / mode 1 vertex, 2 world)
+	float		dlight_position[8][4], dlight_color[8][4];
+	// glTF material extras of the run (the glTF material variant; lit pass-0 draws only)
+	int			gltf_material;
+	float		transforms[3][6];			// texture transforms of the base colour, metallicRoughness and emissive textures (rows of three)
+	float		emission[3];				// emission, display space (may exceed 1)
+	struct image_s	*emission_map;			// emissiveTexture (texture unit 3) or NULL
+	int			front_face;					// 1: GL's front-facing triangles are the model's front faces (culling GL_BACK), 0: GL's back-facing ones, 2: single-sided run
+	float		post_floor[4], post_dlight[3], post_options[4];	// DIR: the extra rules of ml_post (floor colour and k, dynamic light, keep hue / glow on, pulse, floor fraction), all zero = off
+	float		back_shade[3];				// LIGHT_CONST with a double-sided material: the back faces' colour (vertex 3 lit with the normal reversed)
 	// a run of a material with shading = pbr (lit pass-0 draws only): the pbr program and these values instead of the ones above
 	int			pbr;
-	int			pbr_nmap;					// the material has a normal map (tangent streams; variant NMAP)
-	struct image_s	*pbr_mr, *pbr_nrm, *pbr_emis;	// texture units 2, 4, 3 (the base colour is the run's image on unit 0)
-	float		pbr_basef[4];				// baseColorFactor, linear, the vid_gamma curve applied (alpha as it is)
-	float		pbr_mrf[3];					// metallic, roughness, normalTexture.scale
-	float		pbr_emisf[3];				// emissiveFactor x strength, linear, the vid_gamma curve applied
-	float		pbr_xf[5][6];				// texture transforms: base colour, metallic-roughness, normal, emissive, occlusion
+	int			pbr_nmap;					// the material has a normal map (tangent streams; the normal-map variant)
+	struct image_s	*pbr_mr, *pbr_nrm, *pbr_emission_map;	// texture units 2, 4, 3 (the base colour is the run's image on unit 0)
+	float		pbr_base_factor[4];			// baseColorFactor, linear, the vid_gamma curve applied (alpha as it is)
+	float		pbr_factors[3];				// metallic, roughness, normalTexture.scale
+	float		pbr_emission[3];			// emissiveFactor x strength, linear, the vid_gamma curve applied
+	float		pbr_transforms[5][6];		// texture transforms: base colour, metallic-roughness, normal, emissive, occlusion
 	struct image_s	*pbr_occ, *pbr_env;		// the occlusion texture (NULL: none; the metallic-roughness image when it is the same) and the
 											// environment image (unit 1; the neutral image for env = none)
-	float		pbr_envp[4];				// env strength, 1 / the environment's mean linear luminance (0: env = none), its mip levels - 1, occlusion strength
+	float		pbr_env_params[4];			// env strength, 1 / the environment's mean linear luminance (0: env = none), its mip levels - 1, occlusion strength
 	// the light mapping of the draw (RM_PbrLights, gl_rmdraw.c): one block of uniforms
-	int			pbr_lmode;					// 0 table (A per pixel from peak and ldir0), 1 directional, 2 flat
+	int			pbr_light_mode;				// 0 table (A per pixel from peak and pbr_table_light_direction), 1 directional, 2 flat
 	int			pbr_noceil;					// development (r_pbrlightalt): no 1999 ceiling
 	float		pbr_peak[3];				// table: min (2 s, 1)
-	float		pbr_amb[3];					// directional / flat: A
-	float		pbr_aside[3];				// A at the terminator (the ambient level of the environment term)
-	float		pbr_ldir0[3];				// table: the light's model-space direction
-	float		pbr_ld[RMG_NUM_LIGHTS][3], pbr_lr[RMG_NUM_LIGHTS][3];	// model-space light directions and linear radiances (unused: zero)
+	float		pbr_ambient[3];				// directional / flat: A
+	float		pbr_terminator_ambient[3];	// A at the terminator (the ambient level of the environment term)
+	float		pbr_table_light_direction[3];	// table: the light's model-space direction
+	float		pbr_light_directions[RMG_NUM_LIGHTS][3], pbr_light_radiances[RMG_NUM_LIGHTS][3];	// model-space light directions and linear radiances (unused: zero)
 } rmg_draw_t;
 
 // development (r_pbrtest): the light point and the light set of a test tile, forced for retail and pbr materials alike
@@ -105,7 +105,7 @@ typedef struct
 extern rm_lightforce_t	rm_lightforce;
 int		RMG_HasTangents (const rmodel_t *rm);	// the model has a tangent stream
 // programs and buffers made at load, and a counter of those made at a draw
-void	RMG_Warm (const rmg_draw_t *d);			// builds the program of a run (and its BLEND3 twin for a model with an animation declaration)
+void	RMG_Warm (const rmg_draw_t *d);			// builds the program of a run (and its three-frame twin for a model with an animation declaration)
 void	RMG_Loading (int on);					// a model is loading: what is built now is not a draw's
 void	RMG_LateReset (void);					// at a map load
 extern int	rmg_late_progs, rmg_late_bufs;		// programs built / buffers created at a draw since the map load
