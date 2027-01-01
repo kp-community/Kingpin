@@ -24,14 +24,23 @@ See the GNU General Public License for more details.
 //
 //   SV_ShapeSetBox,          entity 0, -1, num_edicts, MAX_EDICTS with num_edicts above it, an      entities
 //   SV_ShapeSetBall,         entity not in use, no edicts, no game: BAD_ENTITY before BAD_VALUE;
-//   SV_ShapeClear            nothing set
+//   SV_ShapeSetCapsule,      nothing set
+//   SV_ShapeClear
 //   SV_ShapeSetBox           NULL mins or maxs; NaN, +inf, -inf; past the bound: BAD_VALUE         box_values
 //                            rounding: 0.06, 0.07, -0.07, 0.0625, -0.0625, 4095.97 kept, 4096.01   rounding
 //                            thickness: equal, 0.06 above, 0.125 above (kept)                      thickness
 //   SV_ShapeSetBall          NULL centre; NaN and +inf radius; a radius rounding to 0 or below;    ball
 //                            a cube past the bound; the cube from the rounded centre and radius
+//   SV_ShapeSetCapsule       NULL a or b; NaN, +inf in an end or the radius; a length past 4096;   capsule_values
+//                            a radius rounding to 0 or below; an end plus or minus the radius
+//                            past 4096 (each axis, each end): BAD_VALUE, nothing stored
+//                            all seven numbers rounded to 1/8; the ends kept; the bounds from      capsule
+//                            the rounded ends and radius
+//                            ends equal once rounded: the ball about a, a and b zero, the same     capsule_ball
+//                            record from ShapeSetBall
 //   SV_ShapeSetBox,          linked: the world's store then one link; not linked: no link          relink
 //   SV_ShapeSetBall,
+//   SV_ShapeSetCapsule,
 //   SV_ShapeClear
 //   SV_ShapeTouching         either entity bad, other the same: BAD_ENTITY; NULL out: BAD_VALUE;   touching
 //                            entity SOLID_BSP: BAD_SOLID; *touching 0 on each; the world's answer
@@ -306,6 +315,8 @@ static void test_entities (void)
 		TEST_CHECK_ (SV_ShapeSetBox (bad[i], NULL, NULL) == KP_ENTITY_BAD_ENTITY, "SetBox %d, NULL", bad[i]);
 		TEST_CHECK_ (SV_ShapeSetBall (bad[i], shape_mins, 4) == KP_ENTITY_BAD_ENTITY, "SetBall %d", bad[i]);
 		TEST_CHECK_ (SV_ShapeSetBall (bad[i], shape_mins, NAN) == KP_ENTITY_BAD_ENTITY, "SetBall %d, NaN", bad[i]);
+		TEST_CHECK_ (SV_ShapeSetCapsule (bad[i], shape_mins, shape_maxs, 4) == KP_ENTITY_BAD_ENTITY, "SetCapsule %d", bad[i]);
+		TEST_CHECK_ (SV_ShapeSetCapsule (bad[i], NULL, NULL, NAN) == KP_ENTITY_BAD_ENTITY, "SetCapsule %d, NULL", bad[i]);
 		TEST_CHECK_ (SV_ShapeClear (bad[i]) == KP_ENTITY_BAD_ENTITY, "Clear %d", bad[i]);
 	}
 	test_ge.num_edicts = TEST_EDICTS;
@@ -316,6 +327,7 @@ static void test_entities (void)
 	TEST_CHECK (SV_ShapeClear (2) == KP_ENTITY_BAD_ENTITY);
 	ge = NULL;
 	TEST_CHECK (SV_ShapeSetBall (2, shape_mins, 4) == KP_ENTITY_BAD_ENTITY);
+	TEST_CHECK (SV_ShapeSetCapsule (2, shape_mins, shape_maxs, 4) == KP_ENTITY_BAD_ENTITY);
 	TEST_CHECK (set_calls == 0 && link_calls == 0);
 	ge = &test_ge;
 	test_running = true;
@@ -394,6 +406,85 @@ static void test_ball (void)
 	TEST_CHECK (set_shape.mins[2] == 3999.875f && set_shape.maxs[2] == 4000.125f);
 }
 
+// refused capsules: a NULL end; a number that is not finite or lies past 4096; a radius that rounds below 1/8; an
+// end that the radius takes past 4096. Each is BAD_VALUE and nothing is stored
+static void test_capsule_values (void)
+{
+	const float	a[3] = { 0, 0, 0 }, b[3] = { 8, 0, 0 }, nan_end[3] = { 0, NAN, 0 }, inf_end[3] = { 0, 0, INFINITY };
+	const float	far_end[3] = { 4096.01f, 0, 0 };
+	float		edge[3];
+	int			i;
+
+	Start (TEST_EDICTS);
+	TEST_CHECK (SV_ShapeSetCapsule (2, NULL, b, 4) == KP_ENTITY_BAD_VALUE);
+	TEST_CHECK (SV_ShapeSetCapsule (2, a, NULL, 4) == KP_ENTITY_BAD_VALUE);
+	TEST_CHECK (SV_ShapeSetCapsule (2, nan_end, b, 4) == KP_ENTITY_BAD_VALUE);
+	TEST_CHECK (SV_ShapeSetCapsule (2, a, inf_end, 4) == KP_ENTITY_BAD_VALUE);
+	TEST_CHECK (SV_ShapeSetCapsule (2, a, far_end, 4) == KP_ENTITY_BAD_VALUE);		// past 4096 before the radius
+	TEST_CHECK (SV_ShapeSetCapsule (2, a, b, NAN) == KP_ENTITY_BAD_VALUE);
+	TEST_CHECK (SV_ShapeSetCapsule (2, a, b, INFINITY) == KP_ENTITY_BAD_VALUE);
+	TEST_CHECK (SV_ShapeSetCapsule (2, a, b, 0.06f) == KP_ENTITY_BAD_VALUE);		// rounds to 0
+	TEST_CHECK (SV_ShapeSetCapsule (2, a, b, -4) == KP_ENTITY_BAD_VALUE);
+	TEST_CHECK (SV_ShapeSetCapsule (2, a, b, 4097) == KP_ENTITY_BAD_VALUE);
+	for (i = 0; i < 3; i++)
+	{
+		VectorClear (edge);
+		edge[i] = 4000;
+		TEST_CHECK_ (SV_ShapeSetCapsule (2, edge, b, 96.125f) == KP_ENTITY_BAD_VALUE, "a high end, axis %d", i);
+		TEST_CHECK_ (SV_ShapeSetCapsule (2, b, edge, 96.125f) == KP_ENTITY_BAD_VALUE, "b high end, axis %d", i);
+		edge[i] = -4000;
+		TEST_CHECK_ (SV_ShapeSetCapsule (2, edge, b, 96.125f) == KP_ENTITY_BAD_VALUE, "a low end, axis %d", i);
+		TEST_CHECK_ (SV_ShapeSetCapsule (2, b, edge, 96.125f) == KP_ENTITY_BAD_VALUE, "b low end, axis %d", i);
+	}
+	TEST_CHECK (set_calls == 0 && link_calls == 0);
+	edge[0] = 4000;
+	edge[1] = edge[2] = 0;
+	TEST_CHECK (SV_ShapeSetCapsule (2, edge, b, 96) == KP_ENTITY_OK);				// plus the radius: 4096
+	TEST_CHECK (set_shape.maxs[0] == 4096);
+}
+
+// a capsule: the seven numbers rounded as lengths, the ends kept, the bounds the lower and higher end minus and plus
+// the radius
+static void test_capsule (void)
+{
+	const float	a[3] = { 8.06f, -0.07f, 4 }, b[3] = { -2.0625f, 3.9f, 4 };
+
+	Start (TEST_EDICTS);
+	TEST_CHECK (SV_ShapeSetCapsule (2, a, b, 1.0625f) == KP_ENTITY_OK);			// a rounds to 8, -0.125, 4; r to 1.125
+	TEST_CHECK (set_calls == 1 && set_number == 2 && set_shape.kind == CM_ENTSHAPE_CAPSULE);
+	TEST_CHECK (set_shape.a[0] == 8 && set_shape.a[1] == -0.125f && set_shape.a[2] == 4);
+	TEST_CHECK (set_shape.b[0] == -2.125f && set_shape.b[1] == 3.875f && set_shape.b[2] == 4);	// -2.0625 away from 0
+	TEST_CHECK (set_shape.mins[0] == -3.25f && set_shape.maxs[0] == 9.125f);
+	TEST_CHECK (set_shape.mins[1] == -1.25f && set_shape.maxs[1] == 5);
+	TEST_CHECK (set_shape.mins[2] == 2.875f && set_shape.maxs[2] == 5.125f);
+	TEST_CHECK (link_calls == 1 && link_ent == &test_edicts[2]);
+	TEST_CHECK (SV_ShapeSetCapsule (2, b, a, 1.0625f) == KP_ENTITY_OK);			// the ends the other way round
+	TEST_CHECK (set_shape.a[0] == -2.125f && set_shape.b[0] == 8 && set_shape.mins[0] == -3.25f);
+}
+
+// ends equal once rounded make the ball about a, with a and b zero; ShapeSetBall stores the same record
+static void test_capsule_ball (void)
+{
+	const float	a[3] = { 8.06f, -0.07f, 4 }, near_a[3] = { 8.04f, -0.07f, 4.05f }, far_a[3] = { 8.07f, -0.07f, 4 };
+	const float	c[3] = { 1, 2, 3 }, ball_mins[3] = { -3, -2, -1 }, ball_maxs[3] = { 5, 6, 7 };
+	cmentshape_t	from_ball;
+
+	Start (TEST_EDICTS);
+	TEST_CHECK (SV_ShapeSetCapsule (2, a, near_a, 0.0625f) == KP_ENTITY_OK);	// the ends round to one point
+	TEST_CHECK (set_shape.kind == CM_ENTSHAPE_BALL);
+	TEST_CHECK (set_shape.a[0] == 0 && set_shape.a[1] == 0 && set_shape.a[2] == 0);
+	TEST_CHECK (set_shape.b[0] == 0 && set_shape.b[1] == 0 && set_shape.b[2] == 0);
+	TEST_CHECK (set_shape.mins[0] == 7.875f && set_shape.maxs[0] == 8.125f);
+	TEST_CHECK (SV_ShapeSetCapsule (2, a, far_a, 0.0625f) == KP_ENTITY_OK);	// 8.07 rounds to 8.125: a capsule
+	TEST_CHECK (set_shape.kind == CM_ENTSHAPE_CAPSULE);
+	TEST_CHECK (SV_ShapeSetBall (2, c, 4) == KP_ENTITY_OK);
+	from_ball = set_shape;
+	TEST_CHECK (SV_ShapeSetCapsule (2, c, c, 4) == KP_ENTITY_OK);
+	TEST_CHECK (CM_EntityShapesEqual (&from_ball, &set_shape));
+	TEST_CHECK (from_ball.kind == CM_ENTSHAPE_BALL && Same (from_ball.a, vec3_origin) && Same (from_ball.b, vec3_origin));
+	TEST_CHECK (Same (from_ball.mins, ball_mins) && Same (from_ball.maxs, ball_maxs));
+}
+
 // an accepted shape is stored, then a linked entity is linked again (once); an entity that is not linked is not
 static void test_relink (void)
 {
@@ -404,13 +495,16 @@ static void test_relink (void)
 	TEST_CHECK (link_calls == 1 && link_ent == &test_edicts[2]);
 	TEST_CHECK (SV_ShapeSetBall (3, shape_mins, 2) == KP_ENTITY_OK);
 	TEST_CHECK (link_calls == 2 && link_ent == &test_edicts[3]);
+	TEST_CHECK (SV_ShapeSetCapsule (3, shape_mins, shape_maxs, 2) == KP_ENTITY_OK);
+	TEST_CHECK (link_calls == 3 && link_ent == &test_edicts[3]);
 	TEST_CHECK (SV_ShapeClear (2) == KP_ENTITY_OK);
-	TEST_CHECK (link_calls == 3 && set_number == 2 && set_shape.kind == CM_ENTSHAPE_NONE);
+	TEST_CHECK (link_calls == 4 && set_number == 2 && set_shape.kind == CM_ENTSHAPE_NONE);
 	test_edicts[4].area.prev = NULL;
 	TEST_CHECK (SV_ShapeSetBox (4, shape_mins, shape_maxs) == KP_ENTITY_OK);
 	TEST_CHECK (SV_ShapeSetBall (4, shape_mins, 2) == KP_ENTITY_OK);
+	TEST_CHECK (SV_ShapeSetCapsule (4, shape_mins, shape_maxs, 2) == KP_ENTITY_OK);
 	TEST_CHECK (SV_ShapeClear (4) == KP_ENTITY_OK);
-	TEST_CHECK (link_calls == 3 && set_calls == 6 && set_number == 4);
+	TEST_CHECK (link_calls == 4 && set_calls == 8 && set_number == 4);
 }
 
 // Touching: the entities, the pointer, the solid in that order, *touching 0 on each refusal; then the world's answer
@@ -667,6 +761,9 @@ TEST_LIST =
 	{ "rounding", test_rounding },
 	{ "thickness", test_thickness },
 	{ "ball", test_ball },
+	{ "capsule_values", test_capsule_values },
+	{ "capsule", test_capsule },
+	{ "capsule_ball", test_capsule_ball },
 	{ "relink", test_relink },
 	{ "touching", test_touching },
 	{ "sweep_refused", test_sweep_refused },

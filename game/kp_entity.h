@@ -20,7 +20,8 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //
 // One table holds every call a game library makes about one of its entities beyond the game interface:
 //   direction   a yaw and a pitch of the entity's own, sent to KPNP clients beside its angles
-//   shape       a collision shape of the entity's own, a box that turns with it or a ball, in place of its upright box
+//   shape       a collision shape of the entity's own, a box that turns with it, a ball or a capsule, in place of its
+//               upright box
 //   layout      groups of an entity's parts, each drawn with its own turn, pivot, offset and frame
 //   light       lights an entity carries, drawn where the entity is drawn
 //
@@ -113,24 +114,26 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // ---- Shape ----
 //
 // The server collides every entity that is not a brush model as an upright box: mins to maxs about its origin, never
-// turned. A library can give an entity a shape instead, a box that turns with the entity or a ball, and the entity is
-// then hit, blocked and touched as that shape wherever the server and its KPNP clients collide.
+// turned. A library can give an entity a shape instead, a box that turns with the entity, a ball or a capsule, and the
+// entity is then hit, blocked and touched as that shape wherever the server and its KPNP clients collide.
 //
-// What a shape is: one of two kinds, in the entity's own frame:
+// What a shape is: one of three kinds, in the entity's own frame:
 //  - a box: mins to maxs along the entity's axes, about its origin (ShapeSetBox);
-//  - a ball: a centre in the entity's frame and a radius (ShapeSetBall).
+//  - a ball: a centre in the entity's frame and a radius (ShapeSetBall);
+//  - a capsule: every point within a radius of the segment from a to b, both ends in the entity's frame
+//    (ShapeSetCapsule).
 // The entity's frame, for its angles (pitch, yaw, roll) in degrees: forward and up are those of AngleVectors (pitch,
 // yaw, -roll) (q_shared.h), and left is minus its right; a shape's x runs forward, its y left and its z up. Positive
 // pitch turns the forward axis down; positive roll raises the right side. That is the frame a model is drawn in, so a
 // shape lies where the entity's model is seen (AngleVectors (angles) itself, by which brush models collide, rolls the
 // other way); the numbers above are the rule, the drawing is their explanation.
-// Each length (a box's six, a ball's centre's three and its radius) is checked to be a finite number within
-// KP_ENTITY_SHAPE_MAX of 0, then rounded to the nearest 1/8 of a unit, halves away from zero (roundf (v * 8) / 8), then
-// checked for thickness: after rounding each max of a box lies above its min by 1/8 or more, a radius is 1/8 or more,
-// and a ball's centre plus and minus its radius lie within KP_ENTITY_SHAPE_MAX of 0. The shape follows the entity: the
-// server turns it by the entity's angles at each trace, and takes its bounds at each gi.linkentity (link the entity
-// after changing its angles, as after moving it). A freed entity is never linked, so a shape it keeps until the
-// server's check collides with nothing.
+// Each length (a box's six; a ball's centre's three and its radius; a capsule's two ends' six and its radius) is
+// checked to be a finite number within KP_ENTITY_SHAPE_MAX of 0, then rounded to the nearest 1/8 of a unit, halves away
+// from zero (roundf (v * 8) / 8), then checked for thickness: after rounding each max of a box lies above its min by
+// 1/8 or more, a radius is 1/8 or more, and a ball's centre and each end of a capsule, plus and minus the radius, lie
+// within KP_ENTITY_SHAPE_MAX of 0. The shape follows the entity: the server turns it by the entity's angles at each
+// trace, and takes its bounds at each gi.linkentity (link the entity after changing its angles, as after moving it). A
+// freed entity is never linked, so a shape it keeps until the server's check collides with nothing.
 //
 // Which entities it applies to. As a target (hit by a trace, the other entity of ShapeTouching, TraceEntity's entity),
 // an entity collides as its shape when it has one, its solid is SOLID_BBOX or SOLID_TRIGGER and its angles are finite;
@@ -146,6 +149,10 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //   OK           the entity has the box, rounded; a linked entity is linked again at once, so its bounds follow
 // ShapeSetBall (entity, centre, radius): the same for a ball about centre (three floats, in the entity's frame) of
 // radius; centre is checked as mins and maxs are.
+// ShapeSetCapsule (entity, a, b, radius): the same for a capsule of radius about the segment from a to b (three floats
+// each, in the entity's frame); a and b are checked as mins and maxs are. A capsule whose two ends are one point once
+// rounded is the ball of that radius about it: the server holds it, sends it and answers for it exactly as after
+// ShapeSetBall (entity, a, radius). It is appended after the light calls.
 // ShapeClear (entity): the entity has no shape.
 //   BAD_ENTITY   not a good entity
 //   OK           done; a linked entity is linked again at once
@@ -197,11 +204,17 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // box.
 //
 // The fields, in kp.entity:
-//  - "KP_shape.kind": an integer: 1 a box, 2 a ball; any other value a receiver holds means no shape. This server
-//    declares it as an integer of encoding 0 with no divisor.
+//  - "KP_shape.kind": an integer: 1 a box, 2 a ball, 3 a capsule; any other value a receiver holds means no shape,
+//    and a receiver that knows no capsule takes 3 so. This server declares it as an integer of encoding 0 with no
+//    divisor.
 //  - "KP_shape.mins.x", "KP_shape.mins.y", "KP_shape.mins.z", "KP_shape.maxs.x", "KP_shape.maxs.y", "KP_shape.maxs.z":
-//    the box in units, in the entity's frame; a ball as the cube about it (its centre the cube's middle, its radius
-//    half a side). This server declares them as signed integers of encoding 1 with divisor 8, so they arrive exact.
+//    the shape's bounds in units, in the entity's frame: a box itself; a ball as the cube about it (its centre the
+//    cube's middle, its radius half a side); a capsule as the box about it (the lower of its ends' coordinates less
+//    the radius, the higher plus it). This server declares them as signed integers of encoding 1 with divisor 8, so
+//    they arrive exact.
+//  - "KP_shape.a.x", "KP_shape.a.y", "KP_shape.a.z", "KP_shape.b.x", "KP_shape.b.y", "KP_shape.b.z": a capsule's two
+//    ends in units, in the entity's frame; its radius is how far its box lies beyond them. This server sends 0 for
+//    the other kinds, and a receiver ignores them there. Declared as the bounds are.
 // What this server sends: a shape only for an entity that collides as it and whose s.solid is a packed box (neither 0
 // nor 31), and kind 0 for every other; baselines carry none. The shape is turned by the entity's angles as the class
 // carries them; this server sends them in 16 bits, at most 0.0055 degrees from its own, which moves a point of the
@@ -216,12 +229,14 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //    a real not marked exact, as a real; any other declaration of a length (marked exact, an angle, an index or
 //    entity, a byte run) is one it cannot hold, and it closes the connection for it with reason 7.
 // Every value this engine's client takes that is not a valid shape is "no shape" for that entity in that frame, never
-// a protocol error: a kind other than 1 or 2, a length that is not finite or lies outside -4096 to 4096, a max not
-// above its min by 1/8 or more, a ball's cube whose three sides differ.
+// a protocol error: a kind other than 1, 2 or 3; a length that is not finite or lies outside -4096 to 4096; a max not
+// above its min by 1/8 or more; a ball's cube whose three sides differ; a capsule whose two ends lie less than 1/8
+// apart along every axis, or whose box does not lie the same distance, 1/8 or more, beyond its ends on all six sides.
 // A KPNP client that reads the fields collides its prediction and its other traces with the shape.
 //
 // Without the calls: the library's entities collide as their boxes, it tests a trigger's box itself, and it moves its
-// entities with gi.trace.
+// entities with gi.trace. A server with the other shape calls but not ShapeSetCapsule: the library gives the entity a
+// box or a ball that holds the capsule.
 //
 // ---- Part layout ----
 //
@@ -489,8 +504,8 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // member reaching its call), unit.sventdir, unit.entshape, unit.svpartlayout and unit.sventlight (every status of the
 // direction, shape, layout and light calls, in the order given); unit.partlayout (the group rule and a layout's text);
 // unit.kplight (a light's rules, its text and its wire text); the engine's test game (tests/game/game.c: its dirprobe,
-// shapeprobe, layoutprobe and lightprobe lines make each call with each value it refuses), in the server scenarios
-// kpnp_entity_direction, entity_shape, part_layout and entity_light.
+// shapeprobe, capprobe, layoutprobe and lightprobe lines make each call with each value it refuses), in the server
+// scenarios kpnp_entity_direction, entity_shape, entity_shape_capsule, part_layout and entity_light.
 
 #ifndef KP_ENTITY_H
 #define KP_ENTITY_H
@@ -573,6 +588,7 @@ typedef struct kp_entity_draft1_s
 	int32_t		(KP_EXT_CALL *LayoutSet) (int32_t entity, int32_t layout);
 	int32_t		(KP_EXT_CALL *LightDefine) (int32_t light, const char *text);
 	int32_t		(KP_EXT_CALL *LightSet) (int32_t entity, int32_t light);
+	int32_t		(KP_EXT_CALL *ShapeSetCapsule) (int32_t entity, const float *a, const float *b, float radius);
 } kp_entity_draft1_t;
 
 // whether the server's table has the call (a member's name): the table is not NULL and the call's pointer lies within
@@ -595,6 +611,7 @@ KP_ENTITY_CHECK (table_layout_define, offsetof (kp_entity_draft1_t, LayoutDefine
 KP_ENTITY_CHECK (table_layout_set, offsetof (kp_entity_draft1_t, LayoutSet) == 9 * sizeof(void *));
 KP_ENTITY_CHECK (table_light_define, offsetof (kp_entity_draft1_t, LightDefine) == 10 * sizeof(void *));
 KP_ENTITY_CHECK (table_light_set, offsetof (kp_entity_draft1_t, LightSet) == 11 * sizeof(void *));
+KP_ENTITY_CHECK (table_shape_set_capsule, offsetof (kp_entity_draft1_t, ShapeSetCapsule) == 12 * sizeof(void *));
 
 // and of where the layout group's members lie: 64 bytes on every platform
 KP_ENTITY_CHECK (group_size, sizeof (kp_entity_layout_group_t) == 64);

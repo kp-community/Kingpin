@@ -495,7 +495,7 @@ static qboolean KS_Continued (unsigned number, msgk_counts_t *counts)
 static void KS_EntityExtras (const msgk_entity_t *row, entextras_t *extras)
 {
 	extras->dir.set = MSG_KpnpRowDirection (row, extras->dir.angles);
-	MSG_KpnpRowShape (row, &extras->shape.kind, extras->shape.mins, extras->shape.maxs);
+	MSG_KpnpRowShape (row, &extras->shape);
 	extras->layout = row->part_layout;
 	extras->light = row->light;
 }

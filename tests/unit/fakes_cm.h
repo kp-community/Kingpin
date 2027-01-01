@@ -37,9 +37,11 @@ typedef struct
 	int			headnode;			// -1 for CM_EntityShapeTrace
 	cmentshape_t	entity;			// CM_EntityShapeTrace: the entity's shape; kind CM_ENTSHAPE_NONE for the others
 	vec3_t		origin, angles;
-	cmobox_t	box;				// the shape's box; all zeros for a sphere
-	qboolean	sphere;				// the shape has no box: a sphere, of radius 0 too
-	float		radius;				// a sphere's radius; 0 for a box
+	cmobox_t	box;				// the shape's box; all zeros for a sphere or a capsule
+	qboolean	sphere;				// the shape has no box and no segment: a sphere, of radius 0 too
+	qboolean	capsule;			// the shape has a segment: a capsule
+	cmsegment_t	segment;			// a capsule's segment; all zeros for the others
+	float		radius;				// a sphere's or a capsule's radius; 0 for a box
 	vec3_t		start, end;
 	int			mask;
 } fake_shapecall_t;

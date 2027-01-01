@@ -860,6 +860,7 @@ static void upright (cmobox_t *box, cmshape_t *shape, const vec3_t mins, const v
 	VectorCopy (maxs, box->maxs);
 	shape->box = box;
 	shape->radius = 0;
+	shape->segment = NULL;
 }
 
 static trace_t ramp_trace (vec3_t start, vec3_t mins, vec3_t maxs, vec3_t end)

@@ -292,7 +292,7 @@ static void SVK_TableSizes (int sizes[RT_NUM])
 		sizes[t] = SV_TableSize ((restable_t)t);
 }
 
-// the LEVEL message, the classes and READY at their largest, framed: under 4,500 bytes with every optional field
+// the LEVEL message, the classes and READY at their largest, framed: under 4,700 bytes with every optional field
 #define	SVK_LEVEL_RESERVE	5120
 
 _Static_assert (KPNP_VERSION_MAJOR == 0 && KPNP_VERSION_MINOR == 4, "KPNP_LIB_ENTRY_MOST and KPNP_LIB_LEVEL_MOST are "
@@ -414,7 +414,7 @@ static void SVK_StageShape (msgk_entity_t *row, const edict_t *ent)
 	const cmentshape_t	*shape = SV_EntityShape (ent);
 
 	if (shape && ent->s.solid != 0 && ent->s.solid != 31)
-		MSG_KpnpShapeRow (row, shape->kind, shape->mins, shape->maxs);
+		MSG_KpnpShapeRow (row, shape);
 }
 
 // entity e's row of the world: its state, and its direction, its shape, its layout number and its light number on a

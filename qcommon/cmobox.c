@@ -85,6 +85,43 @@ void CMO_Upright (cmobox_t *box, const vec3_t mins, const vec3_t maxs)
 
 /*
 ==================
+CMO_ShapeBounds
+
+The shape's bounds about its moving point: a box's are CMO_Body's, a sphere's its radius each way, a capsule's run
+from the lower of its two ends less its radius to the higher plus it
+==================
+*/
+void CMO_ShapeBounds (const cmshape_t *shape, vec3_t mins, vec3_t maxs)
+{
+	const cmsegment_t	*segment = shape->segment;
+	cmobody_t			body;
+	float				low, high;
+	int					i;
+
+	if (shape->box)
+	{
+		CMO_Body (shape->box, &body);
+		VectorCopy (body.bounds[0], mins);
+		VectorCopy (body.bounds[1], maxs);
+		return;
+	}
+	if (!segment)
+	{
+		VectorSet (mins, -shape->radius, -shape->radius, -shape->radius);
+		VectorSet (maxs, shape->radius, shape->radius, shape->radius);
+		return;
+	}
+	for (i=0 ; i<3 ; i++)
+	{
+		low = segment->a[i] < segment->b[i] ? segment->a[i] : segment->b[i];
+		high = segment->a[i] < segment->b[i] ? segment->b[i] : segment->a[i];
+		mins[i] = low - shape->radius;
+		maxs[i] = high + shape->radius;
+	}
+}
+
+/*
+==================
 CMO_EntityAxes
 ==================
 */
@@ -173,21 +210,21 @@ static void CMO_PlanePair (const cmohull_t *h, const double *n, cmhplane_t *out)
 	CMH_Plane (&h->hull, back, out + 1);
 }
 
-// writes the separating planes to out, +n then -n for each direction n: the box's three axes, then each axis crossed
-// with every edge direction, one axis after another. Returns how many
-static int CMO_Planes (const cmobody_t *body, const cmohull_t *h, cmhplane_t *out)
+// writes the separating planes to out, +n then -n for each direction n: the box's three axes (axes 3) or a segment's
+// first axis (axes 1), then each of them crossed with every edge direction. Returns how many
+static int CMO_Planes (const cmobody_t *body, const cmohull_t *h, int axes, cmhplane_t *out)
 {
 	int		a, e, i, count = 0;
 	double	axis[3][3], n[3];
 
-	for (a=0 ; a<3 ; a++)
+	for (a=0 ; a<axes ; a++)
 	{
 		for (i=0 ; i<3 ; i++)
 			axis[a][i] = body->box.axis[a][i];
 		CMO_PlanePair (h, axis[a], out + count);
 		count += 2;
 	}
-	for (a=0 ; a<3 ; a++)
+	for (a=0 ; a<axes ; a++)
 	{
 		for (e=0 ; e<h->numdirs ; e++)
 		{
@@ -231,15 +268,10 @@ int CMO_MaxPlanes (int numsides)
 	return 6 + 18 * numsides;
 }
 
-/*
-==================
-CMO_Separate
-
-The brush's corners from its planes (cmhull.c) and its windings' edges merged into directions; then the planes from
-them (CMO_Planes)
-==================
-*/
-int CMO_Separate (const cmobody_t *body, const float *planes, int numsides, double *scratch, cmhplane_t *out)
+// the brush's corners from its planes (cmhull.c) and its windings' edges merged into directions, then the planes for
+// the body's three axes or its first axis alone (CMO_Planes). -1 when the corners cannot be found
+static int CMO_SeparateAxes (const cmobody_t *body, const float *planes, int numsides, double *scratch, int axes,
+	cmhplane_t *out)
 {
 	cmohull_t	h;
 
@@ -249,5 +281,43 @@ int CMO_Separate (const cmobody_t *body, const float *planes, int numsides, doub
 	h.numdirs = 0;
 	if (!CMO_Hull (&h))
 		return -1;
-	return CMO_Planes (body, &h, out);
+	return CMO_Planes (body, &h, axes, out);
+}
+
+/*
+==================
+CMO_Separate
+
+The planes over all three of the box's axes
+==================
+*/
+int CMO_Separate (const cmobody_t *body, const float *planes, int numsides, double *scratch, cmhplane_t *out)
+{
+	return CMO_SeparateAxes (body, planes, numsides, scratch, 3, out);
+}
+
+/*
+==================
+CMO_SegmentMaxPlanes
+
+Two for the segment's axis and two for each edge direction (INT32_MAX for a count past what an int holds)
+==================
+*/
+int CMO_SegmentMaxPlanes (int numsides)
+{
+	if (numsides > (INT32_MAX - 2) / 6)
+		return INT32_MAX;
+	return 2 + 6 * numsides;
+}
+
+/*
+==================
+CMO_SeparateSegment
+
+The planes over the body's first axis alone: the segment's
+==================
+*/
+int CMO_SeparateSegment (const cmobody_t *body, const float *planes, int numsides, double *scratch, cmhplane_t *out)
+{
+	return CMO_SeparateAxes (body, planes, numsides, scratch, 1, out);
 }

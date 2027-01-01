@@ -42,7 +42,7 @@ set(_kpnp_prefixes "(kpnp|wide|tables)_")
 # play a KPNP client (all but entity_shape_p32_off), and those of an entity's part layout and lights (KPNP clients'
 # lines)
 if(NOT KP_KPNP_DIR)
-	list(FILTER _scenarios EXCLUDE REGEX "^(${_kpnp_prefixes}|part_layout|entity_light|entity_shape(_p32|_antilag.*)?$)")
+	list(FILTER _scenarios EXCLUDE REGEX "^(${_kpnp_prefixes}|part_layout|entity_light|entity_shape(_p32|_antilag.*|_capsule)?$)")
 endif()
 foreach(_scenario IN LISTS _scenarios)
 	if(_scenario)

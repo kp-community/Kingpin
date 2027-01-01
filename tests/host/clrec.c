@@ -38,8 +38,9 @@ See the GNU General Public License for more details.
  *                                              dir=<set>,<pitch>,<yaw> when the entity's direction (cl_entdirs, kept
  *                                              by KPNP frames) changed since it was last written, dir=- when it went
  *                                              to none; an entity that never had one writes no dir;
- *                                              shape=<kind>,<mins>,<maxs> (three numbers each) when its own collision
- *                                              shape (cl_parse_shapes) changed, shape=- when it went to none; an
+ *                                              shape=<kind>,<mins>,<maxs> (three numbers each, and for a capsule its
+ *                                              ends a and b after them) when its own collision shape
+ *                                              (cl_parse_shapes) changed, shape=- when it went to none; an
  *                                              entity that never had one writes no shape; partlayout=<n> when its
  *                                              part layout number (cl_entlayouts) changed, 0 for none; an entity
  *                                              that never had one writes no partlayout
@@ -329,32 +330,22 @@ static qboolean Direction (int n)
 	return true;
 }
 
-// whether two shapes are the same (any two of kind none are)
-static qboolean SameShape (const cmentshape_t *a, const cmentshape_t *b)
-{
-	int		i;
-
-	if (a->kind != b->kind)
-		return false;
-	for (i = 0; i < 3 && a->kind != CM_ENTSHAPE_NONE; i++)
-		if (a->mins[i] != b->mins[i] || a->maxs[i] != b->maxs[i])
-			return false;
-	return true;
-}
-
-// " shape=<kind>,<mins>,<maxs>" (" shape=-" for none) when entity n's shape is not the one last written; returns
-// whether it wrote
+// writes " shape=<kind>,<mins>,<maxs>", with a capsule's two ends after them, or " shape=-" for none, when entity
+// n's shape is not the one last written; returns whether it wrote
 static qboolean Shape (int n, const cmentshape_t *now)
 {
 	cmentshape_t	*seen = &shape_seen[n];
 
-	if (SameShape (now, seen))
+	if (CM_EntityShapesEqual (now, seen))
 		return false;
-	if (now->kind != CM_ENTSHAPE_NONE)
+	if (now->kind == CM_ENTSHAPE_NONE)
+		RR_Printf (&buf, " shape=-");
+	else
 		RR_Printf (&buf, " shape=%d,%.9g,%.9g,%.9g,%.9g,%.9g,%.9g", now->kind, now->mins[0], now->mins[1],
 			now->mins[2], now->maxs[0], now->maxs[1], now->maxs[2]);
-	else
-		RR_Printf (&buf, " shape=-");
+	if (now->kind == CM_ENTSHAPE_CAPSULE)
+		RR_Printf (&buf, ",%.9g,%.9g,%.9g,%.9g,%.9g,%.9g", now->a[0], now->a[1], now->a[2], now->b[0], now->b[1],
+			now->b[2]);
 	*seen = *now;
 	return true;
 }

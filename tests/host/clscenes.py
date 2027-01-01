@@ -5673,6 +5673,59 @@ def p32_entity_shape() -> Scene:
     return s
 
 
+# the capsule of kpnp_entity_capsule lies across the lane in the plane x 160. Its entity is at y 158, z 100, rolled 90
+# degrees, which takes a point (0, ey, ez) of its own frame to y + ez, z - ey. Its ends (0, -44, -40) and (0, 16, 40)
+# are so at y 118, z 144 (the raised end) and y 198, z 84 (the lowered end). With the radius 20 its bounds are x -20
+# to 20, y -64 to 36, z -60 to 60 in its own frame, and y 98 to 218, z 64 to 164 in the level. The upright box holds
+# those: 64 each way in x and y (a packed box is square) and z 60 to 164, so it reaches below the head (72) on lane 232
+CAPSULE_ORIGIN = (160, 158, 100)
+CAPSULE_UPRIGHT = (-64, -64, -40, 64, 64, 64)
+
+# the trips of kpnp_entity_capsule: the lane's y and what the view reads there (x, y, 60). Seen along the lane the
+# player is a box from y - 16 to y + 16 and from the floor to 72. Where its nearest point is d from the segment, with d
+# below 20, its front meets the capsule sqrt (20 * 20 - d * d) short of the capsule's plane, x 160
+CAPSULE_TRIPS: tuple[tuple[int, str | None], ...] = (
+    # lane 232: the face's top corner nearest the lowered end is at y 216, z 72: 18 beside and 12 below the end's centre
+    # (198, 84), so sqrt (18 * 18 + 12 * 12) = 21.6 from it, past the radius 20. It walks by at full speed, from rest at
+    # x 48 to x 277. The capsule's bounds (y to 218, z from 64) would stop it
+    (232, "(277 232 60) : 0"),
+    # lane 198: the lowered end's centre is right above the box's top, 12 from it, and no other point of the segment is
+    # nearer. The front meets the end sqrt (20 * 20 - 12 * 12) = 16 short of x 160, at x 144, so the origin stops a hair
+    # short of 128 and the view reads 127, as for a face at 144 in the shape scene
+    (198, "(127 198 60) : 0"),
+    # lane 168: the box's top corner at y 184, z 72 is 0.6 * 14 + 0.8 * 12 = 18 from the segment, 4 along it from the
+    # lowered end: it meets the capsule's sloping side, which turns it aside to the right. A slide's end is not worked
+    # out by hand, so no view is pinned: the trip must predict without a miss
+    (168, None),
+)
+
+
+@scene
+def kpnp_entity_capsule() -> Scene:
+    """An entity's capsule over KPNP (eshape ENT capsule: the level declares the shape's thirteen fields): a capsule
+    lying across the lane, rolled 90 degrees with its own ends at y -44, z -40 and y 16, z 40, radius 20, so that it
+    runs from the raised end (118, 144) to the lowered end (198, 84) in the lane's y and z, centred on x 160. The client
+    walks the engine's Pmove into it three times: past the lowered end's rounded side, where its bounds (and the upright
+    box the entity packs) would stop the head; head on under that end, whose underside stops its front 16 short of the
+    capsule's plane (x 144); and into its sloping side beside that end, which turns it aside (no view pinned). The two
+    pinned views are worked out from the capsule (CAPSULE_TRIPS), the client's shape line holds kind 3 with its ends,
+    and it predicts without a miss (cl_showmiss is on while the player walks). No twin: protocol 32 predicts the
+    upright box."""
+    s = new_kpnp(kpnp_entity_capsule, frames=10 * (ENTER + SHAPE_TRIP * len(CAPSULE_TRIPS)) + 40, twin=False)
+    s.sv(0, "enttable")
+    shape_entity(s, KPNP_FIRST, CAPSULE_ORIGIN, TWOBOX, CAPSULE_UPRIGHT)
+    s.sv(0, "set", KPNP_FIRST, "angles", 0, 0, 90)
+    s.sv(0, "eshape", KPNP_FIRST, "capsule", 0, -44, -40, 0, 16, 40, 20)
+    s.sv(ENTER, "ps", "pm_type", "normal")
+    s.sv(ENTER, "ps", "gravity", 800)
+    for n, (y, view) in enumerate(CAPSULE_TRIPS):
+        shape_trip(s, n, y, view)
+    s.state.append(" shape=3,-20,-64,-60,20,36,60,0,-44,-40,0,16,40")
+    s.never.append("prediction miss")
+    s.log_never += CLOSED_NORMAL
+    return s
+
+
 @scene
 def kpnp_vehicle_shape() -> Scene:
     """The example vehicle module against shapes. On the first level the bike rides at full throttle along the room, in
@@ -5728,9 +5781,11 @@ def shape_hostile(f: Callable[[], Scene], setting: int) -> Scene:
 
 @scene
 def kpnp_shape_hostile() -> Scene:
-    """A server that declares the shape's six lengths as reals (host_kpnp_shapereal 1, wrapping MSG_KpnpShapeRow as
+    """A server that declares the shape's twelve lengths as reals (host_kpnp_shapereal 1, wrapping MSG_KpnpShapeRow as
     kpnp_direction_hostile does the direction's row) and stages in turn, in every snapshot, a box of 1e30 each way, a
-    box of 5000 each way, a ball whose cube has unequal sides, a box with no thickness in z and a shape of kind 9
+    box of 5000 each way, a ball whose cube has unequal sides, a box with no thickness in z, a shape of kind 9, a
+    capsule whose margins differ (its ends lie 4 either way along x from the centre of a cube 8 each way, so that the
+    margin is 4 along x and 8 along y and z) and a capsule whose ends lie 1/16 apart on every axis with equal margins
     (libkpnp's server refuses NaN and infinities: those are unit and fuzz cases). The entity's own shape is a box the
     size of its upright box. The client takes none of them as a shape: it predicts the packed box, the player walks at
     it and stops 16 short of its face (x 119: a shape of 5000, 1e30 or a ball's cube would stop it elsewhere or leave
@@ -5744,7 +5799,7 @@ def kpnp_shape_hostile() -> Scene:
     for frame, command in ((140, "+forward"), (300, "viewpos"), (305, "-forward")):
         s.cl(frame, command)
     s.prints.append("(119 60 60) : 0")
-    s.state_never += [" shape=1,", " shape=2,"]  # none of the rows is taken as a shape
+    s.state_never += [" shape=1,", " shape=2,", " shape=3,"]  # none of the rows is taken as a shape
     s.never.append("prediction miss")
     s.log_never += CLOSED_NORMAL
     return s

@@ -47,6 +47,12 @@ static inline double CMH_Dot (const double *a, const double *b)
 	return a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
 }
 
+// whether the run d (a segment's or an edge's) is no longer than CMH_EPSILON; a run that is not a number is short
+static inline qboolean CMH_IsShort (const double *d)
+{
+	return !(CMH_Dot (d, d) > CMH_EPSILON * CMH_EPSILON);
+}
+
 // p's distance in front of the plane (normal, dist)
 static inline double CMH_PlaneDist (const float *plane, const double *p)
 {

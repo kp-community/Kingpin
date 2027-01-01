@@ -317,11 +317,17 @@ static trace_t fake_shape (const fake_shapecall_t *made)
 	return t;
 }
 
-// the shape's box when it has one, else its radius, into the call
+// the call gets the shape: its box, or its radius and, for a capsule, its segment
 static void fake_shape_of (const cmshape_t *shape, fake_shapecall_t *call)
 {
 	if (shape->box)
 		call->box = *shape->box;
+	else if (shape->segment)
+	{
+		call->capsule = true;
+		call->segment = *shape->segment;
+		call->radius = shape->radius;
+	}
 	else
 	{
 		call->sphere = true;
@@ -369,20 +375,39 @@ trace_t CM_EntityShapeTrace (const vec3_t start, const vec3_t end, const cmshape
 	return fake_shape (&call);
 }
 
-// the ball as cmodel.c gives it: the middle of mins..maxs turned out of the entity's frame (CMO_EntityAxes' frame:
-// AngleVectors with the roll negated, left minus right), and half of maxs[0] - mins[0]
-void CM_EntityBall (const cmentshape_t *entity, const vec3_t angles, vec3_t offset, float *radius)
+// v turned out of an entity's frame as cmodel.c turns it (CMO_EntityAxes' frame: AngleVectors with the roll negated,
+// left minus right)
+static void fake_turn_out (const vec3_t angles, const vec3_t v, vec3_t out)
 {
-	vec3_t	turn, forward, right, up, middle;
+	vec3_t	turn, forward, right, up;
 	int		i;
 
 	VectorSet (turn, angles[PITCH], angles[YAW], -angles[ROLL]);
 	AngleVectors (turn, forward, right, up);
 	for (i = 0 ; i < 3 ; i++)
-		middle[i] = (entity->mins[i] + entity->maxs[i]) * 0.5f;
+		out[i] = v[0] * forward[i] - v[1] * right[i] + v[2] * up[i];
+}
+
+// the ball as cmodel.c gives it: the middle of mins..maxs turned out of the entity's frame, and half of
+// maxs[0] - mins[0]
+void CM_EntityBall (const cmentshape_t *entity, const vec3_t angles, vec3_t offset, float *radius)
+{
+	vec3_t	middle;
+	int		i;
+
 	for (i = 0 ; i < 3 ; i++)
-		offset[i] = middle[0] * forward[i] - middle[1] * right[i] + middle[2] * up[i];
+		middle[i] = (entity->mins[i] + entity->maxs[i]) * 0.5f;
+	fake_turn_out (angles, middle, offset);
 	*radius = (entity->maxs[0] - entity->mins[0]) * 0.5f;
+}
+
+// the capsule as cmodel.c gives it: its ends turned out of the entity's frame, and how far mins lies below the lower
+// end along the first axis
+void CM_EntityCapsule (const cmentshape_t *entity, const vec3_t angles, cmsegment_t *turned, float *radius)
+{
+	fake_turn_out (angles, entity->a, turned->a);
+	fake_turn_out (angles, entity->b, turned->b);
+	*radius = (entity->a[0] < entity->b[0] ? entity->a[0] : entity->b[0]) - entity->mins[0];
 }
 
 void CM_EntityShapeBounds (const cmentshape_t *entity, const vec3_t origin, const vec3_t angles, vec3_t mins,

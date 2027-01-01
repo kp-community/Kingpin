@@ -58,8 +58,9 @@ typedef struct
 	msgk_lighting_t	lighting;
 	float			direction[2];	// KP_direction.x and .y: the entity's direction, [PITCH] and [YAW], degrees
 	byte			direction_set;	// KP_direction.set: bit 0, the entity has a direction
-	byte			shape_kind;		// KP_shape.kind: 1 box, 2 ball, other values none
+	byte			shape_kind;		// KP_shape.kind: 1 box, 2 ball, 3 capsule, other values none
 	float			shape_mins[3], shape_maxs[3];	// KP_shape.mins.x .. .z, KP_shape.maxs.x .. .z, units
+	float			shape_a[3], shape_b[3];			// KP_shape.a.x .. .z, KP_shape.b.x .. .z, units: a capsule's ends
 	byte			part_layout;	// KP_part_layout: the entity's part layout number, 0 none
 	byte			light;			// KP_light: the entity's light number, 0 none
 } msgk_entity_t;
@@ -148,7 +149,7 @@ typedef struct
 
 #define	MSGK_DECLARE_WIDEPARTS	1	// MSG_KpnpClasses: parts.wide in place of parts, on a level of more than 256 models
 #define	MSGK_DECLARE_DIRECTION	2	// MSG_KpnpClasses: the entity class declares the direction's three fields
-#define	MSGK_DECLARE_SHAPE		4	// MSG_KpnpClasses: the entity class declares the shape's seven fields
+#define	MSGK_DECLARE_SHAPE		4	// MSG_KpnpClasses: the entity class declares the shape's thirteen fields
 #define	MSGK_DECLARE_LAYOUT		8	// MSG_KpnpClasses: the entity class declares KP_part_layout
 #define	MSGK_DECLARE_SOUND		16	// MSG_KpnpClasses: the sound class declares its four KP_sound fields
 #define	MSGK_DECLARE_LIGHT		32	// MSG_KpnpClasses: the entity class declares KP_light
@@ -221,11 +222,12 @@ qboolean MSG_KpnpEntityAfresh (const entity_state_t *before, const entity_state_
 // to 360; otherwise false with angles 0
 void MSG_KpnpDirectionRow (msgk_entity_t *row, qboolean set, const float angles[2]);
 qboolean MSG_KpnpRowDirection (const msgk_entity_t *row, float angles[2]);
-// an entity row's shape (kind CM_ENTSHAPE_*, mins and maxs in the entity's frame), which MSG_KpnpEntityRow leaves
-// unset. The reader is true only for a box or a ball with every length finite and within CM_ENTSHAPE_MAX of 0, each max
-// above its min by 1/8 or more and a ball's three sides equal; otherwise false, with kind and lengths 0
-void MSG_KpnpShapeRow (msgk_entity_t *row, int kind, const vec3_t mins, const vec3_t maxs);
-qboolean MSG_KpnpRowShape (const msgk_entity_t *row, int *kind, vec3_t mins, vec3_t maxs);
+// an entity row's shape; MSG_KpnpEntityRow stages none. The reader writes the whole record. It is true for kind 1, 2
+// or 3 with every length it uses finite and within CM_ENTSHAPE_MAX of 0 and each max 1/8 or more above its min; a ball
+// needs three equal sides, a capsule ends 1/8 or more apart along an axis and one margin, 1/8 or more, on all six
+// sides. False: the record is kind none. A box's and a ball's ends are not read, and come back as zeros
+void MSG_KpnpShapeRow (msgk_entity_t *row, const cmentshape_t *shape);
+qboolean MSG_KpnpRowShape (const msgk_entity_t *row, cmentshape_t *shape);
 // The player's position and velocity travel in pmw: the server's row takes them from pmw, not from ps; the client's
 // reader gives them in pmw, and in ps cut to their low 16 bits.
 qboolean MSG_KpnpPlayerRow (msgk_player_t *row, const player_state_t *ps, const pmwide_t *pmw, const int sizes[RT_NUM]);

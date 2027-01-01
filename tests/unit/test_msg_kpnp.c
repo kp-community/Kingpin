@@ -32,22 +32,29 @@ See the GNU General Public License for more details.
 //                     MSGK_DECLARE_DIRECTION: the direction's three fields last but the old    direction_classes
 //                     origin's, alone and with parts.wide; without it none of the three is
 //                     declared
-//                     MSGK_DECLARE_SHAPE: the shape's seven fields after the direction's, the  shape_classes
+//                     MSGK_DECLARE_SHAPE: the shape's thirteen fields after the direction's,   shape_classes
 //                     four declarations (none, direction, shape, both) in that order
 //   libkpnp           the classes with the direction taken; a row's direction over a           library_takes_wide,
 //                     connection; the bindings without the direction's and the shape's fields  direction_wire,
 //                     (1.23.0's) reading a level that declares either or both read the rows of  old_client_same_rows
 //                     a level that declares neither
 //                     a row's shape over a connection, with the shape alone and with both       shape_wire
+//                     a capsule over a connection, its ends exact; a ball sent with ends read   shape_wire_capsule
+//                     with zero ends; a class that declares the group's first seven fields
+//                     only (a box and a ball arrive, a capsule is none)
 //                     the kind declared as a real: taken with its fraction dropped (2.0, 2.9   shape_kind_real
 //                     a ball, 1.5 a box), one past a byte not held (CANNOT_HOLD)
 //   MSG_KpnpEntityAfresh  no beam (no row before, far end moved); a beam with no row before,   entity_afresh
 //                     that was no beam, whose far end moved on each axis, that stayed, whose
 //                     origin and frame alone changed
-//   MSG_KpnpEntityRow, MSG_KpnpShapeRow  none staged; the kind and lengths as given           shape_row
-//   MSG_KpnpRowShape  kind 0, 3, 255; a length NaN, an infinity, 1e30, 4096.125; a max at or    row_shape
+//   MSG_KpnpEntityRow, MSG_KpnpShapeRow  none staged; the kind, lengths and ends as given      shape_row
+//   MSG_KpnpRowShape  kind 0, 4, 255; a length NaN, an infinity, 1e30, 4096.125; a max at or    row_shape
 //                     below its min, above it by less than 1/8, by exactly 1/8; a ball's cube
-//                     with sides that differ; a box and a ball at the bound
+//                     with sides that differ; a box and a ball at the bound; a capsule (ends in
+//                     either order, at the bound, 1/8 apart on one axis only, radius 1/8);
+//                     refused: ends 1/16 apart, unequal or too small margins, a NaN, an
+//                     infinity or 4096.125 in an end; a box and a ball with ends that are not
+//                     numbers (taken, ends zero); every refusal writes the whole record as none
 //   MSG_KpnpEntityRow, MSG_KpnpDirectionRow  none staged; the angles as given, bit 0 from set   direction_row
 //   MSG_KpnpRowDirection  bit 0 clear; other bits ignored (0xFF, 0x03, 0xFE); not finite (NaN,   row_direction
 //                     both infinities); 1e30, 360.5, -360.5; edges 0, 180, 359.9, -360, 360
@@ -916,7 +923,7 @@ static void test_library_takes_state (void)
 #define	ANGLE_STEP	(360.0f / 65536)
 
 #define	DIRECTION_FIELDS	3		// KP_direction.y, .x and .set
-#define	SHAPE_FIELDS		7		// KP_shape.kind, .mins.x to .z, .maxs.x to .z
+#define	SHAPE_FIELDS		13		// KP_shape.kind, .mins.x to .z, .maxs.x to .z, .a.x to .z, .b.x to .z
 #define	LAYOUT_FIELDS		1		// KP_part_layout
 #define	LIGHT_FIELDS		1		// KP_light
 #define	FRESH_FIELDS		3		// old_origin.x, .y and .z, the entity's last whatever a level declares
@@ -955,7 +962,7 @@ static const kpnp_class_bind *old_binds (size_t *count)
 		n = binds[i].field_count - FRESH_FIELDS - LIGHT_FIELDS - LAYOUT_FIELDS - SHAPE_FIELDS;	// past the direction's
 		TEST_ASSERT (n > 3 && !strcmp (f[n - 3].name, "KP_direction.y") && !strcmp (f[n - 2].name, "KP_direction.x")
 			&& !strcmp (f[n - 1].name, "KP_direction.set") && !strcmp (f[n].name, "KP_shape.kind")
-			&& !strcmp (f[n + SHAPE_FIELDS - 1].name, "KP_shape.maxs.z")
+			&& !strcmp (f[n + SHAPE_FIELDS - 1].name, "KP_shape.b.z")
 			&& !strcmp (f[n + SHAPE_FIELDS].name, "KP_part_layout")
 			&& !strcmp (f[n + SHAPE_FIELDS + LAYOUT_FIELDS].name, "KP_light")
 			&& !strcmp (f[n + SHAPE_FIELDS + LAYOUT_FIELDS + LIGHT_FIELDS].name, "old_origin.x"));
@@ -966,6 +973,17 @@ static const kpnp_class_bind *old_binds (size_t *count)
 		binds[i].field_count = n + FRESH_FIELDS;
 	}
 	return binds;
+}
+
+// stages kind, mins and maxs as row's shape, with zero ends
+static void stage_shape (msgk_entity_t *row, int kind, const vec3_t mins, const vec3_t maxs)
+{
+	cmentshape_t	shape = {0};
+
+	shape.kind = kind;
+	VectorCopy (mins, shape.mins);
+	VectorCopy (maxs, shape.maxs);
+	MSG_KpnpShapeRow (row, &shape);
 }
 
 // an entity row with a model, an origin, angles and the direction pitch, yaw (none when set is false)
@@ -1043,7 +1061,7 @@ static void test_old_client_same_rows (void)
 	MSG_KpnpPlayerRow (&player, &ps, &pmw, NULL);
 	direction_entity (&row, true, -45, 135);
 	VectorSet (row.s.old_origin, 12, -24, 36);
-	MSG_KpnpShapeRow (&row, CM_ENTSHAPE_BOX, mins, maxs);
+	stage_shape (&row, CM_ENTSHAPE_BOX, mins, maxs);
 	row.part_layout = 7;
 	lib_binds = old_binds (&lib_num_binds);
 	wire_entity = &row;
@@ -1101,9 +1119,8 @@ static void test_shape_wire (void)
 	static msgk_player_t	player;
 	static msgk_entity_t	row;
 	static wire_t			wire;
-	vec3_t					mins, maxs;
+	cmentshape_t			shape;
 	size_t					k;
-	int						kind;
 
 	wire_player (&player);
 	wire_entity = &row;
@@ -1112,25 +1129,158 @@ static void test_shape_wire (void)
 		TEST_CASE_ ("declare %d: a box", declare[k]);
 		lib_declare = declare[k];
 		direction_entity (&row, true, 30, -90);
-		MSG_KpnpShapeRow (&row, CM_ENTSHAPE_BOX, box_mins, box_maxs);
+		stage_shape (&row, CM_ENTSHAPE_BOX, box_mins, box_maxs);
 		wire_run (0, 0, &player, &wire);
 		TEST_CHECK (wire.read && wire.entity_read && !wire.closed);
-		TEST_CHECK (MSG_KpnpRowShape (&wire.entity, &kind, mins, maxs) && kind == CM_ENTSHAPE_BOX);
-		TEST_CHECK (same_vector (mins, box_mins) && same_vector (maxs, box_maxs));
+		TEST_CHECK (MSG_KpnpRowShape (&wire.entity, &shape) && shape.kind == CM_ENTSHAPE_BOX);
+		TEST_CHECK (same_vector (shape.mins, box_mins) && same_vector (shape.maxs, box_maxs));
 
 		TEST_CASE_ ("declare %d: a ball", declare[k]);
-		MSG_KpnpShapeRow (&row, CM_ENTSHAPE_BALL, ball_mins, ball_maxs);
+		stage_shape (&row, CM_ENTSHAPE_BALL, ball_mins, ball_maxs);
 		wire_run (0, 0, &player, &wire);
 		TEST_CHECK (wire.read && wire.entity_read && !wire.closed);
-		TEST_CHECK (MSG_KpnpRowShape (&wire.entity, &kind, mins, maxs) && kind == CM_ENTSHAPE_BALL);
-		TEST_CHECK (same_vector (mins, ball_mins) && same_vector (maxs, ball_maxs));
+		TEST_CHECK (MSG_KpnpRowShape (&wire.entity, &shape) && shape.kind == CM_ENTSHAPE_BALL);
+		TEST_CHECK (same_vector (shape.mins, ball_mins) && same_vector (shape.maxs, ball_maxs));
 
 		TEST_CASE_ ("declare %d: none", declare[k]);
 		direction_entity (&row, false, 0, 0);
 		wire_run (0, 0, &player, &wire);
 		TEST_CHECK (wire.read && wire.entity_read && !wire.closed);
-		TEST_CHECK (!MSG_KpnpRowShape (&wire.entity, &kind, mins, maxs) && kind == 0);
+		TEST_CHECK (!MSG_KpnpRowShape (&wire.entity, &shape) && shape.kind == 0);
 	}
+	wire_entity = NULL;
+	lib_declare = 0;
+}
+
+// copies desc's fields without the six capsule-end fields (KP_shape.a.x..KP_shape.b.z) into out; returns the new count
+static size_t strip_capsule_descs (const kpnp_class_desc *desc, kpnp_field_desc *out)
+{
+	size_t	i, n = 0, dropped = 0;
+
+	TEST_ASSERT (desc->field_count <= KPNP_CLASS_MAX_FIELDS);
+	for (i = 0; i < desc->field_count; i++)
+	{
+		if (!strncmp (desc->fields[i].bind->name, "KP_shape.a.", 11)
+			|| !strncmp (desc->fields[i].bind->name, "KP_shape.b.", 11))
+		{
+			dropped++;
+			continue;
+		}
+		out[n++] = desc->fields[i];
+	}
+	TEST_ASSERT (dropped == 6);
+	return n;
+}
+
+// a client that binds only the seven box/ball shape fields (no KP_shape.a.*/b.*) talking to a server that declares all
+// thirteen: non-zero capsule ends are skipped cleanly and kind 3 reads as no shape
+static void check_capsule_seven_field_client (const msgk_player_t *player, msgk_entity_t *row,
+	const cmentshape_t *capsule)
+{
+	static kpnp_class_bind	binds[6];
+	static kpnp_field_bind	ebinds[KPNP_CLASS_MAX_FIELDS];
+	static wire_t			wire;
+	const kpnp_class_bind	*now;
+	cmentshape_t			shape;
+	size_t					count, i, j, n = 0, dropped = 0;
+
+	now = MSG_KpnpBinds (&count);
+	TEST_ASSERT (count <= 6);
+	memcpy (binds, now, count * sizeof(binds[0]));
+	for (i = 0; i < count; i++)
+	{
+		if (binds[i].kind != KPNP_KIND_ENTITY)
+			continue;
+		TEST_ASSERT (binds[i].field_count <= KPNP_CLASS_MAX_FIELDS);
+		for (j = 0; j < binds[i].field_count; j++)
+		{
+			if (!strncmp (binds[i].fields[j].name, "KP_shape.a.", 11)
+				|| !strncmp (binds[i].fields[j].name, "KP_shape.b.", 11))
+			{
+				dropped++;
+				continue;
+			}
+			ebinds[n++] = binds[i].fields[j];
+		}
+		TEST_ASSERT (dropped == 6);
+		binds[i].fields = ebinds;
+		binds[i].field_count = n;
+	}
+	lib_binds = binds;
+	lib_num_binds = count;
+	MSG_KpnpShapeRow (row, capsule);
+	wire_run (0, 0, player, &wire);
+	TEST_CHECK (wire.bound && wire.read && wire.entity_read && !wire.closed);
+	TEST_CHECK (!MSG_KpnpRowShape (&wire.entity, &shape) && shape.kind == 0);
+	lib_binds = NULL;
+	lib_num_binds = 0;
+}
+
+// over a connection a capsule's ends arrive exact beside its bounds, and a ball staged with ends arrives with zero
+// ends. A level that declares the shape group without the six ends still gives its boxes and balls; a capsule is
+// none there, since its ends read as zeros. A client that binds only those seven skips a capsule's ends cleanly
+static void test_shape_wire_capsule (void)
+{
+	static const cmentshape_t	capsule = {CM_ENTSHAPE_CAPSULE, {-6.5f, -2.375f, -2.5f}, {30, 7.5f, 6.5f},
+									   {-4, 0.125f, 0}, {27.5f, 5, 4}};
+	static const cmentshape_t	ball = {CM_ENTSHAPE_BALL, {-4, -4, -4}, {4, 4, 4}, {1, 2, 3}, {4, 5, 6}};
+	static const cmentshape_t	box = {CM_ENTSHAPE_BOX, {-4, -4, -4}, {4, 4, 4}, {0}, {0}};
+	static kpnp_class_desc		classes[4];
+	static kpnp_field_desc		fields[KPNP_CLASS_MAX_FIELDS];
+	static msgk_player_t		player;
+	static msgk_entity_t		row;
+	static wire_t				wire;
+	const kpnp_class_desc		*desc;
+	cmentshape_t				shape;
+	size_t						num;
+
+	wire_player (&player);
+	wire_entity = &row;
+	lib_declare = MSGK_DECLARE_SHAPE;
+
+	TEST_CASE ("a capsule");
+	direction_entity (&row, false, 0, 0);
+	MSG_KpnpShapeRow (&row, &capsule);
+	wire_run (0, 0, &player, &wire);
+	TEST_CHECK (wire.read && wire.entity_read && !wire.closed);
+	TEST_CHECK (MSG_KpnpRowShape (&wire.entity, &shape) && CM_EntityShapesEqual (&shape, &capsule));
+
+	TEST_CASE ("a ball sent with ends: a ball, ends zero");
+	MSG_KpnpShapeRow (&row, &ball);
+	wire_run (0, 0, &player, &wire);
+	TEST_CHECK (wire.read && wire.entity_read && !wire.closed);
+	TEST_CHECK (MSG_KpnpRowShape (&wire.entity, &shape) && shape.kind == CM_ENTSHAPE_BALL);
+	TEST_CHECK (same_vector (shape.a, vec3_origin) && same_vector (shape.b, vec3_origin));
+
+	TEST_CASE ("a client binding only seven shape fields skips capsule ends");
+	check_capsule_seven_field_client (&player, &row, &capsule);
+
+	desc = MSG_KpnpClasses (0, 0, MSGK_DECLARE_SHAPE, &num);
+	TEST_ASSERT (num == 4);
+	memcpy (classes, desc, sizeof(classes));
+	classes[2].fields = fields;
+	classes[2].field_count = strip_capsule_descs (&desc[2], fields);	// the group without its ends
+	lib_classes = classes;
+	lib_num_classes = num;
+
+	TEST_CASE ("a class of the first seven fields: a box and a ball");
+	MSG_KpnpShapeRow (&row, &box);
+	wire_run (0, 0, &player, &wire);
+	TEST_CHECK (wire.read && wire.entity_read && !wire.closed);
+	TEST_CHECK (MSG_KpnpRowShape (&wire.entity, &shape) && CM_EntityShapesEqual (&shape, &box));
+	MSG_KpnpShapeRow (&row, &ball);
+	wire_run (0, 0, &player, &wire);
+	TEST_CHECK (wire.read && wire.entity_read && !wire.closed);
+	TEST_CHECK (MSG_KpnpRowShape (&wire.entity, &shape) && shape.kind == CM_ENTSHAPE_BALL);
+
+	TEST_CASE ("a class of the first seven fields: a capsule is none");
+	MSG_KpnpShapeRow (&row, &capsule);
+	wire_run (0, 0, &player, &wire);
+	TEST_CHECK (wire.read && wire.entity_read && !wire.closed);
+	TEST_CHECK (!MSG_KpnpRowShape (&wire.entity, &shape) && shape.kind == 0);
+
+	lib_classes = NULL;
+	lib_num_classes = 0;
 	wire_entity = NULL;
 	lib_declare = 0;
 }
@@ -1150,8 +1300,7 @@ static void test_shape_kind_real (void)
 	static wire_t			wire;
 	const kpnp_class_desc	*desc;
 	size_t					num, i;
-	vec3_t					rmins, rmaxs;
-	int						kind;
+	cmentshape_t			shape;
 
 	desc = MSG_KpnpClasses (0, 0, MSGK_DECLARE_SHAPE, &num);
 	TEST_ASSERT (num == 4 && desc[2].field_count <= KPNP_CLASS_MAX_FIELDS);
@@ -1174,21 +1323,21 @@ static void test_shape_kind_real (void)
 
 	TEST_CASE ("2.0: a ball");
 	direction_entity (&row, false, 0, 0);
-	MSG_KpnpShapeRow (&row, CM_ENTSHAPE_NONE, mins, maxs);
+	stage_shape (&row, CM_ENTSHAPE_NONE, mins, maxs);
 	row.direction[0] = 2;
 	wire_run (0, 0, &player, &wire);
 	TEST_CHECK (wire.read && wire.entity_read && !wire.closed);
-	TEST_CHECK (MSG_KpnpRowShape (&wire.entity, &kind, rmins, rmaxs) && kind == CM_ENTSHAPE_BALL);
+	TEST_CHECK (MSG_KpnpRowShape (&wire.entity, &shape) && shape.kind == CM_ENTSHAPE_BALL);
 
 	TEST_CASE ("1.5 and 2.9: the fraction dropped, a box and a ball");
 	row.direction[0] = 1.5f;
 	wire_run (0, 0, &player, &wire);
 	TEST_CHECK (wire.read && wire.entity_read && !wire.closed);
-	TEST_CHECK (MSG_KpnpRowShape (&wire.entity, &kind, rmins, rmaxs) && kind == CM_ENTSHAPE_BOX);
+	TEST_CHECK (MSG_KpnpRowShape (&wire.entity, &shape) && shape.kind == CM_ENTSHAPE_BOX);
 	row.direction[0] = 2.9f;
 	wire_run (0, 0, &player, &wire);
 	TEST_CHECK (wire.read && wire.entity_read && !wire.closed);
-	TEST_CHECK (MSG_KpnpRowShape (&wire.entity, &kind, rmins, rmaxs) && kind == CM_ENTSHAPE_BALL);
+	TEST_CHECK (MSG_KpnpRowShape (&wire.entity, &shape) && shape.kind == CM_ENTSHAPE_BALL);
 
 	TEST_CASE ("300.0: not held");
 	row.direction[0] = 300;
@@ -2015,13 +2164,15 @@ static void test_row_direction (void)
 }
 
 // the entity class under each mix of MSGK_DECLARE_DIRECTION and MSGK_DECLARE_SHAPE: the direction's three fields come
-// first, then the shape's seven (KP_shape.kind an unsigned integer bound to a byte, each length a signed integer at
+// first, then the shape's thirteen (KP_shape.kind an unsigned integer bound to a byte, each length a signed integer at
 // divisor 8 bound to its float), then the old origin's; the fields before them and the other classes do not change
 static void test_shape_classes (void)
 {
 	static const char		dir[] = ",KP_direction.y:0.3.16,KP_direction.x:0.3.16,KP_direction.set:0.0.0";
 	static const char		shape[] = ",KP_shape.kind:0.0.0,KP_shape.mins.x:0.1.8,KP_shape.mins.y:0.1.8,"
-		"KP_shape.mins.z:0.1.8,KP_shape.maxs.x:0.1.8,KP_shape.maxs.y:0.1.8,KP_shape.maxs.z:0.1.8";
+		"KP_shape.mins.z:0.1.8,KP_shape.maxs.x:0.1.8,KP_shape.maxs.y:0.1.8,KP_shape.maxs.z:0.1.8,"
+		"KP_shape.a.x:0.1.8,KP_shape.a.y:0.1.8,KP_shape.a.z:0.1.8,KP_shape.b.x:0.1.8,KP_shape.b.y:0.1.8,"
+		"KP_shape.b.z:0.1.8";
 	static char				none[4][2048], text[2048], expect[sizeof(none[0]) + sizeof(dir) + sizeof(shape)];
 	const kpnp_class_desc	*desc;
 	const kpnp_class_bind	*bind;
@@ -2064,8 +2215,10 @@ static void test_shape_classes (void)
 	}
 	end = bind[2].field_count - FRESH_FIELDS - LIGHT_FIELDS - LAYOUT_FIELDS;		// just past the shape's fields
 	TEST_CHECK (bind[2].fields[end - SHAPE_FIELDS].offset == offsetof (msgk_entity_t, shape_kind));
-	TEST_CHECK (bind[2].fields[end - 6].offset == offsetof (msgk_entity_t, shape_mins));
-	TEST_CHECK (bind[2].fields[end - 1].offset == offsetof (msgk_entity_t, shape_maxs) + 2 * sizeof(float));
+	TEST_CHECK (bind[2].fields[end - 12].offset == offsetof (msgk_entity_t, shape_mins));
+	TEST_CHECK (bind[2].fields[end - 7].offset == offsetof (msgk_entity_t, shape_maxs) + 2 * sizeof(float));
+	TEST_CHECK (bind[2].fields[end - 6].offset == offsetof (msgk_entity_t, shape_a));
+	TEST_CHECK (bind[2].fields[end - 1].offset == offsetof (msgk_entity_t, shape_b) + 2 * sizeof(float));
 }
 
 // with flag the entity class ends with field (",NAME:..."), then the old origin's fields; field is bound to the row's
@@ -2125,55 +2278,77 @@ static void test_layout_classes (void)
 		LIGHT_FIELDS + LAYOUT_FIELDS, offsetof (msgk_entity_t, part_layout));
 }
 
-// the entity row's shape: MSG_KpnpEntityRow stages none, MSG_KpnpShapeRow the kind and the lengths as given
+// the entity row's shape: MSG_KpnpEntityRow stages none, MSG_KpnpShapeRow the kind, the lengths and the ends as given
 static void test_shape_row (void)
 {
-	static const vec3_t		mins = {-1, -2, -3.5f}, maxs = {5000, 2, 3};
-	static entity_state_t	s;
-	static msgk_entity_t	row;
+	static const cmentshape_t	given = {CM_ENTSHAPE_CAPSULE, {-1, -2, -3.5f}, {5000, 2, 3}, {7, 8, 9}, {10, 11, 12}};
+	static entity_state_t		s;
+	static msgk_entity_t		row;
 
 	memset (&s, 0, sizeof(s));
 	memset (&row, 0xA5, sizeof(row));
 	MSG_KpnpEntityRow (&row, &s, NULL);
 	TEST_CHECK (row.shape_kind == 0 && same_vector (row.shape_mins, vec3_origin) && same_vector (row.shape_maxs, vec3_origin));
-	MSG_KpnpShapeRow (&row, CM_ENTSHAPE_BALL, mins, maxs);
-	TEST_CHECK (row.shape_kind == CM_ENTSHAPE_BALL && same_vector (row.shape_mins, mins) && same_vector (row.shape_maxs, maxs));
+	TEST_CHECK (same_vector (row.shape_a, vec3_origin) && same_vector (row.shape_b, vec3_origin));
+	MSG_KpnpShapeRow (&row, &given);
+	TEST_CHECK (row.shape_kind == CM_ENTSHAPE_CAPSULE && same_vector (row.shape_mins, given.mins)
+		&& same_vector (row.shape_maxs, given.maxs));
+	TEST_CHECK (same_vector (row.shape_a, given.a) && same_vector (row.shape_b, given.b));
 }
 
-// the reader of a row's shape: a shape only for kind 1 or 2 with every length finite and within 4096, each max above
-// its min by 1/8 or more, a ball's three sides equal; else none (false, kind and lengths 0)
+// the reader of a row's shape: a shape only for kind 1, 2 or 3 with every length it uses finite and within 4096, each
+// max above its min by 1/8 or more, a ball's three sides equal, a capsule's ends 1/8 or more apart along an axis and
+// its six margins equal and 1/8 or more; else none. Every call writes the whole record (the record is filled with a
+// pattern first), and a box's or a ball's ends are zeros
 static void test_row_shape (void)
 {
 	static const struct
 	{
 		byte	kind;
-		float	mins[3], maxs[3];
+		float	mins[3], maxs[3], a[3], b[3];
 		int		ok;
 	} cases[] =
 	{
-		{0, {-8, -8, -8}, {8, 8, 8}, 0},				// kinds
-		{1, {-8, -8, -8}, {8, 8, 8}, 1},
-		{2, {-8, -8, -8}, {8, 8, 8}, 1},
-		{3, {-8, -8, -8}, {8, 8, 8}, 0},
-		{255, {-8, -8, -8}, {8, 8, 8}, 0},
-		{1, {-4096, -4096, -4096}, {4096, 4096, 4096}, 1},	// the bound
-		{2, {-4096, -4096, -4096}, {4096, 4096, 4096}, 1},
-		{1, {-4096.125f, -8, -8}, {8, 8, 8}, 0},		// past it
-		{1, {-8, -8, -8}, {8, 8, 4096.125f}, 0},
-		{1, {-8, -8, -8}, {8, 1e30f, 8}, 0},
-		{1, {-8, -8, -8}, {-8, 8, 8}, 0},				// a max at its min
-		{1, {-8, -8, -8}, {8, -9, 8}, 0},				// below it
-		{1, {-8, -8, -8}, {8, 8, -7.9375f}, 0},			// above it by less than 1/8
-		{1, {-8, -8, -8}, {8, 8, -7.875f}, 1},			// by 1/8
-		{2, {-8, -8, -8}, {8, 8, 8.125f}, 0},			// a ball's sides differ
-		{2, {-8, -8, -8}, {8.125f, 8, 8}, 0},
-		{2, {0, 16, -32}, {0.125f, 16.125f, -31.875f}, 1}	// a ball of 1/16
+		{0, {-8, -8, -8}, {8, 8, 8}, {0}, {0}, 0},				// kinds
+		{1, {-8, -8, -8}, {8, 8, 8}, {0}, {0}, 1},
+		{2, {-8, -8, -8}, {8, 8, 8}, {0}, {0}, 1},
+		{4, {-8, -8, -8}, {8, 8, 8}, {0}, {0}, 0},
+		{255, {-8, -8, -8}, {8, 8, 8}, {0}, {0}, 0},
+		{1, {-4096, -4096, -4096}, {4096, 4096, 4096}, {0}, {0}, 1},	// the bound
+		{2, {-4096, -4096, -4096}, {4096, 4096, 4096}, {0}, {0}, 1},
+		{1, {-4096.125f, -8, -8}, {8, 8, 8}, {0}, {0}, 0},		// past it
+		{1, {-8, -8, -8}, {8, 8, 4096.125f}, {0}, {0}, 0},
+		{1, {-8, -8, -8}, {8, 1e30f, 8}, {0}, {0}, 0},
+		{1, {-8, -8, -8}, {-8, 8, 8}, {0}, {0}, 0},				// a max at its min
+		{1, {-8, -8, -8}, {8, -9, 8}, {0}, {0}, 0},				// below it
+		{1, {-8, -8, -8}, {8, 8, -7.9375f}, {0}, {0}, 0},		// above it by less than 1/8
+		{1, {-8, -8, -8}, {8, 8, -7.875f}, {0}, {0}, 1},		// by 1/8
+		{2, {-8, -8, -8}, {8, 8, 8.125f}, {0}, {0}, 0},			// a ball's sides differ
+		{2, {-8, -8, -8}, {8.125f, 8, 8}, {0}, {0}, 0},
+		{2, {0, 16, -32}, {0.125f, 16.125f, -31.875f}, {0}, {0}, 1},	// a ball of 1/16
+		{1, {-8, -8, -8}, {8, 8, 8}, {NAN, 1e30f, 5000}, {INFINITY, 0, 1}, 1},	// a box's ends are not read
+		{2, {-8, -8, -8}, {8, 8, 8}, {NAN, 1e30f, 5000}, {INFINITY, 0, 1}, 1},	// nor a ball's
+		{3, {-6, -2, -2}, {6, 2, 2}, {-4, 0, 0}, {4, 0, 0}, 1},		// a capsule, radius 2
+		{3, {-6, -2, -2}, {6, 2, 2}, {4, 0, 0}, {-4, 0, 0}, 1},		// its ends the other way round
+		{3, {-6, -2, -2}, {6, 2, 2}, {-4, 0, 0}, {-4, 0, 0}, 0},	// ends that meet
+		{3, {-2, -2, -2}, {2.125f, 2, 2}, {0, 0, 0}, {0.125f, 0, 0}, 1},	// ends 1/8 apart on one axis
+		{3, {-2, -2, -2}, {2.0625f, 2, 2}, {0, 0, 0}, {0.0625f, 0, 0}, 0},	// 1/16 apart on one axis
+		{3, {-2, -2, -2}, {2.0625f, 2.0625f, 2.0625f}, {0, 0, 0}, {0.0625f, 0.0625f, 0.0625f}, 0},	// and on all three
+		{3, {-4.125f, -0.125f, -0.125f}, {4.125f, 0.125f, 0.125f}, {-4, 0, 0}, {4, 0, 0}, 1},	// radius 1/8
+		{3, {-4.0625f, -0.0625f, -0.0625f}, {4.0625f, 0.0625f, 0.0625f}, {-4, 0, 0}, {4, 0, 0}, 0},	// below 1/8
+		{3, {-6, -2, -2}, {6.125f, 2, 2}, {-4, 0, 0}, {4, 0, 0}, 0},	// margins that differ: x high
+		{3, {-6, -2, -2}, {6, 2, 2.125f}, {-4, 0, 0}, {4, 0, 0}, 0},	// z high
+		{3, {-6, -2.125f, -2}, {6, 2, 2}, {-4, 0, 0}, {4, 0, 0}, 0},	// y low
+		{3, {-6, -2, -2}, {6, 2, 2}, {-4, 0, 0}, {4, 0, 1}, 0},		// an end 1 up: margin 1 above, 2 below
+		{3, {-4096, -2, -2}, {4096, 2, 2}, {-4094, 0, 0}, {4094, 0, 0}, 1},	// at the bound
+		{3, {-4098.125f, -2, -2}, {4098, 2, 2}, {-4096.125f, 0, 0}, {4096, 0, 0}, 0},	// the box past it
+		{3, {-6, -2, -2}, {6, 2, 2}, {4096.125f, 0, 0}, {4, 0, 0}, 0},	// an end past it
+		{3, {-6, -2, -2}, {6, 2, 2}, {1e30f, 0, 0}, {4, 0, 0}, 0}
 	};
 	static msgk_entity_t	row;
 	const float				bad[] = {NAN, INFINITY, -INFINITY};
-	vec3_t					mins, maxs;
+	cmentshape_t			shape;
 	size_t					i, j;
-	int						kind;
 
 	memset (&row, 0, sizeof(row));
 	for (i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
@@ -2182,25 +2357,36 @@ static void test_row_shape (void)
 		row.shape_kind = cases[i].kind;
 		VectorCopy (cases[i].mins, row.shape_mins);
 		VectorCopy (cases[i].maxs, row.shape_maxs);
-		kind = 99;
-		VectorSet (mins, 99, 99, 99);
-		VectorSet (maxs, 99, 99, 99);
-		TEST_CHECK (MSG_KpnpRowShape (&row, &kind, mins, maxs) == cases[i].ok);
+		VectorCopy (cases[i].a, row.shape_a);
+		VectorCopy (cases[i].b, row.shape_b);
+		memset (&shape, 0xA5, sizeof(shape));
+		TEST_CHECK (MSG_KpnpRowShape (&row, &shape) == cases[i].ok);
 		if (cases[i].ok)
-			TEST_CHECK (kind == cases[i].kind && same_vector (mins, cases[i].mins) && same_vector (maxs, cases[i].maxs));
+		{
+			TEST_CHECK (shape.kind == cases[i].kind && same_vector (shape.mins, cases[i].mins)
+				&& same_vector (shape.maxs, cases[i].maxs));
+			TEST_CHECK (same_vector (shape.a, cases[i].kind == 3 ? cases[i].a : vec3_origin)
+				&& same_vector (shape.b, cases[i].kind == 3 ? cases[i].b : vec3_origin));
+		}
 		else
-			TEST_CHECK (kind == 0 && same_vector (mins, vec3_origin) && same_vector (maxs, vec3_origin));
+			TEST_CHECK (shape.kind == 0 && same_vector (shape.mins, vec3_origin) && same_vector (shape.maxs, vec3_origin)
+				&& same_vector (shape.a, vec3_origin) && same_vector (shape.b, vec3_origin));
 	}
 	for (i = 0; i < sizeof(bad) / sizeof(bad[0]); i++)
 	{
-		for (j = 0; j < 6; j++)
+		for (j = 0; j < 12; j++)
 		{
 			TEST_CASE_ ("not finite %d in length %d", (int)i, (int)j);
-			row.shape_kind = CM_ENTSHAPE_BOX;
-			VectorSet (row.shape_mins, -8, -8, -8);
-			VectorSet (row.shape_maxs, 8, 8, 8);
-			(j < 3 ? row.shape_mins : row.shape_maxs)[j % 3] = bad[i];
-			TEST_CHECK (!MSG_KpnpRowShape (&row, &kind, mins, maxs) && kind == 0);
+			row.shape_kind = j < 6 ? CM_ENTSHAPE_BOX : CM_ENTSHAPE_CAPSULE;
+			VectorSet (row.shape_mins, -6, -2, -2);
+			VectorSet (row.shape_maxs, 6, 2, 2);
+			VectorSet (row.shape_a, -4, 0, 0);
+			VectorSet (row.shape_b, 4, 0, 0);
+			TEST_CHECK (MSG_KpnpRowShape (&row, &shape) && shape.kind == row.shape_kind);
+			(j < 3 ? row.shape_mins : j < 6 ? row.shape_maxs : j < 9 ? row.shape_a : row.shape_b)[j % 3] = bad[i];
+			memset (&shape, 0xA5, sizeof(shape));
+			TEST_CHECK (!MSG_KpnpRowShape (&row, &shape) && shape.kind == 0);
+			TEST_CHECK (same_vector (shape.a, vec3_origin) && same_vector (shape.b, vec3_origin));
 		}
 	}
 }
@@ -3247,6 +3433,7 @@ TEST_LIST =
 	{ "direction_wire", test_direction_wire },
 	{ "old_client_same_rows", test_old_client_same_rows },
 	{ "shape_wire", test_shape_wire },
+	{ "shape_wire_capsule", test_shape_wire_capsule },
 	{ "shape_kind_real", test_shape_kind_real },
 	{ "layout_wire", test_layout_wire },
 	{ "sound_fields", test_sound_fields },

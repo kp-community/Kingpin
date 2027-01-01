@@ -31,5 +31,6 @@ int32_t KP_EXT_CALL SV_LayoutDefine (int32_t layout, const kp_entity_layout_grou
 int32_t KP_EXT_CALL SV_LayoutSet (int32_t entity, int32_t layout);
 int32_t KP_EXT_CALL SV_LightDefine (int32_t light, const char *text);
 int32_t KP_EXT_CALL SV_LightSet (int32_t entity, int32_t light);
+int32_t KP_EXT_CALL SV_ShapeSetCapsule (int32_t entity, const float *a, const float *b, float radius);
 
 #endif

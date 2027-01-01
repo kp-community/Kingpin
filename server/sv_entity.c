@@ -30,7 +30,8 @@ static const kp_entity_draft1_t	sv_entity_table =
 	SV_LayoutDefine,
 	SV_LayoutSet,
 	SV_LightDefine,
-	SV_LightSet
+	SV_LightSet,
+	SV_ShapeSetCapsule
 };
 
 /*

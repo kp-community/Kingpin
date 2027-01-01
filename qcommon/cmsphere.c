@@ -12,8 +12,8 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-// cmsphere.c: a sphere swept against one convex brush, the geometry alone (see cmsphere.h): no engine state, no
-// allocation and no trigonometry.
+// cmsphere.c: a sphere swept against one convex brush, a ball, a segment or a parallelogram, the geometry alone (see
+// cmsphere.h): no engine state, no allocation and no trigonometry.
 #include "../game/q_shared.h"
 #include "cmsphere.h"
 
@@ -378,6 +378,23 @@ static void CMS_EdgesInside (cmsclipping_t *c)
 	}
 }
 
+// drops a curved entry (an edge's or a corner's) when the corners do not all lie behind its touching plane
+static void CMS_DropUnsupported (cmsclipping_t *c)
+{
+	double	touch[3];
+	int		i;
+
+	if (!(c->hit && c->face < 0 && c->frac > 0))
+		return;
+	for (i=0 ; i<3 ; i++)
+		touch[i] = c->ends[0].p[i] + c->frac * c->move[i] - c->reach * c->normal[i];
+	if (!CMS_IsBrushBehind (c, touch, c->normal))
+	{
+		c->hit = false;
+		c->frac = 1;
+	}
+}
+
 /*
 ==================
 CMS_Clip
@@ -414,18 +431,7 @@ qboolean CMS_Clip (const cmsweep_t *sweep, const float *planes, int numsides, do
 		CMS_Ball (&c, c.hull.corners + 3 * k, true);
 	if (c.edge_inside)
 		CMS_EdgesInside (&c);
-	if (c.hit && c.face < 0 && c.frac > 0)
-	{
-		double	touch[3];
-
-		for (k=0 ; k<3 ; k++)
-			touch[k] = c.ends[0].p[k] + c.frac * c.move[k] - c.reach * c.normal[k];
-		if (!CMS_IsBrushBehind (&c, touch, c.normal))
-		{
-			c.hit = false;
-			c.frac = 1;
-		}
-	}
+	CMS_DropUnsupported (&c);
 
 	memset (out, 0, sizeof (*out));
 	out->startout = CMS_IsClear (&c, &c.ends[0], sweep->start);
@@ -438,6 +444,17 @@ qboolean CMS_Clip (const cmsweep_t *sweep, const float *planes, int numsides, do
 	return true;
 }
 
+// out gets the plane with unit normal n through the point at, as CMH_Plane gives it for a hull of that one point
+static void CMS_PlaneThrough (double *at, const double *n, cmhplane_t *out)
+{
+	cmhull_t	point;
+
+	memset (&point, 0, sizeof (point));
+	point.corners = at;
+	point.numcorners = 1;
+	CMH_Plane (&point, n, out);
+}
+
 /*
 ==================
 CMS_ClipBall
@@ -448,9 +465,8 @@ CMH_Plane's for a hull of one point, the ball's point along the normal
 */
 void CMS_ClipBall (const cmsweep_t *sweep, const vec3_t centre, cmsclip_t *out)
 {
-	cmhull_t	point;
-	double		m[3], e[3], move[3], n[3], at[3], reach, a, b, cc, t, s;
-	int			i;
+	double	m[3], e[3], move[3], n[3], at[3], reach, a, b, cc, t, s;
+	int		i;
 
 	reach = (double)sweep->radius + sweep->stop;
 	for (i=0 ; i<3 ; i++)
@@ -480,8 +496,259 @@ void CMS_ClipBall (const cmsweep_t *sweep, const vec3_t centre, cmsclip_t *out)
 	CMH_Normalize (n);
 	for (i=0 ; i<3 ; i++)
 		at[i] = centre[i] + sweep->radius * n[i];
-	memset (&point, 0, sizeof (point));
-	point.corners = at;
-	point.numcorners = 1;
-	CMH_Plane (&point, n, &out->plane);
+	CMS_PlaneThrough (at, n, &out->plane);
+}
+
+// the parallelogram's edge vectors u and v from its first corner, and n = u x v. false when it is narrower than
+// CMH_EPSILON: its four edges then stand for it
+static qboolean CMS_FaceAxes (const double *corners, double *u, double *v, double *n)
+{
+	double	uu, vv;
+	int		i;
+
+	for (i=0 ; i<3 ; i++)
+	{
+		u[i] = corners[3 + i] - corners[i];
+		v[i] = corners[9 + i] - corners[i];
+	}
+	CMH_Cross (u, v, n);
+	uu = CMH_Dot (u, u);
+	vv = CMH_Dot (v, v);
+	return CMH_Dot (n, n) > CMH_EPSILON * CMH_EPSILON * (uu > vv ? uu : vv);
+}
+
+// whether the point at w from the first corner lies over the parallelogram: its coordinates along u and v, taken by
+// cross products, are both from 0 to 1
+static qboolean CMS_IsOverFace (const double *u, const double *v, const double *n, const double *w)
+{
+	double	cross[3], nn = CMH_Dot (n, n), s, t;
+
+	CMH_Cross (w, v, cross);
+	s = CMH_Dot (cross, n) / nn;
+	CMH_Cross (u, w, cross);
+	t = CMH_Dot (cross, n) / nn;
+	return s >= 0 && s <= 1 && t >= 0 && t <= 1;
+}
+
+/*
+==================
+CMS_FigureFace
+
+Tests the parallelogram's face from the side of its plane the sweep starts on. The sweep enters it when it
+approaches the plane and comes within the reach over the parallelogram: at a fraction below 0 when it starts
+within the reach. The entry's side is 0, not -1, so CMS_DropUnsupported does not take it for an edge's or a corner's.
+==================
+*/
+static void CMS_FigureFace (cmsclipping_t *c)
+{
+	const double	*corner = c->hull.corners;
+	double			u[3], v[3], n[3], unit[3], w[3], q[3], len, h, d1, approach, f, t;
+	int				side, i;
+
+	if (!CMS_FaceAxes (corner, u, v, n))
+		return;
+	len = sqrt (CMH_Dot (n, n));
+	for (i=0 ; i<3 ; i++)
+		w[i] = c->ends[0].p[i] - corner[i];
+	for (side=0 ; side<2 ; side++)
+	{
+		for (i=0 ; i<3 ; i++)
+			unit[i] = (side ? -n[i] : n[i]) / len;
+		h = CMH_Dot (w, unit);
+		d1 = h - c->sweep->radius;
+		approach = -CMH_Dot (c->move, unit);
+		if (!(h > 0 && approach > 0))
+			continue;
+		f = (d1 - (double)c->sweep->stop) / approach;
+		t = f > 0 ? f : 0;
+		for (i=0 ; i<3 ; i++)
+			q[i] = w[i] + t * c->move[i] - c->reach * unit[i];
+		if (CMS_IsOverFace (u, v, n, q))
+			CMS_Enter (c, f, 0, unit);
+	}
+}
+
+// the squared distance from p to the segment a..b
+static double CMS_SegmentDist2 (const double *p, const double *a, const double *b)
+{
+	double	e[3], m[3], len2, s = 0;
+	int		i;
+
+	for (i=0 ; i<3 ; i++)
+	{
+		e[i] = b[i] - a[i];
+		m[i] = p[i] - a[i];
+	}
+	len2 = CMH_Dot (e, e);
+	if (len2 > 0)
+		s = CMH_Dot (m, e) / len2;
+	s = s < 0 ? 0 : s > 1 ? 1 : s;
+	for (i=0 ; i<3 ; i++)
+		m[i] -= s * e[i];
+	return CMH_Dot (m, m);
+}
+
+// the number of edges of a figure of numcorners corners: a segment has one
+static int CMS_FigureEdges (int numcorners)
+{
+	return numcorners == 2 ? 1 : numcorners;
+}
+
+// the squared distance from p to the figure: its edges, and its face where p lies over it
+static double CMS_FigureDist2 (const cmsclipping_t *c, const double *p)
+{
+	const double	*corners = c->hull.corners;
+	int				count = c->hull.numcorners, i;
+	double			u[3], v[3], n[3], w[3], d, best;
+
+	best = CMS_SegmentDist2 (p, corners, corners + 3);
+	for (i=1 ; i<CMS_FigureEdges (count) ; i++)
+	{
+		d = CMS_SegmentDist2 (p, corners + 3 * i, corners + 3 * ((i + 1) % count));
+		best = d < best ? d : best;
+	}
+	if (count == 4 && CMS_FaceAxes (corners, u, v, n))
+	{
+		for (i=0 ; i<3 ; i++)
+			w[i] = p[i] - corners[i];
+		if (CMS_IsOverFace (u, v, n, w))
+		{
+			d = CMH_Dot (w, n);
+			d = d * d / CMH_Dot (n, n);
+			best = d < best ? d : best;
+		}
+	}
+	return best;
+}
+
+// tests the figure's face, edges and corners in CMS_Clip's order: all of them with the start outside, then the
+// corners with the start inside, then the edges with it inside
+static void CMS_FigurePasses (cmsclipping_t *c)
+{
+	const double	*corners = c->hull.corners;
+	int				count = c->hull.numcorners, i;
+
+	if (count == 4)
+		CMS_FigureFace (c);
+	for (i=0 ; i<CMS_FigureEdges (count) ; i++)
+		CMS_Edge (c, corners + 3 * i, corners + 3 * ((i + 1) % count), false);
+	for (i=0 ; i<count ; i++)
+		CMS_Ball (c, corners + 3 * i, false);
+	for (i=0 ; i<count ; i++)
+		CMS_Ball (c, corners + 3 * i, true);
+	if (c->edge_inside)
+		for (i=0 ; i<CMS_FigureEdges (count) ; i++)
+			CMS_Edge (c, corners + 3 * i, corners + 3 * ((i + 1) % count), true);
+}
+
+/*
+==================
+CMS_FigureAnswer
+
+Drops a curved entry when the figure does not lie wholly behind the touching plane, as CMS_Clip does, then writes the
+answer. The start and the end are outside by their true distance; the plane is CMS_ClipBall's, through the figure's
+point at the contact moved out by the radius.
+==================
+*/
+static void CMS_FigureAnswer (cmsclipping_t *c, cmsclip_t *out)
+{
+	const double	radius = c->sweep->radius;
+	double			through[3], d2[2], gap, s;
+	int				i;
+
+	for (i=0 ; i<2 ; i++)
+		d2[i] = CMS_FigureDist2 (c, c->ends[i].p);
+	CMS_DropUnsupported (c);
+
+	memset (out, 0, sizeof (*out));
+	out->startout = d2[0] > radius * radius;
+	out->getout = d2[1] > radius * radius;
+	out->hit = c->hit;
+	out->fraction = (float)c->frac;
+	out->face = -1;
+	if (!c->hit)
+		return;
+	s = c->frac > 0 ? c->frac : 0;
+	gap = c->frac > 0 ? c->reach : sqrt (d2[0]);
+	for (i=0 ; i<3 ; i++)
+		through[i] = c->ends[0].p[i] + s * c->move[i] + (radius - gap) * c->normal[i];
+	CMS_PlaneThrough (through, c->normal, &out->plane);
+}
+
+// the sweep against the figure with these corners: a segment's two ends, or a parallelogram's four in order round it
+static void CMS_ClipFigure (const cmsweep_t *sweep, double *corners, int numcorners, cmsclip_t *out)
+{
+	cmsclipping_t	c;
+
+	memset (&c.hull, 0, sizeof (c.hull));
+	c.hull.corners = corners;
+	c.hull.numcorners = numcorners;
+	CMS_Begin (&c, sweep);
+	CMS_FigurePasses (&c);
+	CMS_FigureAnswer (&c, out);
+}
+
+/*
+==================
+CMS_ClipSegment
+
+The segment's two ends are the figure's corners, so the passes find the feature nearest to a start within reach.
+==================
+*/
+void CMS_ClipSegment (const cmsweep_t *sweep, const vec3_t a, const vec3_t b, cmsclip_t *out)
+{
+	double	corners[6], e[3];
+	int		i;
+
+	for (i=0 ; i<3 ; i++)
+	{
+		corners[i] = a[i];
+		corners[3 + i] = b[i];
+		e[i] = corners[3 + i] - corners[i];
+	}
+	if (CMH_IsShort (e))
+	{
+		CMS_ClipBall (sweep, a, out);
+		return;
+	}
+	CMS_ClipFigure (sweep, corners, 2, out);
+}
+
+/*
+==================
+CMS_ClipParallelogram
+
+The four corners are the figure's, as the segment's two are, and the face is one more feature in the same passes. With
+a side no longer than CMH_EPSILON it is the segment along its other side, and with both the ball about the corner.
+==================
+*/
+void CMS_ClipParallelogram (const cmsweep_t *sweep, const vec3_t corner, const vec3_t u, const vec3_t v,
+	cmsclip_t *out)
+{
+	double		corners[12], du[3], dv[3];
+	qboolean	short_u, short_v;
+	int			i;
+
+	for (i=0 ; i<3 ; i++)
+	{
+		du[i] = u[i];
+		dv[i] = v[i];
+		corners[i] = corner[i];
+		corners[3 + i] = corners[i] + u[i];
+		corners[6 + i] = corners[3 + i] + v[i];
+		corners[9 + i] = corners[i] + v[i];
+	}
+	short_u = CMH_IsShort (du);
+	short_v = CMH_IsShort (dv);
+	if (short_u && short_v)
+	{
+		CMS_ClipBall (sweep, corner, out);
+		return;
+	}
+	if (short_u)
+	{
+		for (i=0 ; i<3 ; i++)
+			corners[3 + i] = corners[9 + i];
+	}
+	CMS_ClipFigure (sweep, corners, short_u || short_v ? 2 : 4, out);
 }

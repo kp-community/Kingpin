@@ -12,9 +12,9 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-// cmsphere.h: a sphere swept against one convex brush, the geometry alone: no engine state, no allocation and no
-// trigonometry (cmodel.c walks the map and calls it for each brush). game/q_shared.h comes first: this header needs its
-// types.
+// cmsphere.h: a sphere swept against one convex brush, a ball, a capsule or a rounded parallelogram, the geometry
+// alone: no engine state, no allocation and no trigonometry (cmodel.c walks the map and calls it for each brush and
+// each entity's shape). game/q_shared.h comes first: this header needs its types.
 #ifndef CMSPHERE_H
 #define CMSPHERE_H
 
@@ -50,5 +50,17 @@ qboolean	CMS_Clip (const cmsweep_t *sweep, const float *planes, int numsides, do
 // CMS_Clip gives it, with face -1: the plane passes through the contact, its normal from the ball's centre to the
 // sweep's centre there. startout and getout say whether start and end lie farther than sweep->radius from centre
 void		CMS_ClipBall (const cmsweep_t *sweep, const vec3_t centre, cmsclip_t *out);
+
+// the sweep against the capsule of sweep->radius about the segment a..b: out as CMS_ClipBall gives it, a start within
+// the stop margin included (a fraction below 0, the normal from the segment's nearest point to the start). Ends no
+// more than CMH_EPSILON apart: CMS_ClipBall (sweep, a)
+void		CMS_ClipSegment (const cmsweep_t *sweep, const vec3_t a, const vec3_t b, cmsclip_t *out);
+
+// the sweep against the parallelogram corner + s u + t v (s and t from 0 to 1) rounded by sweep->radius: out as
+// CMS_ClipSegment gives it, and the face is tested as an edge or an end is: a start within the radius of it that
+// approaches it is a hit with a fraction below 0. A parallelogram narrower than CMH_EPSILON is its four edges alone;
+// one with a side no longer than that, the segment along its other side
+void		CMS_ClipParallelogram (const cmsweep_t *sweep, const vec3_t corner, const vec3_t u, const vec3_t v,
+						cmsclip_t *out);
 
 #endif

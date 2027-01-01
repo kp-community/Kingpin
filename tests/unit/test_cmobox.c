@@ -29,6 +29,12 @@ See the GNU General Public License for more details.
 //     the box is copied (body_copies_box): axes, mins and maxs as given
 //     a 45 degree yaw (body_yaw_45): a centred and an off-centre box: the bounds of its eight corners, each bound
 //       CMO_Low's along that axis, bit for bit
+//   CMO_SegmentMaxPlanes, CMO_SeparateSegment
+//     the first axis only (separate_segment): a segment of no thickness under identity, 45 degree and quarter-turn
+//       axes, against the cube, the wedge, the bevelled wedge and the spindle: the planes along its axis, then
+//       its cross products with the edge directions, which are CMO_Separate's for the same body's first axis, in
+//       its order, bit for bit; never more planes than CMO_SegmentMaxPlanes, nothing written past the planes or the
+//       scratch; -1 for a brush with no volume and for an open brush; the size formula and its saturation
 //   CMO_Separate
 //     a cube (separate_cube): a box brush of 32: the 6 planes of the box's axes in order at 16, then 12 more, each a
 //       unit axis square to its box axis (grouped by box axis), at 16
@@ -561,6 +567,95 @@ static void test_separate_open (void)
 	TEST_CHECK (r.count == -1);
 }
 
+// CMO_SeparateSegment into regions of the sizes CMO_ScratchDoubles and CMO_SegmentMaxPlanes give, with guards after
+// them; returns the count
+static int separate_segment (const cmobody_t *body, const brush_t *b, cmhplane_t *out)
+{
+	static double	scratch[21 * MAX_SIDES + 18 + GUARD];
+	int		i, count, doubles = CMO_ScratchDoubles (b->numsides), planes = CMO_SegmentMaxPlanes (b->numsides);
+
+	TEST_ASSERT (doubles + GUARD <= (int)(sizeof (scratch) / sizeof (scratch[0])));
+	for (i=0 ; i<doubles + GUARD ; i++)
+		scratch[i] = SENTINEL;
+	for (i=0 ; i<planes + GUARD ; i++)
+		out[i].dist = (float)SENTINEL;
+
+	count = CMO_SeparateSegment (body, b->planes, b->numsides, scratch, out);
+
+	TEST_CHECK (count <= planes);
+	TEST_MSG ("%d planes, at most %d", count, planes);
+	for (i=doubles ; i<doubles + GUARD ; i++)
+		TEST_CHECK (scratch[i] == SENTINEL);
+	for (i=planes ; i<planes + GUARD ; i++)
+		TEST_CHECK (out[i].dist == (float)SENTINEL);
+	return count;
+}
+
+static int same_plane (const cmhplane_t *x, const cmhplane_t *y)
+{
+	return float_to_bits (x->normal[0]) == float_to_bits (y->normal[0])
+		&& float_to_bits (x->normal[1]) == float_to_bits (y->normal[1])
+		&& float_to_bits (x->normal[2]) == float_to_bits (y->normal[2])
+		&& float_to_bits (x->dist) == float_to_bits (y->dist) && x->type == y->type && x->signbits == y->signbits;
+}
+
+// CMO_SeparateSegment's planes are CMO_Separate's for the same body: its first pair, then, after the other two axes'
+// pairs, the first axis's cross products, in order and bit for bit
+static void check_segment_planes (const brush_t *b, const vec3_t axis[3], int which)
+{
+	static const vec3_t	seg_mins = { -8, 0, 0 }, seg_maxs = { 24, 0, 0 };
+	static cmhplane_t	seg[6 + 18 * MAX_SIDES + GUARD];
+	static separated_t	full;
+	cmobody_t			body;
+	int					i, count;
+
+	make_body (&body, axis, seg_mins, seg_maxs);
+	separate (&body, b, &full);
+	count = separate_segment (&body, b, seg);
+	TEST_CHECK (count >= 2 && count <= full.count - 4);
+	TEST_MSG ("brush %d: %d planes of %d", which, count, full.count);
+	for (i=0 ; i<count && i<full.count - 4 ; i++)
+	{
+		TEST_CHECK (same_plane (seg + i, full.out + (i < 2 ? i : i + 4)));
+		TEST_MSG ("brush %d plane %d", which, i);
+	}
+}
+
+static void test_separate_segment (void)
+{
+	static const vec3_t	mins = { -16, -16, -16 }, maxs = { 16, 16, 16 };
+	static const vec3_t	*bodies[] = { identity, yaw45, quarter };
+	static cmhplane_t	out[6 + 18 * MAX_SIDES + GUARD];
+	cmobody_t		body;
+	brush_t			b[5];
+	int				i, j;
+
+	box_brush (b, mins, maxs, -1);
+	wedge_brush (b + 1);
+	wedge_brush (b + 2);
+	add_plane (b + 2, 1, 0, 0, 128);
+	add_plane (b + 2, 0, 0, 1, 96);
+	spindle_brush (b + 3);
+	for (i=0 ; i<4 ; i++)
+		for (j=0 ; j<3 ; j++)
+			check_segment_planes (b + i, bodies[j], i);
+
+	// the cube's: the axis pair, then the two unit directions square to the axis, each both ways
+	make_body (&body, identity, mins, maxs);
+	TEST_CHECK (separate_segment (&body, b, out) == 6);
+
+	box_brush (b + 4, mins, maxs, -1);
+	b[4].planes[3] = 0;
+	b[4].planes[7] = -16;
+	TEST_CHECK (separate_segment (&body, b + 4, out) == -1);
+	box_brush (b + 4, mins, maxs, 5);
+	TEST_CHECK (separate_segment (&body, b + 4, out) == -1);
+
+	TEST_CHECK (CMO_SegmentMaxPlanes (0) == 2 && CMO_SegmentMaxPlanes (6) == 38);
+	TEST_CHECK (CMO_SegmentMaxPlanes (INT32_MAX / 6) == INT32_MAX && CMO_SegmentMaxPlanes (INT32_MAX) == INT32_MAX);
+	TEST_CHECK (CMO_SegmentMaxPlanes (7) <= CMO_MaxPlanes (7));
+}
+
 static void test_separate_limits (void)
 {
 	static const vec3_t	*bodies[] = { identity, quarter, yaw45 };
@@ -636,6 +731,7 @@ TEST_LIST = {
 	{ "separate_spindle", test_separate_spindle },
 	{ "separate_no_volume", test_separate_no_volume },
 	{ "separate_open", test_separate_open },
+	{ "separate_segment", test_separate_segment },
 	{ "separate_limits", test_separate_limits },
 	{ "separate_rounding", test_separate_rounding },
 	{ NULL, NULL }
