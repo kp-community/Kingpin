@@ -407,15 +407,16 @@ static void RMG_EnsureNormals (rmodel_t *rm);
 // The variants an ordinary scene draws (the four lights, shells and the three shadow styles, each with and without the third frame stream) are built at
 // the first model registration, not at the first draw (it was a 0.6-1 ms hitch per variant in the middle of a frame). Others (reflection,
 // specular, props, skin) still build on first use: their keys depend on the entity and its properties.
+static int	rmg_warmed;		// RMG_WarmPrograms has built the common variants for this context
+
 static void RMG_WarmPrograms (void)
 {
-	static int	done;
 	static const int	keys[] = { 0, 1, 2, 3, 4, 5, 6, 7, 1 << RMG_KEY_SHADOW_SHIFT, 2 << RMG_KEY_SHADOW_SHIFT, 3 << RMG_KEY_SHADOW_SHIFT };
 	int			i;
 
-	if (done)
+	if (rmg_warmed)
 		return;
-	done = 1;
+	rmg_warmed = 1;
 	for (i = 0; i < (int)(sizeof(keys) / sizeof(keys[0])); i++)
 	{
 		RMG_Program (keys[i]);
@@ -1062,7 +1063,7 @@ static void RMG_MaterialUniforms (rmg_prog_t *p, const rmg_draw_t *d)
 		GL_BindUnit (3, d->emission_map->texnum);
 }
 
-// the model's property values (the programs that read them are the ones with key bit 12)
+// the model's property values (the programs that read them are the ones with RMG_KEY_PROPS)
 static void RMG_PropsUniforms (rmg_prog_t *p, const rmg_draw_t *d)
 {
 	glprog_t	*gp = &p->prog;
@@ -1288,10 +1289,7 @@ void RMG_DrawRun (const rmodel_t *rm, int first_index, int num_indexes)
 
 void RMG_End (void)
 {
-	rmg_cur.g = NULL;
-	rmg_cur.pbrprog = NULL;
-	rmg_cur.use_tan = 0;
-	rmg_cur.posed = 0;
+	memset (&rmg_cur, 0, sizeof (rmg_cur));
 	GLV_Reset ();
 }
 
@@ -1299,6 +1297,8 @@ void RMG_Shutdown (void)
 {
 	int i;
 
+	memset (&rmg_cur, 0, sizeof (rmg_cur));
+	rmg_warmed = 0;
 	rmg_alpha_cutoff = -1;
 	for (i = 0; i < RMG_NUM_VARIANTS; i++)
 	{

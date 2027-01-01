@@ -1047,6 +1047,7 @@ static void Px_f (const char *listfile, const char *prefix, int fog, int use_glt
 	r_newrefdef.num_dlights = saved_ndl;
 	gldepthmin = saved_dmin;
 	gldepthmax = saved_dmax;
+	GLV_SetTarget (NULL);
 	r_newrefdef.time = saved_time;
 	R_SetGL2D ();
 	free (mosaic);

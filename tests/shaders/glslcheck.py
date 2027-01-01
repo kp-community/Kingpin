@@ -96,7 +96,6 @@ def world_variants(*extra: str) -> tuple[str, ...]:
     return tuple(defines(f"MAX_DLIGHTS {MAX_DLIGHTS}") + e for e in extra)
 
 
-# the model program's options (gl_rmgpu.c, RMG_Key): the light or the shadow, then the flags, each with its key bit
 # gl_rmgpu.c's variant key bits (RMG_KEY_*) and pbr key bits (RMG_PBR_*)
 KEY_LIGHT = 3
 KEY_SHELL = 4

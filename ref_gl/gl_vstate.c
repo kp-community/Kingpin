@@ -60,6 +60,7 @@ static int           want_on[GLA_COUNT];
 static int           legacy_depth;
 static const char   *legacy_where = "";		// the outermost open bracket's call site
 static glvtarget_t   target_gl = { 0, 1, true, false };	// what GLV_SetTarget last put in GL
+static qboolean      target_known;			// false until GLV_SetTarget has applied target_gl to the current context
 static qboolean      target_set;			// a target other than the frame's own is in force
 
 static void Forget_VertexArray (vertexarray_t *va)
@@ -287,11 +288,11 @@ void GLV_SetTarget (const glvtarget_t *t)
 		GLV_FrameTarget (&frame);
 		t = &frame;
 	}
-	if (t->depth_near != target_gl.depth_near || t->depth_far != target_gl.depth_far)
+	if (!target_known || t->depth_near != target_gl.depth_near || t->depth_far != target_gl.depth_far)
 		qglDepthRange (t->depth_near, t->depth_far);
-	if (t->color_write != target_gl.color_write)
+	if (!target_known || t->color_write != target_gl.color_write)
 		qglColorMask (t->color_write, t->color_write, t->color_write, t->color_write);
-	if (t->stencil_once != target_gl.stencil_once)
+	if (!target_known || t->stencil_once != target_gl.stencil_once)
 	{
 		if (t->stencil_once)
 		{
@@ -303,6 +304,7 @@ void GLV_SetTarget (const glvtarget_t *t)
 			qglDisable (GL_STENCIL_TEST);
 	}
 	target_gl = *t;
+	target_known = true;
 }
 
 void GLV_Invalidate (void)
@@ -311,11 +313,14 @@ void GLV_Invalidate (void)
 	Forget_VertexArray (&legacy_va);
 	Forget_VertexArray (&layer_va);
 	memset (want_on, 0, sizeof (want_on));
+	target_known = false;
 	GLP_InvalidateCache ();
 }
 
 void GLV_Shutdown (void)
 {
+	target_known = false;
+	target_set = false;
 	if (!layer_vao)
 		return;
 	if (bound_vao == layer_vao)
@@ -524,7 +529,10 @@ static void Audit_Target (const char *where)
 	Audit_Int (where, "the scissor test", qglIsEnabled (GL_SCISSOR_TEST), GL_FALSE);
 	Current_Target (&want);
 	qglGetBooleanv (GL_COLOR_WRITEMASK, mask);
-	Audit_Int (where, "the colour mask", mask[0] && mask[1] && mask[2] && mask[3], want.color_write);
+	Audit_Int (where, "the colour mask",
+		(!mask[0] == !want.color_write && !mask[1] == !want.color_write
+			&& !mask[2] == !want.color_write && !mask[3] == !want.color_write) ? want.color_write : !want.color_write,
+		want.color_write);
 	qglGetFloatv (GL_DEPTH_RANGE, range);
 	Audit_Float (where, "the depth range's near", range[0], want.depth_near);
 	Audit_Float (where, "the depth range's far", range[1], want.depth_far);

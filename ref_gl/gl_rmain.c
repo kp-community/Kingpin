@@ -775,6 +775,7 @@ void R_DrawEntitiesOnList (void)
 			break;
 		}
 	}
+	R_EntityBracket (&bracket_open, NULL);
 
 	// then the rest, without z writes: listed for R_DrawAlphaSurfaces
 	qglDepthMask (0);
@@ -788,7 +789,6 @@ void R_DrawEntitiesOnList (void)
 		// a host with a longer entity list than ours: the ones past the list are drawn now, in list order
 		if (r_num_transents == MAX_ENTITIES)
 		{
-			R_EntityBracket (&bracket_open, ent);
 			R_DrawTranslucentEntity (ent);
 			continue;
 		}
@@ -808,7 +808,6 @@ void R_DrawEntitiesOnList (void)
 		te->dist = DotProduct (offset, offset);
 	}
 	qglDepthMask (1);		// back to writing
-	R_EntityBracket (&bracket_open, NULL);
 
 	// far to near
 	qsort (r_transents, r_num_transents, sizeof (r_transent_t), R_TransEntCompare);
@@ -1227,8 +1226,7 @@ static void R_Clear (void)
 		qglDepthFunc (GL_LEQUAL);
 	}
 
-	qglDepthRange (gldepthmin, gldepthmax);
-
+	GLV_SetTarget (NULL);
 }
 
 void R_Flash( void )
