@@ -118,6 +118,22 @@ CVARS: dict[str, CvarRow] = {
         "0: no GL face culling: a translucent model shows its back faces",
         SwitchShot("0", "alias", "alias_translucent", ""),
     ),
+    "r_lights": CvarRow("picture", "1", "0: the scene lights are not drawn", SceneProof("lights_models")),
+    "r_light_shadows": CvarRow("picture", "1", "0: the scene lights cast no shadows", SceneProof("lights_shadows")),
+    "r_light_shadowsize": CvarRow(
+        "picture",
+        "1024",
+        "a shadow cell's side in texels: smaller, coarser shadows",
+        SceneProof("lights_many"),
+    ),
+    "r_light_shadowcells": CvarRow(
+        "picture",
+        "8",
+        "the most shadow cells a frame draws; the lights beyond them cast none",
+        SceneProof("lights_many"),
+    ),
+    "r_light_beams": CvarRow("picture", "1", "the beams' brightness; 0: no beams", SceneProof("lights_beams_flares")),
+    "r_light_flares": CvarRow("picture", "1", "0: no flares", SceneProof("lights_beams_flares")),
     "gl_ztrick": CvarRow(
         "diagnostic", "0", "1: the depth range flips every frame; the picture is the same, but post effects are off"
     ),

@@ -68,6 +68,9 @@ COUNTERS = {
     "shader": "n_surfs_via_world_shader",  # surfaces drawn through the world shader
     "shader_entity": "n___of_them_brush_entity_surfs",  # ... of them surfaces of brush entities
     "overlay": "n_map_overlay_surfs_drawn",
+    "light_passes": "n_light_passes",  # the frame's scene light passes (each at most 16 lights and 7 cookies)
+    "sprites": "n_sprites_visited",  # sprite effects alive in the frame
+    "light_cells": "n_light_shadow_cells",  # shadow cells drawn
 }
 # the renderer cuts a path at 127 characters, and the trace file's name with it
 TRACE_FILE = re.compile(r"kplag_ref(\.\w*)?")

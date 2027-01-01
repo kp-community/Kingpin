@@ -208,6 +208,7 @@ def surface_vertex_parts(key: int) -> list[str]:
     parts.append(("model_texcoords_skin.vert", "model_texcoords_reflection.vert")[bool(key & KEY_REFLECTION)])
     if key & KEY_HIGHLIGHT:
         parts.append("model_highlight.vert")
+    parts.append("model_surface_color.vert")
     return parts
 
 
@@ -221,6 +222,7 @@ def surface_fragment_parts(key: int) -> list[str]:
         metal = ("model_metal_constant.frag", "model_metal_texture.frag")[bool(key & KEY_METAL_TEXTURE)]
         environment = ("model_environment_none.frag", "model_environment_map.frag")[bool(key & KEY_ENVIRONMENT)]
         parts += [metal, "model_highlight.frag", environment]
+    parts.append("model_surface_color.frag")
     return parts
 
 
@@ -236,34 +238,76 @@ def model_parts(key: int) -> Parts:
     return (*surface_vertex_parts(key), "model_surface.vert"), (*surface_fragment_parts(key), "model_surface.frag")
 
 
-def model_variants() -> tuple[tuple[str, Parts], ...]:
-    """A set of the program's combinations in which every two options that can go together do at least once: each light
-    with every flag it can take, then greedy picks from the valid combinations. All of them would be a sweep."""
+Combo = tuple[str, frozenset[str]]  # a light or shadow of MODEL_LIGHTS and the flags that are on
+
+
+def pairwise_combos(lights: tuple[str, ...], flags: tuple[str, ...]) -> list[Combo]:
+    """A set of the valid combinations of one of lights and some of flags in which every two options that can go
+    together do at least once: each light with every flag it can take, then greedy picks from the valid combinations.
+    All of them would be a sweep."""
     combos = [
         (light, frozenset(c))
-        for light in MODEL_LIGHTS
-        for n in range(len(MODEL_FLAGS) + 1)
-        for c in itertools.combinations(MODEL_FLAGS, n)
+        for light in lights
+        for n in range(len(flags) + 1)
+        for c in itertools.combinations(flags, n)
         if model_valid(light, frozenset(c))
     ]
 
-    def facts(combo: tuple[str, frozenset[str]]) -> list[tuple[str, bool]]:
+    def facts(combo: Combo) -> list[tuple[str, bool]]:
         light, on = combo
-        return [(light, True)] + [(f, f in on) for f in MODEL_FLAGS]
+        return [(light, True)] + [(f, f in on) for f in flags]
 
-    def pairs(combo: tuple[str, frozenset[str]]) -> set[tuple[tuple[str, bool], tuple[str, bool]]]:
+    def pairs(combo: Combo) -> set[tuple[tuple[str, bool], tuple[str, bool]]]:
         return set(itertools.combinations(facts(combo), 2))
 
     wanted = {pair for c in combos for pair in pairs(c)}
-    chosen = [max((c for c in combos if c[0] == light), key=lambda c: len(c[1])) for light in MODEL_LIGHTS]
+    chosen = [max((c for c in combos if c[0] == light), key=lambda c: len(c[1])) for light in lights]
     for c in chosen:
         wanted -= pairs(c)
     while wanted:
         best = max(combos, key=lambda c: len(pairs(c) & wanted))
         chosen.append(best)
         wanted -= pairs(best)
-    keys = [model_key(light, on) for light, on in chosen]
+    return chosen
+
+
+def model_variants() -> tuple[tuple[str, Parts], ...]:
+    """gl_rmgpu.c's RMG_Program for the surface, shell and shadow kinds, pairwise over the key's options."""
+    keys = [model_key(light, on) for light, on in pairwise_combos(tuple(MODEL_LIGHTS), tuple(MODEL_FLAGS))]
     return tuple((model_defines(key), model_parts(key)) for key in keys)
+
+
+# The options of the model light kind's key (gl_rmgpu.c's RMG_LightKey): those of a lit base draw. No light pass is
+# drawn over a shell, a reflection pass or a planar shadow, so those have no bit.
+LIGHT_PASS_FLAGS = (
+    "HIGHLIGHT",
+    "ENVIRONMENT",
+    "METAL_TEXTURE",
+    "SKIN",
+    "THREE_FRAMES",
+    "PROPS",
+    "DLIGHTS",
+    "GLTF_MATERIAL",
+)
+
+
+def light_pass_parts(key: int) -> Parts:
+    """The light kind over a base draw of surface key key: the surface kind's parts, then the scene lights' parts, then
+    its mains."""
+    return (*surface_vertex_parts(key), "model_light_pass.vert"), (
+        *surface_fragment_parts(key),
+        "scene_lights.frag",
+        "model_scene_lights.frag",
+        "model_light_pass.frag",
+    )
+
+
+def light_pass_variants() -> tuple[tuple[str, Parts], ...]:
+    """The light kind's programs, pairwise over its key's options; its defines are the surface kind's for the same
+    options."""
+    lights = tuple(light for light in MODEL_LIGHTS if light.startswith("LIGHT"))
+    keys = [model_key(light, on) for light, on in pairwise_combos(lights, LIGHT_PASS_FLAGS)]
+    return tuple((model_defines(key), light_pass_parts(key)) for key in keys)
 
 
 def pbr_parts(key: int) -> Parts:
@@ -280,6 +324,7 @@ def pbr_parts(key: int) -> Parts:
         "model_pbr_lights.frag",
         "model_pbr_finish.frag",
         ("model_pbr_occlusion_none.frag", "model_pbr_occlusion_map.frag")[bool(key & PBR_OCCLUSION)],
+        "model_pbr_color.frag",
         "model_pbr.frag",
     ]
     return (*vert, "model_pbr.vert"), tuple(frag)
@@ -294,10 +339,58 @@ def pbr_variants() -> tuple[tuple[str, Parts], ...]:
     )
 
 
+def pbr_light_pass_variants() -> tuple[tuple[str, Parts], ...]:
+    """The pbr light kind: RMG_PbrKey's key, defines and vertex parts; the pbr fragment parts with the scene lights'
+    parts and its own main in place of model_pbr.frag."""
+    lights = ("scene_lights.frag", "model_scene_lights.frag", "model_pbr_light_pass.frag")
+    return tuple((define_lines, (vert, (*frag[:-1], *lights))) for define_lines, (vert, frag) in pbr_variants())
+
+
+# gl_rmgpu.c's depth kind key bits (RMG_DEPTH_*)
+DEPTH_SKIN = 1
+DEPTH_THREE_FRAMES = 2
+DEPTH_GLTF_MATERIAL = 4
+
+
+def depth_parts(key: int) -> Parts:
+    """The depth kind: the position as the other kinds place it, the skin's coordinates and the material's texture
+    coordinate for the alpha mask, then its mains."""
+    surface = (KEY_SKIN if key & DEPTH_SKIN else 0) | (KEY_THREE_FRAMES if key & DEPTH_THREE_FRAMES else 0)
+    gltf = key & DEPTH_GLTF_MATERIAL
+    frag = ["model_texture_transform.frag", "model_material_gltf.frag"] if gltf else ["model_material_plain.frag"]
+    vert = [*position_parts(surface, 0), "model_texcoords_skin.vert"]
+    return (*vert, "model_depth.vert"), (*frag, "model_depth.frag")
+
+
+def depth_variants() -> tuple[tuple[str, Parts], ...]:
+    """The depth kind's programs, every combination its key can give: skin, three frames (not with skin), the glTF
+    material (the base colour texture's transform, for the alpha mask). A skin's palette is its only define."""
+    return tuple(
+        (palette_define(key, DEPTH_SKIN), depth_parts(key))
+        for key in range(8)
+        if not key & DEPTH_SKIN or not key & DEPTH_THREE_FRAMES
+    )
+
+
 def parts_program(name: str, variants: tuple[tuple[str, Parts], ...]) -> Program:
     """A GLSL 3.30 program each of whose variants gives its defines and its part files."""
     define_lines, parts = zip(*variants, strict=True)
     return Program(name, 330, "", "", fog=False, variants=define_lines, parts=parts)
+
+
+WORLD_PAGE_PLACE = "world_page_place.vert"
+WORLD_STYLES_PLACE = "world_styles_place.vert"
+
+
+def world_program(name: str, parts: Parts, *extra: str) -> Program:
+    """A program of gl_rworld.c's rw_progtext: the same part files for each of its variants (world_variants)."""
+    return parts_program(name, tuple((define_lines, parts) for define_lines in world_variants(*extra)))
+
+
+def world_light_parts(place: str, color: str, form: str) -> Parts:
+    """A world light program: the base program's placement and colour, the scene lights' part, the light's form and
+    its main."""
+    return (place, "world_light.vert"), (color, "scene_lights.frag", form, "world_light.frag")
 
 
 PROGRAMS = (
@@ -326,6 +419,9 @@ PROGRAMS = (
     ),
     parts_program("model", model_variants()),
     parts_program("model_pbr", pbr_variants()),
+    parts_program("model_light", light_pass_variants()),
+    parts_program("model_pbr_light", pbr_light_pass_variants()),
+    parts_program("model_depth", depth_variants()),
     Program("overlay_water", 120, "overlay_water.vert", "overlay_water.frag", fog=True, variants=("",)),
     Program("overlay_ripples", 120, "overlay_ripples.vert", "overlay_ripples.frag", fog=True, variants=("",)),
     Program(
@@ -337,22 +433,18 @@ PROGRAMS = (
         variants=relief_variants(),
         fixed=True,
     ),
-    Program(
+    world_program(
         "world",
-        330,
-        "world_page.vert",
-        "world_page.frag",
-        fog=False,
-        variants=world_variants("", defines("WL_PAGE_ONLY 1")),
+        ((WORLD_PAGE_PLACE, "world_page.vert"), ("world_page_color.frag", "world_page.frag")),
+        "",
+        defines("WL_PAGE_ONLY 1"),
     ),
-    Program("world_flat", 330, "world_page.vert", "world_flat.frag", fog=False, variants=world_variants("")),
-    Program(
+    world_program("world_flat", ((WORLD_PAGE_PLACE, "world_page.vert"), ("world_flat.frag",)), ""),
+    world_program(
         "world_styles",
-        330,
-        "world_styles.vert",
-        "world_styles.frag",
-        fog=False,
-        variants=world_variants("", defines("WL_PROPS 1")),
+        ((WORLD_STYLES_PLACE, "world_styles.vert"), ("world_styles_color.frag", "world_styles.frag")),
+        "",
+        defines("WL_PROPS 1"),
     ),
     Program(
         "world_reflect",
@@ -362,8 +454,22 @@ PROGRAMS = (
         fog=False,
         variants=world_variants("", defines("OVER_STYLES 1")),
     ),
-    Program("world_outline", 330, "world_page.vert", "world_outline.frag", fog=False, variants=world_variants("")),
-    Program("world_sky", 330, "world_page.vert", "world_sky.frag", fog=False, variants=world_variants("")),
+    world_program("world_outline", ((WORLD_PAGE_PLACE, "world_page.vert"), ("world_outline.frag",)), ""),
+    world_program("world_sky", ((WORLD_PAGE_PLACE, "world_page.vert"), ("world_sky.frag",)), ""),
+    world_program(
+        "world_light",
+        world_light_parts(WORLD_PAGE_PLACE, "world_page_color.frag", "world_light_form_fixed.frag"),
+        "",
+        defines("WL_PAGE_ONLY 1"),
+    ),
+    world_program(
+        "world_light_styles",
+        world_light_parts(WORLD_STYLES_PLACE, "world_styles_color.frag", "world_light_form_styles.frag"),
+        "",
+        defines("WL_PROPS 1"),
+    ),
+    world_program("world_depth", (("world_depth.vert",), ("world_depth.frag",)), ""),
+    parts_program("light_beam", (("", (("light_beam.vert",), ("scene_lights.frag", "light_beam.frag"))),)),
     Program("selftest", 120, "selftest.vert", "selftest.frag", fog=False, variants=(defines("SELFTEST 1"),)),
     Program("selftest330", 330, "selftest_block.vert", "selftest_block.frag", fog=False, variants=("",)),
     Program("selftest_alpha", 330, "selftest_block.vert", "selftest_alpha.frag", fog=False, variants=("",)),
