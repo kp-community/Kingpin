@@ -22,6 +22,8 @@ See the GNU General Public License for more details.
  *   accepted, connected, level serial= map= open=, class, table, tableset TABLE INDEX VALUE, ready serial=,
  *   layouts L TEXT, layouts L empty             an entry of KP_part_layouts (in place of its tableset line): its text,
  *                                               non-printable bytes as ?
+ *   lights L len= TEXT                          an entry of KP_lights (in place of its tableset line): its length and
+ *                                               as much of its text as a line holds, non-printable bytes as ?
  *   ext name=                                   an extension active on the connection (after connected)
  *   movement name= id=                          a level's movement, when it is not the engine's own (after level)
  *   entered serial=                             a level it entered; stale ready serial= a READY of a level that the
@@ -42,6 +44,8 @@ See the GNU General Public License for more details.
  *                                               are not those of its last shape line (kept as the dir line's are)
  *   layout e= layout=                           an entity whose KP_part_layout is not that of its last layout line (kept
  *                                               as the dir line's are)
+ *   light e= light=                             an entity whose KP_light is not that of its last light line (kept as
+ *                                               the dir line's are)
  *   wide model e= m=, wide part e= part= m=     an entity that appears whose model, or a part's model, is above 255
  *   event sound entity= index= ...              a kp.sound event (its KP_sound values last, when one is not 0);
  *                                               event class= for any other
@@ -257,6 +261,7 @@ typedef struct
 	skdir_t			dir[SK_ENTITIES];	// each entity's direction members as its last dir line gave them
 	skshape_t		shape[SK_ENTITIES];	// each entity's shape members as its last shape line gave them
 	byte			layout[SK_ENTITIES];	// each entity's part layout number as its last layout line gave it
+	byte			light[SK_ENTITIES];		// each entity's light number as its last light line gave it
 	msgk_player_t	player;
 	msgk_row_t		*rows;
 	kpnp_entity		*ents;
@@ -608,6 +613,15 @@ static void HoldEntry (skc_t *k, const msgk_table_t *table, unsigned index)
 		Fault (k, "kp.models entry 255 is set on a level whose models pass 256");
 }
 
+// the line of an entry of KP_lights: its length and as much of its text as the line holds
+static void LightsEntryLine (skc_t *k, unsigned index, const kpnp_span *value)
+{
+	static char	text[SK_LINE - 64];
+
+	Show (text, sizeof(text), value->p, value->n);
+	Logf (k, "lights %u len=%u %s", index, (unsigned)value->n, text);
+}
+
 static void TableSetEvent (skc_t *k, const kpnp_client_event *ev)
 {
 	const char	*name = ev->u.table_set.table.v < SK_TABLES ? k->table_name[ev->u.table_set.table.v] : "";
@@ -619,6 +633,11 @@ static void TableSetEvent (skc_t *k, const kpnp_client_event *ev)
 	{
 		Show (text, sizeof(text), ev->u.table_set.value.p, ev->u.table_set.value.n);
 		Logf (k, "layouts %u %s", index, text[0] ? text : "empty");
+		return;
+	}
+	if (table && table->table == MSGK_T_LIGHTS)
+	{
+		LightsEntryLine (k, index, &ev->u.table_set.value);
 		return;
 	}
 	Show (value, sizeof(value), ev->u.table_set.value.p, ev->u.table_set.value.n);
@@ -735,6 +754,15 @@ static void LayoutLine (skc_t *k, unsigned number, const msgk_entity_t *row)
 	Logf (k, "layout e=%u layout=%u", number, (unsigned)row->part_layout);
 }
 
+// a line for an entity whose light number is not that of its last line
+static void LightLine (skc_t *k, unsigned number, const msgk_entity_t *row)
+{
+	if (k->light[number] == row->light)
+		return;
+	k->light[number] = row->light;
+	Logf (k, "light e=%u light=%u", number, (unsigned)row->light);
+}
+
 // the entities a snapshot holds, against the ones the last held: the line for each that came and went, and one for the
 // snapshot
 static void SnapshotLine (skc_t *k, const kpnp_client_event *ev, const kpnp_rows_out *out)
@@ -770,6 +798,7 @@ static void SnapshotLine (skc_t *k, const kpnp_client_event *ev, const kpnp_rows
 		DirectionLine (k, number, &row);
 		ShapeLine (k, number, &row);
 		LayoutLine (k, number, &row);
+		LightLine (k, number, &row);
 		if (i < SK_SHOWN)
 			Append (shown, sizeof(shown), &n, " %u:m%df%d@%.3f,%.3f,%.3f", number, row.s.modelindex, row.s.frame,
 				row.s.origin[0], row.s.origin[1], row.s.origin[2]);

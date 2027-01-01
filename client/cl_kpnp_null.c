@@ -14,7 +14,7 @@ See the GNU General Public License for more details.
 */
 /*
 cl_kpnp_null.c: the client's KPNP calls in a build without the KPNP client: no connect word is sent, every connection is
-a protocol 32 connection, there is no cl_kpnp setting, and no level has part layouts.
+a protocol 32 connection, there is no cl_kpnp setting, and no level has part layouts or light numbers.
 */
 #include "client.h"
 
@@ -45,6 +45,11 @@ void CL_KpnpFrame (void)
 qboolean CL_KpnpActive (void)
 {
 	return false;
+}
+
+int CL_KpnpJuniorsDeclared (void)
+{
+	return 0;
 }
 
 qboolean CL_KpnpEntered (void)
@@ -79,6 +84,12 @@ void CL_KpnpDisconnect (void)
 }
 
 const partgroup_t *CL_PartLayout (int layout, int *count)
+{
+	*count = 0;
+	return NULL;
+}
+
+const kplight_t *CL_LightNumber (int number, int *count)
 {
 	*count = 0;
 	return NULL;

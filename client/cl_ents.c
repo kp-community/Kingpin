@@ -24,6 +24,8 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "client.h"
 #include "../qcommon/movelevel.h"
 #include "cl_animcore.h"
+#include "cl_juniors.h"
+#include "cl_lightcore.h"
 
 /* Data of this file */
 vec3_t	flame2_muzzle_mins = {-2, -2, -4};
@@ -40,6 +42,7 @@ vec3_t	flame_junc_maxs = {16, 16, 16};
 float	cl_lerp_move;
 centdir_t	cl_entdirs[MAX_EDICTS];
 byte		cl_entlayouts[MAX_EDICTS];
+byte		cl_entlights[MAX_EDICTS];
 static int	cl_parsed_msec = 100;	// cls.frame_msec at the last frame parsed (CL_ParseFrame)
 
 int		wobble_kick_time = -999;
@@ -330,31 +333,16 @@ int CL_ParseEntityBits (unsigned *bits)
 ==================
 CL_SetModelLighting
 
-An entity's lights from their bits on the wire (MSG_ModelLightingBits), from
-the junior light table
+An entity's lights from their bits on the wire (MSG_ModelLightingBits), taken
+from the junior lights. Over KPNP the list ends at a light past the entries the
+level declared for kp.juniors; protocol 32 reads any slot of the table, as the
+original game does. A slot not set yet is cleared at each level
 ==================
 */
 void CL_SetModelLighting (entity_state_t *s, unsigned lightbits)
 {
-	int		i, shift, idx;
-
-	s->model_lighting.num_dir_lights = 0;
-	for (i=0, shift=0 ; shift<30 ; i++, shift+=10)
-	{
-		idx = (int)((0x3ff << shift) & lightbits) >> shift;
-		if (!idx)
-			return;
-		idx--;
-		if (idx >= MAX_JUNIOR_STRINGS)
-			return;		// no such light: the list ends here
-
-		s->model_lighting.light_indexes[i] = idx;
-		VectorCopy (cl_junior_pool[idx].org, s->model_lighting.light_orgs[i]);
-		VectorCopy (cl_junior_pool[idx].color, s->model_lighting.light_colors[i]);
-		s->model_lighting.light_intensities[i] = cl_junior_pool[idx].intensity;
-		s->model_lighting.light_styles[i] = cl_junior_pool[idx].style;
-		s->model_lighting.num_dir_lights++;
-	}
+	CL_JuniorLighting (&s->model_lighting, lightbits, cl_junior_pool,
+		CL_KpnpActive () ? CL_KpnpJuniorsDeclared () : MAX_JUNIOR_STRINGS);
 }
 
 /*
@@ -577,9 +565,9 @@ static qboolean CL_LerpBroken (const centity_t *ent, const entity_state_t *state
 ==================
 CL_EntityLink
 
-Makes an entity's state of the current frame its current state, and the direction and the
-part layout number of extras (NULL: none) its current ones. continued: lerp from the state it
-had, even across dropped frames
+Makes an entity's state of the current frame its current state, and the direction, the part
+layout number and the light number of extras (NULL: none) its current ones. continued: lerp
+from the state it had, even across dropped frames
 ==================
 */
 static void CL_EntityLink (int number, const entity_state_t *state, const entextras_t *extras, qboolean continued)
@@ -627,6 +615,7 @@ static void CL_EntityLink (int number, const entity_state_t *state, const entext
 	ent->current = *state;
 	dirs->current = extras->dir;
 	cl_entlayouts[number] = (byte)extras->layout;
+	cl_entlights[number] = (byte)extras->light;
 }
 
 /*
@@ -2321,6 +2310,91 @@ static void CL_AddEntityFlames (entity_t *ent, entity_state_t *s1)
 	}
 }
 
+// where part (a KL_ATTACH_PART number) of ent is drawn; ent is the entity CL_PartDrawBegin began
+static void CL_PartFrame (const entity_t *ent, int part, vec3_t origin, vec3_t angles)
+{
+	static const int	scene_part[KL_MAX_PART + 1] =
+		{0, 1, 2, 3, 4, 5, 6, 7, KP_SCENE_PART_WHOLE, KP_SCENE_PART_ATTACHED};
+	entity_t			posed;
+
+	CL_PartPose (ent, scene_part[part], PART_SITE_OWN, &posed);
+	VectorCopy (posed.origin, origin);
+	VectorCopy (posed.angles, angles);
+}
+
+// the frame the lights of entity s1 hang from, drawn as ent (CL_PartDrawBegin has begun it). in_view: the view is from
+// the entity's eye
+static void CL_EntityLightFrame (const entity_state_t *s1, const entity_t *ent, qboolean in_view,
+	cllightframe_t *frame)
+{
+	int		part;
+
+	memset (frame, 0, sizeof(*frame));
+	VectorCopy (ent->origin, frame->origin);
+	VectorCopy (ent->angles, frame->angles);
+	frame->scale = ent->scale;
+	frame->has_direction = CL_DrawnDirection (s1->number, frame->direction);
+	for (part = 0; part <= (int)KL_MAX_PART; part++)
+		CL_PartFrame (ent, part, frame->part_origin[part], frame->part_angles[part]);
+	frame->in_view = in_view;
+	if (in_view)
+	{
+		VectorCopy (cl.refdef.vieworg, frame->view_origin);
+		VectorCopy (cl.refdef.viewangles, frame->view_angles);
+	}
+	frame->left_handed = (int)hand->value == 1;
+}
+
+// the lights entity s1 carries (cl_entlights), drawn as ent; in_view as CL_EntityLightFrame's
+static void CL_AddLightsAsDrawn (const entity_state_t *s1, const entity_t *ent, qboolean in_view)
+{
+	cllightframe_t	frame;
+
+	CL_EntityLightFrame (s1, ent, in_view, &frame);
+	CL_AddEntityLights (s1->number, cl_entlights[s1->number], &frame);
+}
+
+// begins drawing entity s1 as ent: lays out its models, adds the flames of an entity other than the client's own, and
+// adds the lights it carries
+static void CL_EntityDrawBegin (entity_state_t *s1, entity_t *ent)
+{
+	CL_PartDrawBegin (s1, ent);
+	if (s1->number != cl.playernum+1)
+		CL_AddEntityFlames (ent, s1);
+	if (cl_entlights[s1->number])
+		CL_AddLightsAsDrawn (s1, ent, false);
+}
+
+// the client's own entity in first person, whose lights wait for this scene's view (s1 NULL: none)
+static struct
+{
+	const entity_state_t	*s1;
+	entity_t				ent;
+} cl_ownlights;
+
+// the client's own entity s1, drawn as ent and not shown in first person: kept when it carries lights, which
+// CL_AddViewLights adds once the view is known
+static void CL_OwnLightsKeep (const entity_state_t *s1, const entity_t *ent)
+{
+	if (!cl_entlights[s1->number])
+		return;
+	cl_ownlights.s1 = s1;
+	cl_ownlights.ent = *ent;
+}
+
+// the lights that need this scene's view (CL_CalcViewValues has set it): those of the client's own entity kept by
+// CL_OwnLightsKeep, then the map's, which the view's PVS culls
+static void CL_AddViewLights (void)
+{
+	if (cl_ownlights.s1)
+	{
+		CL_PartDrawBegin (cl_ownlights.s1, &cl_ownlights.ent);
+		CL_AddLightsAsDrawn (cl_ownlights.s1, &cl_ownlights.ent, true);
+		cl_ownlights.s1 = NULL;
+	}
+	CL_AddMapLights ();
+}
+
 /*
 ===============
 CL_AddPacketEntities
@@ -2704,13 +2778,12 @@ void CL_AddPacketEntities (frame_t *frame)
 					V_AddLight (ent.origin, 225, 1.0, 0.1, 0.1);
 				else if (effects & EF_FLAG2)
 					V_AddLight (ent.origin, 225, 0.1, 0.1, 1.0);
+				CL_OwnLightsKeep (s1, &ent);
 				continue;
 			}
 		}
 
-		CL_PartDrawBegin (s1, &ent);
-		if (s1->number != cl.playernum+1)
-			CL_AddEntityFlames (&ent, s1);
+		CL_EntityDrawBegin (s1, &ent);
 
 		// the animation layer: this entity's request, if its first model declares a table; every model it submits below shares it
 		ent.anim = 0;
@@ -3360,13 +3433,14 @@ void CL_AddEntities (void)
 
 	module_predicted = CL_ModulePredicts ();
 	V_SceneAssembling ();
+	CL_AddLightStyles ();
 	CL_AddPacketEntities (&cl.frame);
 	CL_AddTEnts ();
 	CL_AddParticles ();
 	CL_AddParticles2 ();	/* second particle list */
 	CL_AddDLights ();
-	CL_AddLightStyles ();
 	CL_CalcViewValues ();
+	CL_AddViewLights ();
 }
 
 

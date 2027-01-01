@@ -25,6 +25,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include "cl_xdl.h"
 #include "cl_sys.h"
 #include "cl_files.h"
+#include "cl_juniors.h"
 #include "../qcommon/dlnames.h"
 #include "../qcommon/msg_tent.h"
 
@@ -1933,30 +1934,23 @@ static void CL_UpdateConfigString (const char *s, int i, int skinlen)
 	}
 	else if (i >= CS_LIGHTFLARES && i < CS_LIGHTFLARES+MAX_LIGHTFLARES)
 	{
-		cl_num_lightflares = i - CS_LIGHTFLARES;
-		k = cl_num_lightflares;
+		k = i - CS_LIGHTFLARES;
 		memset (&cl_lightflare_pool[k], 0, sizeof(cl_lightflare_pool[k]));	// a short string leaves the missing values 0
 		p = q = 0;
 		sscanf (s, "%i %i %f %f %f %f", &p, &q, &cl_lightflare_pool[k].pos[0], &cl_lightflare_pool[k].pos[1], &cl_lightflare_pool[k].pos[2], &cl_lightflare_pool[k].size);
 		cl_lightflare_pool[k].flags = (byte)p;
 		cl_lightflare_pool[k].type = (char)q;
-		cl_num_lightflares++;
+		// protocol 32 sends the flares in order, so the one set last ends the list. KPNP can set an entry again, which
+		// must not drop the ones after it
+		if (!CL_KpnpActive () || cl_num_lightflares < k + 1)
+			cl_num_lightflares = k + 1;
 	}
 	else if (i >= CS_JUNIORS && i < CS_JUNIORS+MAX_JUNIOR_STRINGS)
 	{
-		if (cl_num_juniors >= MAX_JUNIOR_STRINGS)
-		{
+		// protocol 32 numbers the junior lights in the order they arrive, KPNP by their entries
+		k = CL_KpnpActive () ? i - CS_JUNIORS : cl_num_juniors;
+		if (!CL_JuniorStore (cl_junior_pool, &cl_num_juniors, k, s))
 			Com_Printf ("WARNING: junior light configstring %i ignored, the table is full\n", i);
-			return;
-		}
-		k = cl_num_juniors;
-		memset (&cl_junior_pool[k], 0, sizeof(cl_junior_pool[k]));	// a short string leaves the missing values 0
-		p = q = 0;
-		sscanf (s, "%f %f %f %f %f %f %i %i", &cl_junior_pool[k].org[0], &cl_junior_pool[k].org[1], &cl_junior_pool[k].org[2], &cl_junior_pool[k].color[0], &cl_junior_pool[k].color[1], &cl_junior_pool[k].color[2], &p, &q);
-		k = cl_num_juniors;
-		cl_junior_pool[k].intensity = (float)p;
-		cl_junior_pool[k].style = (byte)q;
-		cl_num_juniors++;
 	}
 }
 

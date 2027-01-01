@@ -28,10 +28,10 @@ static kpnp_entity		svk_visible[MAX_EDICTS];	// a client's view, while its snaps
 // the frame number of the newest tick stored in this level, -1 for none
 static int				svk_last_tick;
 
-// the level's classes declare parts.wide (a model table past protocol 32's): every row stages its parts that way
-static qboolean			svk_wideparts;
+// the entries of the level's resource tables, which every row's indexes are staged within
+static int				svk_sizes[RT_NUM];
 // the level's entity class declares the entity extension's fields (the game library looked it up): every row stages
-// its entity's direction, shape and layout number
+// its entity's direction, shape, layout number and light number
 static qboolean			svk_entity_fields;
 
 // what a result of the level has told the console so far: each is said once a level
@@ -44,7 +44,9 @@ enum
 	SVK_TOLD_SNAP_NOMEM = 16,
 	SVK_TOLD_SNAP_BUG = 32,
 	SVK_TOLD_STRING = 64,
-	SVK_TOLD_LAYOUT = 128
+	SVK_TOLD_LAYOUT = 128,
+	SVK_TOLD_LIGHT = 256,
+	SVK_TOLD_INDEX = 512
 };
 static unsigned			svk_told;
 
@@ -55,6 +57,14 @@ static qboolean SVK_FirstTime (unsigned what)
 		return false;
 	svk_told |= what;
 	return true;
+}
+
+// says that who (an entity, a player) named a model or a sound outside the level's tables; callers print it once a
+// level
+static void SVK_TellIndex (const char *who)
+{
+	Com_Printf ("KPNP: %s names a model or a sound outside the level's tables: KPNP clients are sent none in its "
+		"place\n", who);
 }
 
 // what SV_BuildClientFrame sends of an entity before it looks at a viewer
@@ -71,13 +81,19 @@ static qboolean SVK_HasBaseline (const entity_state_t *s)
 	return s->modelindex || s->effects || s->sound;
 }
 
+// the bytes of value that SVK_SetValue gives table t: a value over the table's length is given as one byte more
+static size_t SVK_ValueLength (const msgk_table_t *t, const char *value)
+{
+	const char	*end = memchr (value, 0, (size_t)t->length + 1);
+
+	return end ? (size_t)(end - value) : (size_t)t->length + 1;
+}
+
 // sets one entry of table t to value; the library refuses a value longer than the table's length
 static kpnp_result SVK_SetValue (kpnp_server *svk, const msgk_table_t *t, int entry, const char *value)
 {
-	const char	*end = memchr (value, 0, (size_t)t->length + 1);	// a value over the table's length is given as one byte more
-
 	return kpnp_server_table_set (svk, kpnp_table_id_of (t->table), kpnp_table_ix_of ((uint32_t)entry),
-		kpnp_span_of (value, end ? (size_t)(end - value) : (size_t)t->length + 1));
+		kpnp_span_of (value, SVK_ValueLength (t, value)));
 }
 
 // the configuration string index as its table's entry; KPNP_EMPTY for a string of no table
@@ -145,6 +161,32 @@ static kpnp_result SVK_DeclareStrings (kpnp_server *svk, int *count)
 	return SVK_DeclareWide (svk, count);
 }
 
+// the stream 0 bytes of the TABLESETs SVK_DeclareStrings sends
+static int64_t SVK_StringsBytes (void)
+{
+	const msgk_table_t	*t;
+	const char			*value;
+	int64_t				bytes = 0;
+	int					i, entry, r;
+
+	for (i = 0; i < MAX_CONFIGSTRINGS; i++)
+	{
+		t = sv.configstrings[i][0] ? MSG_KpnpTableOf (i, &entry) : NULL;
+		value = !t ? NULL : t->rt ? SV_TableName (t->rt, entry) : sv.configstrings[i];
+		if (value)
+			bytes += MSG_KpnpTableSetBytes (t->table, (uint32_t)entry, (int64_t)SVK_ValueLength (t, value));
+	}
+	for (r = RT_MODELS; r < RT_NUM; r++)
+		for (i = RT_ClassicSize ((restable_t)r); i < SV_TableSize ((restable_t)r); i++)
+		{
+			value = SV_TableName ((restable_t)r, i);
+			t = SVK_ResourceTable ((restable_t)r);
+			if (value[0] && t)
+				bytes += MSG_KpnpTableSetBytes (t->table, (uint32_t)i, (int64_t)SVK_ValueLength (t, value));
+		}
+	return bytes;
+}
+
 // sets each defined layout's entry of KP_part_layouts to its text, and counts those set in count. An entry that cannot
 // be set is reported once: its layout's entities are drawn as with none, and the level is still served
 static void SVK_DeclareLayouts (kpnp_server *svk, int *count)
@@ -169,6 +211,37 @@ static void SVK_DeclareLayouts (kpnp_server *svk, int *count)
 	}
 }
 
+// sets each defined light number's entry of KP_lights to its lights' text, and counts those set in count. An entry that
+// cannot be set is reported once: its number's entities show no lights, and the level is still served
+static void SVK_DeclareLights (kpnp_server *svk, int *count)
+{
+	const msgk_table_t	*table = MSG_KpnpTableNamed ("KP_lights");
+	const kplight_t		*lights;
+	char				*text;
+	int					light, n, length;
+	int					size = SV_EntityLightLongest () + 1, entries = SV_EntityLightEntries ();
+	kpnp_result			r;
+
+	if (!entries)
+		return;
+	text = Z_Malloc (size);
+	for (light = 1; light < entries; light++)
+	{
+		lights = SV_EntityLights (light, &n);
+		length = lights ? KL_Text (lights, n, text, (size_t)size) : 0;
+		if (!length)
+			continue;
+		r = kpnp_server_table_set (svk, kpnp_table_id_of (table->table), kpnp_table_ix_of ((uint32_t)light),
+			kpnp_span_of (text, (size_t)length));
+		if (r == KPNP_OK)
+			(*count)++;
+		else if (SVK_FirstTime (SVK_TOLD_LIGHT))
+			Com_Printf ("KPNP: entry %i of %s could not be set (%d): KPNP clients show no lights for it\n", light,
+				table->name, r);
+	}
+	Z_Free (text);
+}
+
 static kpnp_result SVK_DeclareBaselines (kpnp_server *svk, int *count)
 {
 	msgk_entity_t	row;
@@ -179,7 +252,8 @@ static kpnp_result SVK_DeclareBaselines (kpnp_server *svk, int *count)
 	{
 		if (!SVK_HasBaseline (&sv.baselines[e]))
 			continue;
-		MSG_KpnpEntityRow (&row, &sv.baselines[e], svk_wideparts);
+		if (MSG_KpnpEntityRow (&row, &sv.baselines[e], svk_sizes) && SVK_FirstTime (SVK_TOLD_INDEX))
+			SVK_TellIndex (va ("entity %d", e));
 		r = kpnp_server_baseline (svk, kpnp_entity_of ((uint32_t)e), kpnp_class_id_of (MSGK_ENTITY), &row);
 		if (r != KPNP_OK)
 			return r;
@@ -215,16 +289,48 @@ static void SVK_TableSizes (int sizes[RT_NUM])
 		sizes[t] = SV_TableSize ((restable_t)t);
 }
 
+// the LEVEL message, the classes and READY at their largest, framed: under 4,500 bytes with every optional field
+#define	SVK_LEVEL_RESERVE	5120
+
+_Static_assert (KPNP_VERSION_MAJOR == 0 && KPNP_VERSION_MINOR == 4, "KPNP_LIB_ENTRY_MOST and KPNP_LIB_LEVEL_MOST are "
+	"libkpnp 0.4's: set them for this libkpnp");
+
+int64_t SV_KpnpLevelBytes (int light, int length)
+{
+	const kpnp_table_desc	*tables;
+	size_t					num_tables, i;
+	int						sizes[RT_NUM], l, n, entries = 0, longest = 0, layouts = SV_PartLayoutEntries ();
+	int64_t					bytes = SVK_LEVEL_RESERVE + SVK_StringsBytes ();
+
+	for (l = 1; l <= KL_MAX_NUMBER; l++)
+	{
+		n = l == light ? length : SV_EntityLightLength (l);
+		if (!n)
+			continue;
+		bytes += MSG_KpnpTableSetBytes (MSGK_T_LIGHTS, (uint32_t)l, n);
+		entries = l + 1;
+		longest = n > longest ? n : longest;
+	}
+	for (l = 1; l < layouts; l++)
+		if (SV_PartLayout (l, &n))
+			bytes += MSG_KpnpTableSetBytes (MSGK_T_PART_LAYOUTS, (uint32_t)l, (int64_t)n * PL_GROUP_TEXT);
+	SVK_TableSizes (sizes);
+	tables = MSG_KpnpTableDescs (sizes, &(msgk_extra_sizes_t){layouts, entries, longest}, &num_tables);
+	for (i = 0; i < num_tables; i++)
+		bytes += MSG_KpnpTableDefBytes (&tables[i]);
+	return bytes;
+}
+
 // what the level's classes declare beyond protocol 32's fields, as MSGK_DECLARE_* flags, kept for the level's rows:
 // parts.wide for a model table past protocol 32's, every group of the entity extension's fields once the game
 // library has looked it up, kp.sound's KP_sound fields once it has looked KP_DRAFT_SOUND_1 up, and the two HUD classes
 // once it has looked KP_DRAFT_HUD_1 up
 static int SVK_DeclareFlags (const int sizes[RT_NUM])
 {
-	svk_wideparts = sizes[RT_MODELS] > MAX_MODELS;
 	svk_entity_fields = SV_EntityUsed ();
-	return (svk_wideparts ? MSGK_DECLARE_WIDEPARTS : 0)
-		| (svk_entity_fields ? MSGK_DECLARE_DIRECTION | MSGK_DECLARE_SHAPE | MSGK_DECLARE_LAYOUT : 0)
+	return (sizes[RT_MODELS] > MAX_MODELS ? MSGK_DECLARE_WIDEPARTS : 0)
+		| (svk_entity_fields ? MSGK_DECLARE_DIRECTION | MSGK_DECLARE_SHAPE | MSGK_DECLARE_LAYOUT | MSGK_DECLARE_LIGHT
+			: 0)
 		| (SV_SoundUsed () ? MSGK_DECLARE_SOUND : 0)
 		| (SV_HudUsed () ? MSGK_DECLARE_HUD : 0);
 }
@@ -234,7 +340,8 @@ kpnp_result SV_KpnpDeclare (kpnp_server *svk, msgk_level_log_t *decl)
 	const kpnp_table_desc	*tables;
 	const kpnp_class_desc	*classes;
 	size_t					num_tables, num_classes;
-	int						numvalues, numstate, sizes[RT_NUM], declare;
+	int						numvalues, numstate, declare;
+	msgk_extra_sizes_t		extra = {SV_PartLayoutEntries (), SV_EntityLightEntries (), SV_EntityLightLongest ()};
 	kpnp_result				r;
 
 	svk_last_tick = -1;
@@ -245,10 +352,10 @@ kpnp_result SV_KpnpDeclare (kpnp_server *svk, msgk_level_log_t *decl)
 		return KPNP_E_LIMIT;
 
 	// the tables first: the classes' index fields name them (7.2)
-	SVK_TableSizes (sizes);
-	tables = MSG_KpnpTableDescs (sizes, SV_PartLayoutEntries (), &num_tables);
+	SVK_TableSizes (svk_sizes);
+	tables = MSG_KpnpTableDescs (svk_sizes, &extra, &num_tables);
 	Movelevel_ServerRecords (&numvalues, &numstate);
-	declare = SVK_DeclareFlags (sizes);
+	declare = SVK_DeclareFlags (svk_sizes);
 	decl->hud = (declare & MSGK_DECLARE_HUD) != 0;
 	classes = MSG_KpnpClasses (numvalues, numstate, declare, &num_classes);
 	r = kpnp_server_tables (svk, tables, num_tables);
@@ -260,7 +367,10 @@ kpnp_result SV_KpnpDeclare (kpnp_server *svk, msgk_level_log_t *decl)
 		r = SVK_DeclareStrings (svk, &decl->entries);
 	}
 	if (r == KPNP_OK)
+	{
 		SVK_DeclareLayouts (svk, &decl->entries);
+		SVK_DeclareLights (svk, &decl->entries);
+	}
 	if (r == KPNP_OK)
 		r = SVK_DeclareBaselines (svk, &decl->baselines);
 	decl->tables = (int)num_tables;
@@ -301,20 +411,22 @@ static void SVK_StageShape (msgk_entity_t *row, const edict_t *ent)
 		MSG_KpnpShapeRow (row, shape->kind, shape->mins, shape->maxs);
 }
 
-// entity e's row of the world: its state, and its direction, its shape and its layout number on a level that declares
-// them
+// entity e's row of the world: its state, and its direction, its shape, its layout number and its light number on a
+// level that declares them
 static void SVK_StageEntity (int e, const edict_t *ent)
 {
 	float		angles[2];
 	qboolean	set;
 
-	MSG_KpnpEntityRow (&svk_world[e], &ent->s, svk_wideparts);
+	if (MSG_KpnpEntityRow (&svk_world[e], &ent->s, svk_sizes) && SVK_FirstTime (SVK_TOLD_INDEX))
+		SVK_TellIndex (va ("entity %d", e));
 	if (!svk_entity_fields)
 		return;
 	set = SV_EntityDirection (e, angles);
 	MSG_KpnpDirectionRow (&svk_world[e], set, angles);
 	SVK_StageShape (&svk_world[e], ent);
 	svk_world[e].part_layout = (byte)SV_EntityPartLayout (e);
+	svk_world[e].light = (byte)SV_EntityLight (e);
 }
 
 // the rows and classes of the world: an entity with nothing to show is not in it
@@ -421,7 +533,8 @@ static void SVK_SnapshotResult (kpnp_result r, const client_t *cl)
 // input_applied is (the words as the frame's movement type reads them); the slot is read, never written
 static void SVK_PlayerRow (const client_t *cl, const client_frame_t *frame, msgk_player_t *player)
 {
-	MSG_KpnpPlayerRow (player, &frame->ps, &frame->pmw, svk_wideparts);
+	if (MSG_KpnpPlayerRow (player, &frame->ps, &frame->pmw, svk_sizes) && SVK_FirstTime (SVK_TOLD_INDEX))
+		SVK_TellIndex (va ("the player %s", cl->name));
 	memcpy (player->movevalues, cl->movevalues, sizeof(player->movevalues));
 	Movelevel_StateWords (&cl->movestate, frame->ps.pmove.pm_type, player->movestate);
 }

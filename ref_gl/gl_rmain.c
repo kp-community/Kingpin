@@ -1550,6 +1550,7 @@ void R_RenderFrame (refdef_t *refdef)
 	GLQ_Flush ();		// the quads queued before the view are drawn first
 	R_RenderView( refdef );
 	RM_PoseFrameEnd ();
+	RL_FrameEnd ();
 	PROF_BEGIN (PROF_LIGHTLEVEL_2D);
 	R_SetLightLevel ();
 	R_SetGL2D ();
@@ -1978,6 +1979,7 @@ void R_Shutdown (void)
 	RMG_Shutdown ();
 	RM_DrawShutdown ();
 	RM_PoseShutdown ();
+	RL_Shutdown ();
 	RW_Shutdown ();
 	LM_Shutdown ();
 	REFL_Shutdown ();
@@ -2375,6 +2377,7 @@ static void R_FillExports (refexport_t *exports)
 	exports->SetModelPoseBinding = R_SetModelPoseBinding;
 	exports->ModelPosePoints = R_ModelPosePoints;
 	exports->RegisterImageRGBA = GL_RegisterImageRGBA;
+	exports->SetLights = R_SetLights;
 
 	Swap_Init ();
 	memset (spr_lists, 0, sizeof(spr_lists));

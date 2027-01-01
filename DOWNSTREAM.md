@@ -39,7 +39,7 @@ Each point, once offered, is listed here with its public header, whose comment i
 
 | Extension point | Header | Macro | What it is for |
 |---|---|---|---|
-| Frame events | `client/kpframe.h` | `KP_HAVE_FRAME_EVENTS` | A module is called while the client builds a scene, draws the view and finishes a frame: to add to, read, change and hide the scene's entries, to draw in two dimensions, to do its own work once a frame. |
+| Frame events | `client/kpframe.h` | `KP_HAVE_FRAME_EVENTS` | A module is called while the client builds a scene, draws the view and finishes a frame: to add to, read, change and hide the scene's entries and lights, to draw in two dimensions, to do its own work once a frame. |
 | Screen layers | `client/kpscreen.h` | `KP_HAVE_SCREEN_LAYERS` | A module's layer is pushed on the engine's menu stack, as upstream's menus are: it draws in two dimensions and takes the keys, characters and mouse while it is on top (with `KP_LAYER_GAME`, only the keys it accepts). A module can also add a line to the Options menu that pushes its layer, and a line to Customize Controls for one of its commands. |
 | Asset sources | `qcommon/kpassets.h` | `KP_HAVE_ASSET_SOURCES` | A module puts sources of its own into the list the engine asks for the files it reads by name (`FS_LoadFile` and the other by-name lookups; not listings, the game library's search and reads, or links; streamed opens ask the list's folders and packs but not a module's own sources), and moves the list's entries, and has the list assembled again when something on its side changes: assets supplied from memory or made from other sources, and folders and pack files it names, read by upstream's own code. The module declares the origin of what it supplies (what a server could have sent, or local), and moving a source changes no origin. |
 | Entity pose data | `client/kppose.h` | `KP_HAVE_ENTITY_POSE_DATA` | A module supplies the pose of a model for scene entries during the scene events, in place of the pose from their animation frames; the renderer checks it against the model and draws the entries with it in every pass. The renderer's `ModelPosePoints` gives the model as a frame shows it, and also where its pieces join: pairs of pieces and the centre of their seam at the frame asked, within the model and with the other models of the body the caller names in `with`; a model it cannot use gives no joins. |
@@ -273,3 +273,28 @@ image, and made again in place under the same handle, with the new size and flag
 The pixels are brightened as a file of the same kind is, unless `RIMG_EXACT` is set: then each texel is the pixel
 given, at the image's own size, for colour tables, masks and noise a post pass reads. An `RIMG_EXACT` image is filtered
 linearly, and an `RIMG_NEAREST` image is not filtered (a sample is the nearest texel), whatever `gl_texturemode` is.
+
+Frame events, the scene's lights (additions to `client/kpframe.h`, covered by `KP_HAVE_FRAME_EVENTS`):
+`KP_SceneAddLight`, `KP_SceneLightCount`, `KP_SceneLight` and `KP_SceneLightHide` add, read, change and hide the scene's
+lights in SceneAssembling and SceneAssembled, as the entity calls do the scene's entries, with the info record
+`kpscenelight_t`, `KPSCENELIGHT_INIT` and `KP_SCENE_LIGHT_MAP`, `_SERVER` and `_MODULE` for where a light came from. A
+light is an `rlight_t` (`ref_gl/rlights.h`, which `client/client.h` includes) with its origin and axes in the world, and
+its cookie from the current renderer. The lights follow the entries' rules with these differences: the client's lights
+are those the server's entities carry, then the map's (its `kp_light` entities); the client sets no limit on them; after
+SceneAssembled the hidden ones are taken out and the rest sorted nearest the view first; a light's information is always
+recorded; and a light a module leaves with a value outside `rlights.h`'s rules is left out by the renderer, with one line
+at the developer level for each reason, while the scene's other lights are drawn. The player's own entity is not in the
+entries in first person, but the lights it carries are in the lights. A light's `light` and `index` came from a server,
+and every value of a light the client added came from a server, a demo or the map. `KP_SceneLightsDrawn`, at any time,
+says whether the renderer said of the last scene the client sent that it draws the scene's lights. This release's
+renderer keeps the lights and draws none, so it gives 0.
+
+The extended renderer table gains `SetLights` (`ref_gl/ref_ex.h`, appended after `RegisterImageRGBA`, frozen from the
+release that carries it), with the types of `ref_gl/rlights.h` (`rlight_t`, `rlights_t` and the `RLIGHT_` values), whose
+sizes `ref_ex.h` asserts and whose members are only ever appended. The client sends the scene's lights with it before
+each `RenderFrame`, as it sends the poses; the set is gone after that `RenderFrame`. It answers `RLIGHTS_DRAWN` (2) when
+the set is kept and the renderer draws the scene's lights, `RLIGHTS_KEPT` (1) when it is kept but the renderer draws
+none, and `RLIGHTS_REFUSED` (0) when the set is refused (the reasons are in `ref_ex.h`; the values are in
+`ref_gl/rlights.h`). `SetLights` is the client's call: a module does not call it, since its own set would replace the
+scene's; its lights go through `KP_SceneAddLight`. This release's renderer answers `RLIGHTS_KEPT`: it checks and keeps
+the set and draws nothing.

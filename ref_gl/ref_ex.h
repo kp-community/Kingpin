@@ -242,6 +242,12 @@ typedef struct refexport_s
 	// touch it. NULL, with one developer line, for a bad argument, the name of an image loaded from a file, a side above
 	// the renderer's limit (1024 is always accepted) or no room.
 	struct image_s	*(*RegisterImageRGBA) (const char *name, int width, int height, const unsigned char *rgba, unsigned flags);
+	// the scene's lights (rlights.h; copied, checked) for the RenderFrame that follows, and gone after it: call before
+	// every RenderFrame that draws them. Answers RLIGHTS_*; NULL is no lights, and is never refused. A set whose sizes,
+	// counts, arrays or keys are bad, or with no memory, is refused whole; a light that breaks a rule of rlights.h is
+	// left out and the others kept. Each reason prints one developer line. The client makes this call; a module adds
+	// lights to the scene (kpframe.h)
+	int		(*SetLights) (const rlights_t *lights);
 } refexport_t;
 
 typedef struct refimport_s
@@ -300,6 +306,10 @@ ASSERT_SIZE_32_64 (rpose_binding_t, 20, 32);
 ASSERT_SIZE_32_64 (rpose_join_t, 20, 20);
 ASSERT_SIZE_32_64 (rpose_query_t, 28, 40);
 ASSERT_SIZE_32_64 (rpose_points_t, 36, 56);
+
+// the scene's lights (rlights.h), frozen with the slot that carries them, on 32-bit and 64-bit builds
+ASSERT_SIZE_32_64 (rlight_t, 104, 112);
+ASSERT_SIZE_32_64 (rlights_t, 24, 32);
 
 // the sizes of the structures the engine shares with the renderer and the game library, on 32-bit builds (those of
 // Kingpin 1.21) and on 64-bit ones

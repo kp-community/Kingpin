@@ -39,9 +39,10 @@ string(REPLACE "\n" ";" _scenarios "${_scenarios}")
 # the name prefixes of the scenarios of KPNP, of wide movement and of wide tables, which set sv_kpnp themselves
 set(_kpnp_prefixes "(kpnp|wide|tables)_")
 # the scenarios that need a build with libkpnp (cmake/kpnp.cmake): those above, those of an entity's own shape that
-# play a KPNP client (all but entity_shape_p32_off), and those of an entity's part layout (KPNP clients' lines)
+# play a KPNP client (all but entity_shape_p32_off), and those of an entity's part layout and lights (KPNP clients'
+# lines)
 if(NOT KP_KPNP_DIR)
-	list(FILTER _scenarios EXCLUDE REGEX "^(${_kpnp_prefixes}|part_layout|entity_shape(_p32|_antilag.*)?$)")
+	list(FILTER _scenarios EXCLUDE REGEX "^(${_kpnp_prefixes}|part_layout|entity_light|entity_shape(_p32|_antilag.*)?$)")
 endif()
 foreach(_scenario IN LISTS _scenarios)
 	if(_scenario)
@@ -56,12 +57,14 @@ endforeach()
 # a build with libkpnp plays every protocol 32 scenario a second time with sv_kpnp 1: the same hashes, but for the key
 # kpnp a status reply then holds, which the play leaves out. Not the scenarios of a level that is not open: with sv_kpnp 1
 # a refusal carries KPNP's ending and the console's line names KPNP clients, and those scenarios have KPNP twins of their
-# own; nor those of wide movement, tables, an entity's own shape or its part layout, which set sv_kpnp themselves
+# own; nor those of wide movement, tables, an entity's own shape, its part layout or its lights, which set sv_kpnp
+# themselves
 set(_kpnp_differ closed_level_refusal closed_level_by_areas closed_level_by_lightmap closed_level_short_request
 	closed_level_change closed_level_change_quiet)
 if(KP_KPNP_DIR)
 	foreach(_scenario IN LISTS _scenarios)
-		if(_scenario AND NOT _scenario MATCHES "^(${_kpnp_prefixes}|entity_shape|part_layout)" AND NOT _scenario IN_LIST _kpnp_differ)
+		if(_scenario AND NOT _scenario MATCHES "^(${_kpnp_prefixes}|entity_shape|part_layout|entity_light)"
+			AND NOT _scenario IN_LIST _kpnp_differ)
 			add_test(NAME server.scenario.${_scenario}.sv_kpnp
 				COMMAND ${_svplay} scenarios --kphost $<TARGET_FILE:kphost> --game "${_game}"
 					--out "${CMAKE_CURRENT_BINARY_DIR}/out/scenarios_sv_kpnp" --hashes "${CMAKE_CURRENT_SOURCE_DIR}/hashes"

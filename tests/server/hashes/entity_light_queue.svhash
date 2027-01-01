@@ -1,0 +1,9 @@
+svhash 1
+scenario sha256=e83be97109254c60c162aa25565eceb3307f85d03ccc4b2fa9859fb76a0082d2
+content generated
+game stub
+reference preset=linux-gcc
+set profile=b7ae7c39a09804af wake=any
+wire clients=1 ticks=161 all=070f135676ed9bd5 per=1:070f135676ed9bd5 blocks=7d748829b4f58b3fd95683044390a7b1e14e4a93825bba7054b64c17ad32a158e3b0
+state ticks=161 q=7c142e98022c2417 ev=cc6b00d0523f7633 blocks=70c32e8d94ec336198675148a54615f4ee606058b8eb96ed5a8e84479445e1c4b570
+trace ticks=161 calls=982 ge=1e7f6f402eb1c77f gi=37390b9dd087d847 blocks=0f0a98db98db98db98db98db98db98db98db98db3a28102a102a102a102ad9056c41

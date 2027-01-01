@@ -17,7 +17,7 @@ See the GNU General Public License for more details.
 // the rule of a layout's groups (qcommon/partlayout.c). The game library is a fake: ge points at a game of MAX_EDICTS
 // edicts (allocated to exactly that size, so that a read past it is one a sanitizer sees) whose num_edicts each test
 // sets. Each test is a level of its own (sv.lev one more, then SV_PartLayoutBegin, as SV_SpawnEntities does). The
-// level's KPNP table budget is a fake (fakes_partlayout.c): SV_TablesFit answers what a test sets and keeps what it was
+// level's KPNP table budget is a fake (fakes_tablesfit.c): SV_TablesFit answers what a test sets and keeps what it was
 // asked.
 //
 // Partitions (function, partition, case):
@@ -38,7 +38,9 @@ See the GNU General Public License for more details.
 //   SV_LayoutSet            BAD_ENTITY 0, -1, num_edicts, MAX_EDICTS with num_edicts above it,     entity_statuses
 //                           not in use, no game (before BAD_LAYOUT); BAD_LAYOUT 256, -1; OK 0 to
 //                           255, a layout not defined, outside the window; a refused call keeps
+//                           the lights' table's entries and bytes counted with the layouts'          counts_lights
 //   SV_PartLayoutEntries    none 0; layout 1: 2; 255: 256; the highest emptied lowers it           entries
+//   SV_PartLayoutTableBytes none 0; the groups' text of every layout; 0 outside their level        table_bytes
 //   SV_PartLayoutBegin      every layout and number cleared                                        begin
 //   SV_PartLayoutShutdown   every layout and number cleared, LayoutDefine's window closed          shutdown
 //   SV_PartLayoutNumbersClear every number cleared; layouts and the closed window kept             numbers_clear
@@ -57,11 +59,13 @@ See the GNU General Public License for more details.
 #define TEST_EDICTS		8		// the fake game's num_edicts in most tests
 #define TEST_UNUSED		5		// an entity below it that is not in use
 
-extern qboolean	fake_tables_fit;	// fakes_partlayout.c
+extern qboolean	fake_tables_fit;	// fakes_tablesfit.c
 extern int		fake_fit_calls;
 extern qboolean	fake_fit_sizes;
 extern int64_t	fake_fit_entries;
 extern int64_t	fake_fit_bytes;
+extern int		fake_light_entries;	// fakes_partlayout.c
+extern int64_t	fake_light_bytes;
 
 game_export_t			*ge;
 server_t				sv;
@@ -93,6 +97,8 @@ static void Start (int num_edicts)
 	ge = &test_ge;
 	fake_tables_fit = true;
 	fake_fit_calls = 0;
+	fake_light_entries = 0;
+	fake_light_bytes = 0;
 	sv.lev++;
 	SV_PartLayoutBegin ();
 }
@@ -300,6 +306,41 @@ static void test_no_room (void)
 	CheckLayout (3, NULL, 0);
 	TEST_CHECK (SV_PartLayoutEntries () == 0);
 	fake_tables_fit = true;
+}
+
+// the budget is asked with the lights' table's entries and bytes added to the layouts'; NO_ROOM as without them
+static void test_counts_lights (void)
+{
+	kp_entity_layout_group_t	g[2] = { Group (1), Group (2) };
+
+	Start (TEST_EDICTS);
+	fake_light_entries = 7;
+	fake_light_bytes = 1000;
+	TEST_CHECK (SV_LayoutDefine (3, g, 2) == KP_ENTITY_OK);
+	TEST_CHECK (fake_fit_entries == 4 + 7 && fake_fit_bytes == 2 * PL_GROUP_TEXT + 1000);
+	fake_tables_fit = false;
+	TEST_CHECK (SV_LayoutDefine (5, g, 1) == KP_ENTITY_NO_ROOM);
+	TEST_CHECK (fake_fit_entries == 6 + 7 && fake_fit_bytes == 3 * PL_GROUP_TEXT + 1000);
+	CheckLayout (5, NULL, 0);
+	fake_tables_fit = true;
+}
+
+// the bytes of the layouts' text as the level's table holds them, none outside the level they were defined for
+static void test_table_bytes (void)
+{
+	kp_entity_layout_group_t	g[2] = { Group (1), Group (2) };
+	int							lev;
+
+	Start (TEST_EDICTS);
+	TEST_CHECK (SV_PartLayoutTableBytes () == 0);
+	TEST_CHECK (SV_LayoutDefine (1, g, 2) == KP_ENTITY_OK);
+	TEST_CHECK (SV_LayoutDefine (5, g, 1) == KP_ENTITY_OK);
+	TEST_CHECK (SV_PartLayoutTableBytes () == 3 * PL_GROUP_TEXT);
+	lev = sv.lev;
+	sv.lev = 0;
+	TEST_CHECK (SV_PartLayoutTableBytes () == 0);
+	sv.lev = lev;
+	TEST_CHECK (SV_PartLayoutTableBytes () == 3 * PL_GROUP_TEXT);
 }
 
 // the groups are kept as given, every value bit for bit: -0, a denormal and each range's ends
@@ -541,6 +582,8 @@ TEST_LIST =
 	{ "bad_layout", test_bad_layout },
 	{ "bad_value", test_bad_value },
 	{ "no_room", test_no_room },
+	{ "counts_lights", test_counts_lights },
+	{ "table_bytes", test_table_bytes },
 	{ "values", test_values },
 	{ "empty", test_empty },
 	{ "refused_keeps", test_refused_keeps },

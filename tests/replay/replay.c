@@ -57,9 +57,12 @@ static byte				*rgba_pixels;	// the rgba lines read since the last RegisterImage
 static int				rgba_rows, rgba_row_bytes;	// how many rows came, and the bytes of each
 static void				*ents_block;	// --guard: the entities' pages
 
-// the indexed data lines of the next call, grown as lines arrive: anim (SetEntityAnims), and pp, pose and pref
-// (SetEntityPoses: pieces, poses, references). The pose lists hold four times the renderer's limits, so that a set
-// over a limit can be sent
+// the indexed data lines of the next call, grown as lines arrive: anim (SetEntityAnims), pp, pose and pref
+// (SetEntityPoses: pieces, poses, references), light and lkey (SetLights: lights, keys). The pose lists hold four times
+// the renderer's limits, so that a set over a limit can be sent; the lights have no limit of the renderer's (65536 is
+// the replay's own bound), and the keys four times a scene's entities
+#define	REPLAY_LIGHT_KEYS	(4 * MAX_ENTITIES)
+
 typedef struct
 {
 	void	*items;
@@ -72,6 +75,8 @@ static item_list_t		anims = { NULL, 0, sizeof (ranim_req_t), RANIM_MAX_REQS };
 static item_list_t		pose_pieces = { NULL, 0, sizeof (rpose_piece_t), 4 * RPOSE_MAX_SCENE_PIECES };
 static item_list_t		pose_poses = { NULL, 0, sizeof (rpose_t), 4 * RPOSE_MAX_POSES };
 static item_list_t		pose_refs = { NULL, 0, sizeof (rpose_ref_t), 4 * RPOSE_MAX_REFS };
+static item_list_t		lights = { NULL, 0, sizeof (rlight_t), 65536 };
+static item_list_t		light_keys = { NULL, 0, sizeof (rr_light_key_t), REPLAY_LIGHT_KEYS };
 static qboolean			has_areabits, has_ls, has_ents, has_dl, has_p, has_wp, has_fl, has_lp;
 
 static int				world_frame, end_count, pending;
@@ -359,6 +364,10 @@ static void ReadFrameData (const char *l)
 		ReadListItem (l, rr_pose_fields, &pose_poses);
 	else if (RR_StartsWith (l, "pref "))
 		ReadListItem (l, rr_pose_ref_fields, &pose_refs);
+	else if (RR_StartsWith (l, "light "))
+		ReadListItem (l, rr_light_fields, &lights);
+	else if (RR_StartsWith (l, "lkey "))
+		ReadListItem (l, rr_light_key_fields, &light_keys);
 }
 
 // ---- the calls ----
@@ -934,10 +943,39 @@ static void SetModelPoseBinding (const call_t *c)
 	RR_Printf (&shot_hashes, "result SetModelPoseBinding %s %s %s %s -> %d\n", Arg (c, 2), Arg (c, 3), Arg (c, 4), rule, r);
 }
 
+// "SetLights <lights> <keys> [null]" with the light and lkey lines read before it (null: no set). The counts are passed
+// as recorded, for the renderer to refuse a bad one, but never more than the lines hold
+static void SetLights (const call_t *c)
+{
+	static int	keys[REPLAY_LIGHT_KEYS];
+	rlights_t	set = { sizeof (set), sizeof (rlight_t) };
+	int			n[2] = { IArg (c, 2), IArg (c, 3) };
+	int			held[2] = { lights.count, light_keys.count };
+	int			i;
+
+	for (i = 0; i < 2; i++)
+		if (n[i] > held[i])
+		{
+			Rec_Mismatch ("SetLights: %d in list %d, %d lines", n[i], i, held[i]);
+			n[i] = held[i];
+		}
+	for (i = 0; i < n[1]; i++)
+		keys[i] = ((const rr_light_key_t *)light_keys.items)[i].key;
+	set.count = n[0];
+	set.lights = lights.items;
+	set.num_keys = n[1];
+	set.keys = keys;
+	if (re.SetLights)
+		re.SetLights (c->t->n > 4 && !Arg (c, 4) ? NULL : &set);
+	lights.count = light_keys.count = 0;
+}
+
 static qboolean PlayPose (const call_t *c)
 {
 	if (!strcmp (c->name, "SetEntityPoses"))
 		SetEntityPoses (c);
+	else if (!strcmp (c->name, "SetLights"))
+		SetLights (c);
 	else if (!strcmp (c->name, "ModelPosePoints"))
 		ModelPosePoints (c);
 	else if (!strcmp (c->name, "SetModelPoseBinding"))

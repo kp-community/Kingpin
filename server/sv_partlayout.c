@@ -21,16 +21,7 @@ See the GNU General Public License for more details.
 #include "sv_entity.h"
 
 static partlayout_t	spl_layouts[PL_TABLE_ENTRIES];	// by layout number; 0 is never set
-static byte			spl_entity[MAX_EDICTS];			// each entity's layout number, 0 for none
-static int			spl_level;						// the serial (sv.lev) of the level they are kept for
-static qboolean		spl_spawning;					// LayoutDefine's window: the level's SpawnEntities
-
-// whether the layouts kept are the running level's. A new level's server clears sv.lev before its Begin, so its tables,
-// sized before then, see none of the last level's layouts
-static qboolean SPL_ThisLevel (void)
-{
-	return spl_level == sv.lev;
-}
+static sventnumbers_t	spl_numbers;					// each entity's layout number, and LayoutDefine's window
 
 // what KP_part_layouts would take if layout held count groups and the other layouts stayed as they are: its entries
 // (one more than the highest layout set, 0 for none) and its values' bytes (PL_GROUP_TEXT a group). Layout 0 measures
@@ -73,7 +64,7 @@ int32_t KP_EXT_CALL SV_LayoutDefine (int32_t layout, const kp_entity_layout_grou
 	int64_t		entries, bytes;
 	int			i;
 
-	if (!spl_spawning)
+	if (!spl_numbers.spawning)
 		return KP_ENTITY_BAD_TIME;
 	if (layout < 1 || layout > PL_MAX_LAYOUTS)
 		return KP_ENTITY_BAD_LAYOUT;
@@ -86,7 +77,7 @@ int32_t KP_EXT_CALL SV_LayoutDefine (int32_t layout, const kp_entity_layout_grou
 		if (!PL_GroupsValid (in, count))
 			return KP_ENTITY_BAD_VALUE;
 		SPL_TableNeed (layout, count, &entries, &bytes);
-		if (!SV_TablesFit (NULL, entries, bytes))
+		if (!SV_TablesFit (NULL, entries + SV_EntityLightEntries (), bytes + SV_EntityLightTableBytes ()))
 			return KP_ENTITY_NO_ROOM;
 	}
 	memset (&spl_layouts[layout], 0, sizeof(spl_layouts[layout]));
@@ -97,48 +88,39 @@ int32_t KP_EXT_CALL SV_LayoutDefine (int32_t layout, const kp_entity_layout_grou
 
 int32_t KP_EXT_CALL SV_LayoutSet (int32_t entity, int32_t layout)
 {
-	if (!SV_LibraryEntity (entity))
-		return KP_ENTITY_BAD_ENTITY;
-	if (layout < 0 || layout > PL_MAX_LAYOUTS)
-		return KP_ENTITY_BAD_LAYOUT;
-	spl_entity[entity] = (byte)layout;
-	return KP_ENTITY_OK;
+	return SV_EntNumberSet (&spl_numbers, entity, layout, PL_MAX_LAYOUTS, KP_ENTITY_BAD_LAYOUT);
 }
 
 void SV_PartLayoutBegin (void)
 {
 	memset (spl_layouts, 0, sizeof(spl_layouts));
-	memset (spl_entity, 0, sizeof(spl_entity));
-	spl_level = sv.lev;
-	spl_spawning = true;
+	SV_EntNumbersBegin (&spl_numbers);
 }
 
 void SV_PartLayoutSpawned (void)
 {
-	spl_spawning = false;
+	spl_numbers.spawning = false;
 }
 
 void SV_PartLayoutShutdown (void)
 {
 	memset (spl_layouts, 0, sizeof(spl_layouts));
-	memset (spl_entity, 0, sizeof(spl_entity));
-	spl_level = 0;
-	spl_spawning = false;
+	SV_EntNumbersShutdown (&spl_numbers);
 }
 
 void SV_PartLayoutNumbersClear (void)
 {
-	memset (spl_entity, 0, sizeof(spl_entity));
+	memset (spl_numbers.entity, 0, sizeof(spl_numbers.entity));
 }
 
 void SV_EntityPartLayoutDrop (int number)
 {
-	spl_entity[number] = 0;
+	spl_numbers.entity[number] = 0;
 }
 
 const partgroup_t *SV_PartLayout (int layout, int *count)
 {
-	if (layout < 1 || layout > PL_MAX_LAYOUTS || !SPL_ThisLevel () || !spl_layouts[layout].count)
+	if (layout < 1 || layout > PL_MAX_LAYOUTS || !SV_EntNumbersThisLevel (&spl_numbers) || !spl_layouts[layout].count)
 	{
 		*count = 0;
 		return NULL;
@@ -147,20 +129,27 @@ const partgroup_t *SV_PartLayout (int layout, int *count)
 	return spl_layouts[layout].groups;
 }
 
-// 0 also outside the level the layouts were set for (SPL_ThisLevel)
 int SV_PartLayoutEntries (void)
 {
 	int64_t	entries, bytes;
 
-	if (!SPL_ThisLevel ())
+	if (!SV_EntNumbersThisLevel (&spl_numbers))
 		return 0;
 	SPL_TableNeed (0, 0, &entries, &bytes);
 	return (int)entries;
 }
 
+int64_t SV_PartLayoutTableBytes (void)
+{
+	int64_t	entries, bytes;
+
+	if (!SV_EntNumbersThisLevel (&spl_numbers))
+		return 0;
+	SPL_TableNeed (0, 0, &entries, &bytes);
+	return bytes;
+}
+
 int SV_EntityPartLayout (int number)
 {
-	if (number < 0 || number >= MAX_EDICTS || !SPL_ThisLevel ())
-		return 0;
-	return spl_entity[number];
+	return SV_EntNumber (&spl_numbers, number);
 }

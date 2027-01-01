@@ -4,6 +4,6 @@ content generated
 game stub
 reference preset=linux-gcc
 set profile=b7ae7c39a09804af wake=any
-wire clients=1 ticks=61 all=d4d5e4c5a37a6000 per=1:d4d5e4c5a37a6000 blocks=bd5333dea8270e3fa045c9d1e3b0
-state ticks=61 q=442753152319b395 ev=91035fb2511b77dc blocks=992e14c3b652462ce78859a2a109
+wire clients=1 ticks=61 all=476fd6fc0bf51a84 per=1:476fd6fc0bf51a84 blocks=b05033dea8270e3fa045c9d1e3b0
+state ticks=61 q=442753152319b395 ev=e760b54308187ba5 blocks=a9e914c3b652462ce78859a2a109
 trace ticks=61 calls=771 ge=ff381ecdf3855823 gi=53c3ec59e12a4af4 blocks=1ed2102a102a102a102ad9056c41

@@ -96,6 +96,8 @@ kp_unit_test(movewide ../../server/sv_movewide.c ../../qcommon/pmove.c fakes_mov
 # wide resource tables: the server's side of the extension (sv_widetables.c) and the client's tables (cl_tables.c)
 kp_unit_test(widetables ../../server/sv_widetables.c ../../qcommon/restable.c fakes_widetables.c)
 kp_unit_test(cltables ../../client/cl_tables.c ../../qcommon/restable.c)
+# the level's junior lights: a light stored at its slot, the lights an entity's bits name, and the clear each level
+kp_unit_test(cljuniors ../../client/cl_juniors.c)
 kp_unit_test(lagcore ../../server/sv_lagcore.c)
 # the stock channels' allocation (S_PickChannel)
 kp_unit_test(snddma ../../client/snd_dma.c ../../client/snd_dsp.c)
@@ -128,10 +130,19 @@ kp_unit_test(sventdir ../../server/sv_entdir.c ../../server/sv_ext.c)
 # an entity's own shape for game libraries (sv_entshape.c): the calls' checks and statuses, with the registry
 kp_unit_test(entshape ../../server/sv_entshape.c ../../server/sv_collision.c ../../server/sv_ext.c)
 # an entity's part layout: the engine's record and its rules and text (partlayout.c), and the layout calls for game
-# libraries (sv_partlayout.c) with the extensions' entity check (sv_ext.c) and a settable budget (fakes_partlayout.c)
+# libraries (sv_partlayout.c, sv_entnumbers.c) with the extensions' entity check (sv_ext.c) and a settable budget
+# (fakes_tablesfit.c, fakes_partlayout.c)
 kp_unit_test(partlayout ../../qcommon/partlayout.c)
-kp_unit_test(svpartlayout ../../server/sv_partlayout.c ../../server/sv_ext.c ../../qcommon/partlayout.c
-	fakes_partlayout.c)
+kp_unit_test(svpartlayout ../../server/sv_partlayout.c ../../server/sv_entnumbers.c ../../server/sv_ext.c
+	../../qcommon/partlayout.c fakes_partlayout.c fakes_tablesfit.c)
+# an entity's lights: the engine's record, its rule and its texts (kplight.c), and the light calls for game libraries
+# (sv_entlight.c, sv_entnumbers.c) with the extensions' entity check (sv_ext.c) and the server's own services as fakes
+# (fakes_tablesfit.c, fakes_entlight.c)
+kp_unit_test(kplight ../../qcommon/kplight.c)
+kp_unit_test(sventlight ../../server/sv_entlight.c ../../server/sv_entnumbers.c ../../server/sv_ext.c
+	../../qcommon/kplight.c fakes_entlight.c fakes_tablesfit.c)
+# a light placed as the scene draws it, and a map's kp_light entities read (client/cl_lightcore.c)
+kp_unit_test(cllightcore ../../client/cl_lightcore.c ../../qcommon/kplight.c ../../qcommon/cmobox.c ../../qcommon/cmhull.c)
 foreach(_t movecode movecode_tape movelevel svmove movecode_vehicle)
 	target_link_libraries(test_${_t} PRIVATE kp_wamr)
 endforeach()
@@ -142,6 +153,8 @@ set_tests_properties(unit.movecode_module PROPERTIES LABELS unit SKIP_RETURN_COD
 # the entity pose data's pure renderer files (rposecore: the checks and the posing; rposejoin: where the pieces join)
 kp_unit_test(rposecore ../../ref_gl/gl_rposecore.c)
 kp_unit_test(rposejoin ../../ref_gl/gl_rposejoin.c)
+# the checks of the scene's lights (ref_gl/gl_rlightcore.c)
+kp_unit_test(rlightcore ../../ref_gl/gl_rlightcore.c)
 # the renderer's matrix maths (ref_gl/gl_matcore.c)
 kp_unit_test(glmatrix ../../ref_gl/gl_matcore.c)
 # the rounds of the world's deferred draws (ref_gl/gl_rwround.c)

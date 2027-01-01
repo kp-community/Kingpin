@@ -20,7 +20,6 @@ See the GNU General Public License for more details.
 
 #define DIR_RAD2DEG		(180.0f / (float)M_PI)
 #define DIR_LEVEL_EPSILON	1e-6f	// the forward axis is vertical when the square of its level length is below this
-#define DIR_LIFT		24.0f	// the renderer lifts a model by this many units for each unit of its scale value
 
 // atan2 (y, x) in degrees, worked out in double: atan2f gives other last bits on other C libraries, which would make
 // the drawn pose differ between builds
@@ -170,7 +169,7 @@ static void CL_DirShift (vec3_t entity[3], const vec3_t angles, float scale, con
 {
 	vec3_t	about, moved, axes[3], back;
 
-	VectorSet (about, group->pivot[0], group->pivot[1], group->pivot[2] + DIR_LIFT * scale);
+	VectorSet (about, group->pivot[0], group->pivot[1], group->pivot[2] + CL_SCALE_LIFT * scale);
 	VectorAdd (about, group->offset, moved);
 	CL_DirApply (entity, moved, shift);
 	if (!CL_DirZero (about))

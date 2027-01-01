@@ -332,6 +332,34 @@ const rr_field_t rr_pose_ref_fields[] =
 	{ NULL }
 };
 
+// one SetLights light and key (rlights.h)
+const rr_field_t rr_light_fields[] =
+{
+	RRF (rlight_t, kind, RR_I32, 1),
+	RRF (rlight_t, flags, RR_I32, 1),
+	RRF (rlight_t, cookie, RR_IMAGE, 1),
+	RRF (rlight_t, origin, RR_F32, 3),
+	RRF (rlight_t, forward, RR_F32, 3),
+	RRF (rlight_t, up, RR_F32, 3),
+	RRF (rlight_t, color, RR_F32, 3),
+	RRF (rlight_t, range, RR_F32, 1),
+	RRF (rlight_t, cone, RR_F32, 1),
+	RRF (rlight_t, cone_inner, RR_F32, 1),
+	RRF (rlight_t, nearclip, RR_F32, 1),
+	RRF (rlight_t, beam, RR_F32, 1),
+	RRF (rlight_t, holder, RR_I32, 1),
+	RRF (rlight_t, flare, RR_F32, 1),
+	RRF (rlight_t, flare_size, RR_F32, 1),
+	RRF (rlight_t, flare_origin, RR_F32, 3),
+	{ NULL }
+};
+
+const rr_field_t rr_light_key_fields[] =
+{
+	RRF (rr_light_key_t, key, RR_I32, 1),
+	{ NULL }
+};
+
 static size_t TypeSize (rr_type_t type)
 {
 	switch (type)

@@ -1179,6 +1179,11 @@ typedef enum
 // a level's table values in bytes in all: KP-RFC 0003 4.5's default max_table_bytes, which this engine's client states
 // and its server's levels are held to
 #define	KPNP_TABLE_BYTES	4194304
+// what libkpnp 0.4 can send, below the protocol's own bounds (sv_kpnpsnap.c checks the library's version): one table
+// entry's value, in whole lights of 256 bytes within its 32768-byte message; and a level's declarations in all, framed
+// as stream 0 sends them, within its 262144-byte send queue. libkpnp 0.5.0, sized for KPNP_TABLE_BYTES, lifts both
+#define	KPNP_LIB_ENTRY_MOST	32512
+#define	KPNP_LIB_LEVEL_MOST	262144
 
 int			RT_ClassicFirst (restable_t t);		// CS_MODELS, CS_SOUNDS, CS_IMAGES, CS_MODELSKINS
 int			RT_ClassicSize (restable_t t);		// MAX_MODELS, MAX_SOUNDS, MAX_IMAGES, MAX_MODELS

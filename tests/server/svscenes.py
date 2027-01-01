@@ -21,10 +21,12 @@ import struct
 import sys
 import textwrap
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from pathlib import Path
 
 import svfiles
+from gen import bsp
+from gen import content as gencontent
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "movecode"))
 import modfile
@@ -4245,6 +4247,7 @@ ENTITY_FIELD_DECLARATIONS = (
     ("KP_shape.kind", "0.0.0"),
     *((f"KP_shape.{name}", "0.1.8") for name in ("mins.x", "mins.y", "mins.z", "maxs.x", "maxs.y", "maxs.z")),
     ("KP_part_layout", "0.0.0"),
+    ("KP_light", "0.0.0"),
 )
 ENTITY_FIELDS = " ".join(
     f"end-{len(ENTITY_FIELD_DECLARATIONS) - i}={name}:{declaration}"
@@ -4897,14 +4900,14 @@ def part_layout() -> Scenario:
     """A KPNP client plays five levels. On the first the stub game has not looked up the entity extension: the entity
     class has no field under the project's prefix, and its partlayout, elayout and layoutprobe lines print that there is
     no table. The second level's game looks the table up as the map spawns and defines no layout: the entity class ends
-    with the extension's fields, KP_part_layout last, no KP_part_layouts table is declared, every check of the probe
-    answers as the extension's rules say (BAD_TIME from a later frame), and the client is sent a number the game gives
-    an entity though no layout is defined. On the third the game defines layouts 1 (two groups) and 3 as the map spawns:
-    the client is sent the table with 4 entries and the two layouts' entries, bit for bit, and each number the game
-    gives, changes and takes away, the number of a layout the table leaves empty, and none for an entity the game frees
-    and spawns again. The fourth level defines no layout: no table, no entity keeps its number, and a number the game
-    gives is sent. On the fifth the game declares wide tables at the bound: LayoutDefine answers NO_ROOM (the probe's
-    room checks too), and no table is declared."""
+    with the extension's fields, KP_part_layout then KP_light, no KP_part_layouts table is declared, every check of the
+    probe answers as the extension's rules say (BAD_TIME from a later frame), and the client is sent a number the game
+    gives an entity though no layout is defined. On the third the game defines layouts 1 (two groups) and 3 as the map
+    spawns: the client is sent the table with 4 entries and the two layouts' entries, bit for bit, and each number the
+    game gives, changes and takes away, the number of a layout the table leaves empty, and none for an entity the game
+    frees and spawns again. The fourth level defines no layout: no table, no entity keeps its number, and a number the
+    game gives is sent. On the fifth the game declares wide tables at the bound: LayoutDefine answers NO_ROOM (the
+    probe's room checks too), and no table is declared."""
     s = new(part_layout, 17000)
     part_layout_play(s)
     for verb in ("partlayout", "elayout", "layoutprobe"):
@@ -4990,11 +4993,11 @@ def part_layout_tables() -> Scenario:
 
 @scenario
 def part_layout_load() -> Scenario:
-    """A coop game (a dedicated server saves only one) on a level whose game defines layouts 1 and 3 and gives two
-    entities numbers: KPNP client 1 is sent them and leaves; the operator saves, and the game loads the save (load). The
-    loaded level starts with no layout and no number: its SpawnEntities defines layout 2 alone, and the game gives an
-    entity layout 2 after it has read the level. KPNP client 2, which joins the loaded level, is sent the field, the
-    table of 3 entries with layout 2's entry alone, and the number."""
+    """A coop game (a dedicated server saves only one) on a level whose game defines layouts 1 and 3 and light number 1,
+    and gives entities numbers: KPNP client 1 is sent them and leaves; the operator saves, and the game loads the save
+    (load). The loaded level starts with no layout, no light and no number: its SpawnEntities defines layout 2 and light
+    number 2 alone, and the game gives one entity layout 2 and another light 2 after it has read the level. KPNP client
+    2, which joins the loaded level, is sent the fields, each table of 3 entries with entry 2 alone, and the numbers."""
     s = new(part_layout_load, 9000)
     s.set("sv_kpnp", "1")
     s.set("coop", "1")
@@ -5006,6 +5009,8 @@ def part_layout_load() -> Scenario:
     define_layout(s.sv, 0, 3, LAYOUT_3)
     s.sv(0, "elayout", LA, 1)
     s.sv(0, "elayout", LB, 3)
+    define_light(s.sv, 0, 1, LIGHT_1)
+    s.sv(0, "lightset", LA, 1)
     s.op(3000, "save pl1")
     s.sv(45, "load", "pl1")
 
@@ -5015,7 +5020,9 @@ def part_layout_load() -> Scenario:
     next_line(0, "enttable")
     layout_world(next_line, 0)
     define_layout(next_line, 0, 2, LAYOUT_2)
+    define_light(next_line, 0, 2, LIGHT_3)
     next_line(5, "elayout", LA, 2)
+    next_line(5, "lightset", LB, 2)
     s.expect_con("Saving game...")
     s.expect_con("Loading game...")
     s.expect_kpnp_order(1, LAYOUT_TABLE + "4", layouts_line(1, LAYOUT_1), layouts_line(3, LAYOUT_3))
@@ -5025,12 +5032,380 @@ def part_layout_load() -> Scenario:
     s.expect_kpnp_count(2, "layouts ", 1)
     s.expect_kpnp_count(2, "layout e=", 1)
     s.expect_kpnp(2, layout_line(LA, 2))
+    s.expect_kpnp_order(2, LIGHT_TABLE + "3", lights_line(2, LIGHT_3))
+    s.expect_kpnp_count(2, "lights ", 1)
+    s.expect_kpnp_count(2, "light e=", 1)
+    s.expect_kpnp(2, light_line(LB, 2))
     s.expect_left(1)
     s.expect_left(2)
     s.expect(1, "spawned", 2500)
     s.expect(2, "spawned", 8000)
     s.expect_gaps(1)
     s.expect_gaps(2)
+    return s
+
+
+# ---- an entity's lights (game/kp_entity.h): KPNP clients are sent the level's light numbers and each entity's ----
+
+# the stub game's lightprobe checklist in the header's order, each check and the status it must answer on a level with
+# room for lights (1 BAD_ENTITY, 8 BAD_LIGHT, 2 BAD_VALUE, 5 NO_ROOM, 7 BAD_TIME, 0 OK); on a level whose tables are
+# at the bound the room checks answer NO_ROOM instead (LIGHT_PROBE_FULL)
+LIGHT_PROBE = (
+    *(f"{check} 8" for check in ("light_zero", "light_past", "light_negative", "light_first")),
+    "text_null 2",
+    *(
+        f"{check} 2"
+        for check in (
+            "key_twice",
+            "key_unknown",
+            "not_a_number",
+            "range_past",
+            "cone_past",
+            "color_past",
+            "cookie_dots",
+            "not_closed",
+            "outside",
+        )
+    ),
+    "entry_past 5",
+    "entry_bound 0",
+    "entry_empty 0",
+    "room 0",
+    "empty 0",
+    "set_ok 0",
+    "clear_ok 0",
+    *(f"{check} 1" for check in ("entity_world", "entity_negative", "entity_past", "entity_unused", "entity_first")),
+    "entity_light_past 8",
+    "entity_light_negative 8",
+    "entity_not_set 0",
+    "entity_none 0",
+)
+LIGHT_PROBE_FULL = ("entry_bound 5", "room 5", "set_ok 5")
+LIGHT_PROBE_LATE = ("late 7", "late_first 7", "entity_late 0")
+LIGHT_TABLE = "table id=13 name=KP_lights entries="  # the scripted KPNP client's line of the table's declaration
+LIGHT_ENTRY_MOST = 32512  # KPNP_LIB_ENTRY_MOST: the longest entry of a light number this server's libkpnp sends
+LIGHT_WORDS = 32  # a light's words in KP_lights as this server writes them, its word count first
+
+
+def wire_word(value: float) -> int:
+    """a real as KP_lights' word holds it: its IEEE 754 binary32 bits"""
+    return int(struct.unpack("<I", struct.pack("<f", value))[0])
+
+
+def binary32(value: float) -> float:
+    """value rounded to a 32-bit float, as the engine keeps it"""
+    return float(struct.unpack("<f", struct.pack("<f", value))[0])
+
+
+@dataclass(frozen=True)
+class Light:
+    """a light of LightDefine's text (game/kp_entity.h): its keys, each at the header's default unless given"""
+
+    kind: str = "point"
+    color: tuple[float, float, float] = (1, 1, 1)
+    intensity: float = 1
+    range: float = 300
+    cone: float = 60
+    cone_inner: float = 0
+    shadows: int = 0
+    nearclip: float = 4
+    beam: float = 0
+    flare: float = 0
+    flare_size: float = 8
+    flare_offset: tuple[float, float, float] = (0, 0, 0)
+    style: int | None = None
+    cookie: str = ""
+    attach: str = "entity"
+    offset: tuple[float, float, float] = (0, 0, 0)
+    aim: str = "attach"
+    converge: tuple[float, float] = (40, 380)
+    angles: tuple[float, float, float] = (0, 0, 0)
+    view_offset: tuple[float, float, float] | None = None
+
+    def block(self) -> str:
+        """the light's block of LightDefine's text: the keys not at their default, each ' a double quote (a scene's
+        word cannot hold one)"""
+        default = Light()
+        pairs = []
+        for key in (f.name for f in fields(self)):
+            value = getattr(self, key)
+            if value == getattr(default, key):
+                continue
+            text = " ".join(f"{v:g}" for v in value) if isinstance(value, tuple) else str(value)
+            pairs.append(f"{key} '{text}'" if " " in text else f"{key} {text}")
+        return "{ " + " ".join(pairs) + " }"
+
+    def text(self) -> str:
+        """the light's part of its number's KP_lights entry: its words of eight lowercase hexadecimal digits, most
+        significant first, a real as its binary32 bits, then the cookie's bytes as two digits each"""
+        attach, _, part = self.attach.partition(" ")
+        reals = (
+            *(binary32(binary32(c) * binary32(self.intensity)) for c in self.color),
+            self.range,
+            self.cone,
+            self.cone_inner,
+            self.nearclip,
+            self.beam,
+        )
+        words = [
+            LIGHT_WORDS,
+            ("point", "spot").index(self.kind) + 1,
+            self.shadows | (2 if self.view_offset else 0),
+            *(wire_word(v) for v in reals),
+            0 if self.style is None else self.style + 1,
+            ("entity", "direction", "part").index(attach),
+            int(part or 0),
+            *(wire_word(v) for v in self.offset),
+            ("attach", "direction", "converge").index(self.aim),
+            *(wire_word(v) for v in (*self.angles, *(self.view_offset or (0, 0, 0)), *self.converge)),
+            *(wire_word(v) for v in (self.flare, self.flare_size, *self.flare_offset)),
+            len(self.cookie),
+        ]
+        return "".join(f"{w:08x}" for w in words) + self.cookie.encode().hex()
+
+
+# light 1: a flashlight on the entity's direction, with a cookie and a view_offset, and a styled point light with a
+# flare on part 3; light 3: a spot that aims where the entity looks
+LIGHT_1 = (
+    Light(
+        kind="spot",
+        color=(1, 0.96, 0.9),
+        range=900,
+        cone_inner=18,
+        shadows=1,
+        nearclip=8,
+        beam=0.25,
+        cookie="pics/lights/lens.png",
+        attach="direction",
+        offset=(0, -6, 18),
+        view_offset=(10, -7, -6),
+    ),
+    Light(
+        color=(1, 0.5, 0.25),
+        intensity=2,
+        range=200,
+        style=5,
+        attach="part 3",
+        flare=1.5,
+        flare_size=12,
+        flare_offset=(2, 0, 1),
+    ),
+)
+LIGHT_3 = (Light(kind="spot", cone=40, aim="converge", converge=(50, 400), angles=(10, -20, 0)),)
+LIGHT_FULL = (Light(),) * 127  # as many lights of the defaults as fill an entry to LIGHT_ENTRY_MOST
+
+
+def define_light(add: Callable[..., None], frame: int, light: int, lights: tuple[Light, ...]) -> None:
+    """the stub game's lightdef line that gives light number light its lights, at frame"""
+    add(frame, "lightdef", light, '"' + " ".join(x.block() for x in lights) + '"')
+
+
+def lights_line(light: int, lights: tuple[Light, ...]) -> str:
+    """the scripted KPNP client's line for light's table entry"""
+    text = "".join(x.text() for x in lights)
+    return f"lights {light} len={len(text)} {text}"
+
+
+def light_line(entity: int, light: int) -> str:
+    """the scripted KPNP client's line for an entity's light number"""
+    return f"light e={entity} light={light}"
+
+
+def entity_light_play(s: Scenario) -> None:
+    """entity_light's five levels (its docstring)"""
+    s.set("sv_kpnp", "1")
+    s.client(500, 18000, options=("kpnp",)).move(17500)
+    layout_world(s.sv, 0)
+    s.sv(0, "lightprobe", LA)
+    define_light(s.sv, 0, 1, LIGHT_1)
+    s.sv(10, "lightset", LA, 1)
+    s.sv(30, "changemap", MAP)
+
+    def next_line(frame: int, *words: object) -> None:
+        next_map(s, *words, frame=frame)
+
+    next_line(0, "enttable")
+    layout_world(next_line, 0)
+    next_line(0, "lightprobe", LA)
+    next_line(15, "lightprobe", LA, "late")
+    next_line(20, "lightset", LB, 4)
+    next_line(30, "changemap", MAP)
+    next_line(0, "enttable")
+    layout_world(next_line, 0)
+    define_light(next_line, 0, 1, LIGHT_1)
+    define_light(next_line, 0, 3, LIGHT_3)
+    define_light(next_line, 0, 2, LIGHT_FULL)
+    define_light(next_line, 0, 2, (Light(),) * 128)  # NO_ROOM: one light more
+    next_line(0, "lightset", LA, 1)
+    next_line(0, "lightset", LB, 3)
+    # the level's 33 KB of declarations reach the client by about frame 17
+    next_line(30, "lightset", LA, 3)
+    next_line(35, "lightset", LB, 0)
+    next_line(40, "lightset", LC, 2)
+    next_line(42, "lightset", LB, 4)  # past the table's entries
+    next_line(45, "remove", LA)
+    next_line(46, "spawn", LA, BOX, 160, 64, 0)
+    next_line(60, "changemap", MAP)
+    next_line(0, "enttable")
+    layout_world(next_line, 0)
+    next_line(10, "lightset", LB, 1)
+    next_line(20, "changemap", MAP)
+    next_line(0, "tables", *TABLES_BOUND)
+    next_line(0, "enttable")
+    layout_world(next_line, 0)
+    next_line(0, "lightprobe", LA)
+    define_light(next_line, 0, 1, LIGHT_1[:1])
+    next_line(10, "lightset", LB, 1)
+    for t in (2500, 9500, 17000):
+        s.expect(1, "spawned", t)
+    s.expect_left(1, levels=True)
+    s.expect_clean(1)
+    s.expect_gaps(1)
+
+
+@scenario
+def entity_light() -> Scenario:
+    """A KPNP client plays five levels. On the first the stub game has not looked up the entity extension: the entity
+    class has no field under the project's prefix, and its lightdef, lightset and lightprobe lines print that there is
+    no table. The second level's game looks the table up as the map spawns and defines no light: the entity class ends
+    with the extension's fields, KP_light last, no KP_lights table is declared, every check of the probe answers as the
+    extension's rules say (BAD_TIME from a later frame), and the client is sent a number the game gives an entity
+    though no light is defined. On the third the game defines light numbers 1 (two lights), 3 (one) and 2 (127 lights
+    of the defaults, an entry of 32,512 bytes, the most this server's protocol library sends) as the map spawns, then
+    light 2 again with 128 lights, which LightDefine answers NO_ROOM: the client is sent the table with 4 entries and
+    the three entries, bit for bit (light 2's of 127 lights), and each number the game gives, changes and takes away,
+    the number past the table's entries, and none for an entity the game frees and spawns again. The fourth level
+    defines no light: no table, no entity keeps its number, and a number the game gives is sent. On the fifth the game
+    declares wide tables at the bound: LightDefine answers NO_ROOM (the probe's room checks too), and no table is
+    declared."""
+    s = new(entity_light, 19000)
+    entity_light_play(s)
+    for verb in ("lightdef", "lightset", "lightprobe"):
+        s.expect_con(f"{verb}: no table")
+    for check in (*LIGHT_PROBE, *LIGHT_PROBE_LATE, *LIGHT_PROBE_FULL):
+        s.expect_con(f"lightprobe {check} ok")
+    s.expect_no_con("lightprobe", "FAIL")
+    s.expect_con("lightset 0")
+    s.expect_con("lightdef 0")
+    s.expect_con("tables declare 0 " + " ".join(str(n) for n in TABLES_BOUND))
+    s.expect_con("lightdef 5")  # NO_ROOM
+    level = "level serial={} map=" + MAP + " open={}"
+    prefixed = f"class prefixed id=3 name=kp.entity {ENTITY_FIELDS}"
+    s.expect_kpnp_order(
+        1,
+        level.format(1, 1),
+        level.format(2, 1),
+        prefixed,
+        level.format(3, 1),
+        prefixed,
+        level.format(4, 1),
+        prefixed,
+        level.format(5, 0),
+        prefixed,
+    )
+    s.expect_kpnp_count(1, "class prefixed ", 4)
+    s.expect_kpnp_order(
+        1,
+        level.format(2, 1),
+        light_line(LB, 4),
+        level.format(3, 1),
+        LIGHT_TABLE + "4",
+        light_line(LA, 1),
+        light_line(LB, 3),
+        light_line(LA, 3),
+        light_line(LB, 0),
+        light_line(LC, 2),
+        light_line(LB, 4),
+        f"gone e={LA}",
+        f"seen e={LA} ",
+        light_line(LA, 0),
+        level.format(4, 1),
+        light_line(LB, 0),
+        light_line(LC, 0),
+        light_line(LB, 1),
+        level.format(5, 0),
+        light_line(LB, 0),
+        light_line(LB, 1),
+    )
+    s.expect_kpnp(1, lights_line(1, LIGHT_1))
+    s.expect_kpnp(1, lights_line(3, LIGHT_3))
+    s.expect_kpnp(1, f"lights 2 len={LIGHT_ENTRY_MOST} {Light().text() * 3}")
+    s.expect_kpnp_count(1, LIGHT_TABLE, 1)
+    s.expect_kpnp_count(1, "lights ", 3)
+    s.expect_kpnp_count(1, "light e=", 13)
+    s.expect_no_kpnp(1, "closed reason=2")
+    return s
+
+
+@scenario
+def entity_light_queue() -> Scenario:
+    """A KPNP client joins a level whose game defines light numbers 1 to 8 as the map spawns, each 127 lights of the
+    defaults (32,512 bytes, the longest entry this server's protocol library sends). The first seven are taken; the
+    eighth would take the level's declarations past what the library can queue for a client, and LightDefine answers
+    NO_ROOM. The client is sent the table with 8 entries and the seven entries bit for bit, is not dropped, and leaves
+    with its own close."""
+    s = new(entity_light_queue, 16000)
+    s.set("sv_kpnp", "1")
+    s.client(500, 15000, options=("kpnp",)).move(14500)  # the level's 230 KB take about 10 s at the client's rate
+    s.sv(0, "enttable")
+    layout_world(s.sv, 0)
+    for light in range(1, 9):
+        define_light(s.sv, 0, light, LIGHT_FULL)
+    s.sv(10, "lightset", LA, 7)
+    s.expect_con("lightdef 0")
+    s.expect_con("lightdef 5")  # NO_ROOM
+    s.expect_kpnp(1, LIGHT_TABLE + "8")
+    for light in range(1, 8):
+        s.expect_kpnp(1, f"lights {light} len={LIGHT_ENTRY_MOST} {Light().text() * 3}")
+    s.expect_kpnp_count(1, "lights ", 7)
+    s.expect_kpnp(1, light_line(LA, 7))
+    s.expect_no_kpnp(1, "closed reason=2")
+    s.expect_left(1)
+    s.expect_clean(1)
+    return s
+
+
+LIGHT_TEXT_MAP = "gen_light_text"
+# kp_light entities after the generated rooms' own: between others, after a comment, with a TrenchBroom layer key and
+# with two classnames, and a block of another class whose targetname is kp_light
+LIGHT_TEXT_ENTITIES = (
+    '{ "classname" "kp_light" "origin" "96 128 96" "range" "256" }\n'
+    "// a lamp\n"
+    '{ "classname" "kp_light" "kind" "spot" "origin" "160 64 120" "_tb_layer" "1" }\n'
+    '{ "classname" "info_null" "targetname" "kp_light" "origin" "448 96 0" }\n'
+    '{ "classname" "func_wall" "classname" "kp_light" "origin" "64 64 64" }\n'
+)
+
+
+def entity_lump(data: bytes) -> bytes:
+    """a BSP file's entity lump (lump 0) up to its terminator: the text the server gives the game"""
+    offset, length = struct.unpack_from("<2i", data, 8)
+    return data[offset : offset + length].split(b"\0", 1)[0]
+
+
+def fnv1a(data: bytes) -> int:
+    """the 32-bit FNV-1a hash the stub game's spawntext line prints"""
+    h = 2166136261
+    for b in data:
+        h = ((h ^ b) * 16777619) & 0xFFFFFFFF
+    return h
+
+
+@scenario
+def map_light_text() -> Scenario:
+    """The game gets a map's entity text as it is, kp_light entities included: on a map of the generated rooms with
+    kp_light entities among its own, the stub game's spawntext line prints the length and hash of the text SpawnEntities
+    was given, which are those of the map's entity lump."""
+    s = new(map_light_text, 1000)
+    data = bsp.two_rooms(**gencontent.ROOMS["gen_rooms"], entities=LIGHT_TEXT_ENTITIES)
+    lump = entity_lump(data)
+    if not lump.endswith(LIGHT_TEXT_ENTITIES.encode()):
+        msg = f"{LIGHT_TEXT_MAP}: the generated map's entities do not end with the kp_light blocks"
+        raise ValueError(msg)
+    s.map = LIGHT_TEXT_MAP
+    s.content = {f"maps/{LIGHT_TEXT_MAP}.bsp": data}
+    s.sv(5, "spawntext")
+    s.expect_con(f"spawntext {len(lump)} {fnv1a(lump):08x}")
     return s
 
 

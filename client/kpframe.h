@@ -40,55 +40,69 @@ See the GNU General Public License for more details.
  * Entities: KP_SceneAddEntity adds a whole entity in SceneAssembling and SceneAssembled, and refuses one in
  * HudDrawing, in FrameDrawn and outside the events. The entry just added is the last of the list, at
  * KP_SceneEntityCount () - 1; models and skins must come from the current renderer.
- * Reading and changing the list (KP_SceneEntityCount, KP_SceneEntity, KP_SceneEntityHide):
- *   When: they work only while SceneAssembling or SceneAssembled registrants are being called; otherwise
- *     KP_SceneEntityCount gives 0, KP_SceneEntity gives NULL and KP_SceneEntityHide does nothing, as they do for an
- *     index outside 0 to the count minus 1. SceneAssembling sees the entries of the registrants called before it;
- *     SceneAssembled sees all of the client's.
- *   Lifetime: the pointer KP_SceneEntity returns is the list's own entry and is valid during the registrant's call
- *     only. Inside the two events an entry keeps its index, and the entry a registrant has just added is the last.
- *     No index or pointer says anything about the list as rendered: after SceneAssembled the hidden entries are
- *     taken out and the list is sorted.
- *   Order: first the entries added in SceneAssembling, in the order the registrants were called; then the server's
- *     entities (the entries of one server entity next to each other), the client's own (beams, explosions), the view
- *     weapon and the casings (upstream's SceneAssembled registrant); then the entries added in SceneAssembled by the
- *     modules, in the order they registered. The last writer wins.
- *   What a module may change: any member of an entry, to a value this header or the renderer's interface defines for
- *     it; never drawn. It sets anim only to 0, or leaves the value KP_SceneEntityPose set (kppose.h), and must set 0
- *     when it changes model, and does when its own frame and oldframe are to count; any other value is ignored (the
- *     entry is drawn from its animation request). On an entry the client added it leaves RF_VIEWERMODEL,
- *     RF_WEAPONMODEL, RF_DEPTHHACK and RF_BEAM as they are; on its own it sets them as it needs. A model or skin
- *     comes from the current renderer. Bits and values this header and the renderer's interface do not define are
- *     upstream's (KP-RFC 0001 section 5.2); an outline, for example, is a renderer capability to request (section
- *     5.3), not a free bit.
+ * Lights: KP_SceneAddLight adds a copy of a light (rlights.h: its origin and axes in the world) under the same rule, as
+ * the last of the scene's lights, at KP_SceneLightCount () - 1; its cookie must come from the current renderer.
+ * KP_SceneLightsDrawn says at any time whether the renderer drew the lights of the last scene the client sent it.
+ * Reading and changing the lists (the entities' with KP_SceneEntityCount, KP_SceneEntity and KP_SceneEntityHide; the
+ * lights' with KP_SceneLightCount, KP_SceneLight and KP_SceneLightHide):
+ *   When: they work only while SceneAssembling or SceneAssembled registrants are being called; otherwise a count is 0,
+ *     KP_SceneEntity and KP_SceneLight give NULL and a hide does nothing, as they do for an index outside 0 to the
+ *     count minus 1. SceneAssembling sees the entries of the registrants called before it; SceneAssembled sees all of
+ *     the client's.
+ *   Lifetime: the pointer KP_SceneEntity or KP_SceneLight returns is the list's own entry and is valid during the
+ *     registrant's call only. Inside the two events an entry keeps its index, and the entry a registrant has just
+ *     added is the last. No index or pointer says anything about a list as rendered: after SceneAssembled the hidden
+ *     entries are taken out, the entities are sorted, and the lights are sorted nearest the view first.
+ *   Order: first the entries added in SceneAssembling, in the order the registrants were called; then the client's.
+ *     Its entities: the server's entities (the entries of one server entity next to each other), the client's own
+ *     (beams, explosions), the view weapon and the casings (upstream's SceneAssembled registrant). Its lights: those
+ *     the server's entities carry, then the map's (its kp_light entities). Last, the entries added in SceneAssembled by
+ *     the modules, in the order they registered. The last writer wins.
+ *   What a module may change: any member of an entry, to a value this header, rlights.h or the renderer's interface
+ *     defines for it; never an entity's drawn. It sets an entity's anim only to 0, or leaves the value
+ *     KP_SceneEntityPose set (kppose.h), and must set 0 when it changes model, and does when its own frame and
+ *     oldframe are to count; any other value is ignored (the entry is drawn from its animation request). On an entity
+ *     the client added it leaves RF_VIEWERMODEL, RF_WEAPONMODEL, RF_DEPTHHACK and RF_BEAM as they are; on its own it
+ *     sets them as it needs. A model, skin or cookie comes from the current renderer. A light's holder is 0 or a server
+ *     entity's number + 1; a light left with a value outside rlights.h's rules is not drawn (the renderer prints one
+ *     line at the developer level for each reason), and the scene's other lights are. Bits and values this header and
+ *     the renderer's interface do not define are upstream's (KP-RFC 0001 section 5.2); an outline, for example, is a
+ *     renderer capability to request (section 5.3), not a free bit.
  *   Hide: any registrant may hide any entry, and hidden in the info tells the registrants after it. An entry is not
- *     shown again in that scene (there is no unhide). A hidden entry counts towards the list's limit until
- *     SceneAssembled is over, so changing an entry in place is better than hiding it and adding another.
- *   Info: kpsceneentity_t, begun by KPSCENEENTITY_INIT, says what an entry is: kind, number (a server entity's),
+ *     shown again in that scene (there is no unhide). A hidden entity counts towards the entities' limit until
+ *     SceneAssembled is over, so changing an entry in place is better than hiding it and adding another. The lights
+ *     have no limit of the client's.
+ *   Info: kpsceneentity_t, begun by KPSCENEENTITY_INIT, says what an entity is: kind, number (a server entity's),
  *     part (the model part 0 to 7 or a KP_SCENE_PART_* value; KP_SCENE_PART_WHOLE for the client's own and a
- *     module's entries), owner (the module's registration that added it) and hidden. Only the members that lie
- *     within size are filled, each tested by name; a size above sizeof (kpsceneentity_t) leaves info as it is, and
- *     one below the end of number fills nothing. info may be NULL. A scene records where its entries came from only
- *     when a module had a SceneAssembling or SceneAssembled call registered as the scene was cleared; in a scene that
- *     did not, KP_SceneEntity still gives the entry, and info has kind, number, part and owner 0 and hidden as marked.
- *     A registrant added during a scene's events (modules register only in their start-up calls, so this is
- *     upstream's own) gets the entries' information from the next scene. A registration struct of a wrong size is
- *     refused with a line, while an info record larger than the engine's own is left untouched: a module built later
- *     reads what this engine knows.
+ *     module's entries), owner (the module's registration that added it) and hidden. kpscenelight_t, begun by
+ *     KPSCENELIGHT_INIT, says the same of a light: kind (KP_SCENE_LIGHT_*), number, light and index (where it came
+ *     from), owner and hidden. Only the members that lie within size are filled, each tested by name; a size above the
+ *     record's own leaves info as it is, and one below the end of number fills nothing. info may be NULL. A scene
+ *     records where its entities came from only when a module had a SceneAssembling or SceneAssembled call registered
+ *     as the scene was cleared; in a scene that did not, KP_SceneEntity still gives the entry, and info has kind,
+ *     number, part and owner 0 and hidden as marked. A light's information is always recorded. A registrant added
+ *     during a scene's events (modules register only in their start-up calls, so this is upstream's own) gets the
+ *     entities' information from the next scene. A registration struct of a wrong size is refused with a line, while
+ *     an info record larger than the engine's own is left untouched: a module built later reads what this engine
+ *     knows.
  *   Upstream's own entries: they are visible and changeable under the same rules. The player's own body is not in
- *     the list in first person (the client skips it); in the chase camera it is, as the server entity playernum. The
- *     casings are KP_SCENE_LOCAL.
+ *     the entities' list in first person (the client skips it), though the lights it carries are in the lights'; in
+ *     the chase camera it is, as the server entity playernum. The casings are KP_SCENE_LOCAL.
  *   Scenes: a stereo frame has two scenes, and a module makes its changes in each; state it advances per entity
  *     advances on framecount, not per call. While a game is paused no scene is built: the last one is drawn again
  *     as the registrants left it. A demo going back or a map change raises epoch, and the module drops what it keeps
  *     by entity number.
  *   Untrusted values: number is a valid entity number, since the client checked it when it was parsed, but which one
- *     it is is the server's choice: the module checks it against its own tables before using it as an index. The
- *     entry's origin, angles, frame, oldframe and skinnum came from a server or a demo.
- *   Errors, threads and absence: no call ends by Com_Error; all are for the main thread; KP_HAVE_FRAME_EVENTS covers
- *     them, with an entry in the change section of DOWNSTREAM.md when they are added.
+ *     it is is the server's choice: the module checks it against its own tables before using it as an index; so with
+ *     a light's light and index. An entity's origin, angles, frame, oldframe and skinnum, and every value of a light
+ *     the client added, came from a server, a demo or the map.
+ *   Errors, threads and absence: no call ends by Com_Error, except KP_SceneAddLight when the computer is out of memory,
+ *     as any allocation of the engine does; all are for the main thread; KP_HAVE_FRAME_EVENTS covers them, with an
+ *     entry in the change section of DOWNSTREAM.md when they are added.
  *   Cost when unused: in a scene with no module's SceneAssembling or SceneAssembled call, one test of a flag for each
- *     entry added and one test of a count before the sort; a scene with one copies four ints for each entry added.
+ *     entity added and one test of a count before the sort; a scene with one copies four ints for each entity added.
+ *     A scene with no light costs one test; one with lights copies five ints for each light, with or without such a
+ *     call.
  * Drawing: HudDrawing's 2D drawing is laid out in the HUD's units, as the status display's is: the screen is
  * hud_width by hud_height of them, each hud_scale pixels. The view's rectangle is in pixels. A registrant may change
  * the renderer's 2D scale (re.Set2DScale); the client sets the HUD's scale again after each registrant's call, so the
@@ -227,6 +241,35 @@ typedef struct
 int				KP_SceneEntityCount (void);		// the entries in the list, in SceneAssembling and SceneAssembled; else 0
 struct entity_s	*KP_SceneEntity (int index, kpsceneentity_t *info);	// the entry, or NULL (see above); info may be NULL
 void			KP_SceneEntityHide (int index);	// the entry is not drawn; one that is not there, or hidden, is ignored
+
+// what KP_SceneLight says of a light, besides the light itself
+#define KP_SCENE_LIGHT_MAP		1	// one of the map's kp_light entities
+#define KP_SCENE_LIGHT_SERVER	2	// one a server entity carries
+#define KP_SCENE_LIGHT_MODULE	3	// a module's, added with KP_SceneAddLight
+
+typedef struct
+{
+	int		size;		// sizeof as the module was built: KPSCENELIGHT_INIT sets it; members past it are left alone
+	int		number;		// KP_SCENE_LIGHT_MAP: which of the map's lights; KP_SCENE_LIGHT_SERVER: the entity's number
+	int		kind;		// KP_SCENE_LIGHT_*
+	int		light;		// KP_SCENE_LIGHT_SERVER: the entity's light number; else 0
+	int		index;		// KP_SCENE_LIGHT_SERVER: which of that number's lights, from 0; else 0
+	int		owner;		// KP_SCENE_LIGHT_MODULE: the handle of the registration whose call added it; else 0
+	int		hidden;		// 1 once KP_SceneLightHide has marked it
+} kpscenelight_t;
+
+#define KPSCENELIGHT_INIT	.size = (int)sizeof (kpscenelight_t)
+
+struct rlight_s;
+// SceneAssembling and SceneAssembled only: a copy of light (rlights.h; origin and axes in the world) joins the scene's
+// lights; 1 added, 0 refused (outside those events, or NULL). A light that breaks a rule of rlights.h is not drawn
+int				KP_SceneAddLight (const struct rlight_s *light);
+int				KP_SceneLightCount (void);		// the scene's lights, in SceneAssembling and SceneAssembled; else 0
+struct rlight_s	*KP_SceneLight (int index, kpscenelight_t *info);	// the scene's own record, or NULL; info may be NULL
+void			KP_SceneLightHide (int index);	// the light is not drawn; one that is not there, or hidden, is ignored
+// at any time: 1 when the renderer said of the last scene sent that it draws the scene's lights; 0 when it has no
+// light pass, the player has turned the lights off, or no scene has been sent yet
+int				KP_SceneLightsDrawn (void);
 
 // ---- internal: not part of the extension point; may change at any time without an entry in DOWNSTREAM.md ----
 

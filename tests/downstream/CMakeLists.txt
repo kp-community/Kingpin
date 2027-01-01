@@ -4,7 +4,7 @@
 # together, each twice (header_together.c)
 add_library(kpmodule_header OBJECT header_alone.c header_alone_q_shared.c header_alone_qcommon.c header_alone_client.c
 	header_alone_kpframe.c header_alone_kpscreen.c header_alone_kppose.c header_alone_kpassets.c header_alone_kppost.c
-	header_together.c)
+	header_alone_rlights.c header_together.c)
 target_include_directories(kpmodule_header PRIVATE "${PROJECT_SOURCE_DIR}")
 
 # the build's checks of downstream folders, under cmake -P: each refusal matched on its message (CMake wraps a long

@@ -80,6 +80,9 @@ the null renderer's own stand in for in `downstream.engine` (a fixed model of tw
 In `SceneAssembled` the module adds an entry of its own, poses it with a pose of one piece (`KP_ScenePoseAdd`,
 `KP_SceneEntityPose`) and sends a pose with no pieces, which must be refused (`example pose scene posed 1 refused 1`,
 once). The demo builds no scene, so like the scene entry calls above this is a link check: no test reads the line.
+The same call adds a white point light at the view, dims the first light a server entity carries and hides a light
+that is not there (`KP_SceneAddLight`, `KP_SceneLight`, `KP_SceneLightHide`), and says once that it added its light
+(`downstream: example light added`): a link check too. The client scene `frame_events_lights` runs these calls.
 
 The second module also registers a screen layer, a line of the Options menu that pushes it and a line of Customize Controls
 for a key held down (`+example_zoom` and `-example_zoom`, commands of its own) in `Startup`, and leaves all three at

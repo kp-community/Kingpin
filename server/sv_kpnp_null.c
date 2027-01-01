@@ -62,6 +62,11 @@ void SV_KpnpWideLevel (void)
 {
 }
 
+int64_t SV_KpnpLevelBytes (int light, int length)
+{
+	return 0;
+}
+
 int SV_KpnpPing (const client_t *cl)
 {
 	return 0;

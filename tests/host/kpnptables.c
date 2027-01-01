@@ -28,9 +28,10 @@ See the GNU General Public License for more details.
  * module still keeps and sends nothing of (the scene kpnp_vehicle_withheld). With --wrap=kpnp_server_tick, the setting
  * host_kpnp_late "NAME ENTRIES" makes the server declare a further table of that name with that many entries, once, after
  * the tick that follows the setting, which reaches a client after READY (the scene kpnp_tables_late). With
- * --wrap=MSG_KpnpEntityRow, the setting host_kpnp_part N makes the server declare parts.wide from its next level on and
- * give part 0 of every entity row the model index N, which no honest server sends past its table (the scenes
- * kpnp_part_past_table and kpnp_part_int_max). With --wrap=MSG_KpnpDirectionRow, the server's staging of an entity's
+ * --wrap=MSG_KpnpEntityRow, the setting host_kpnp_part "N [M]" makes the server declare parts.wide from its next level
+ * on and give part 0 of every entity row the model index N, which no honest server sends past its table (the scenes
+ * kpnp_part_past_table and kpnp_part_int_max); M, when given, stands in for the players' model 255, which a level that
+ * declares fewer than 256 models has no entry for (the scene kpnp_part_past_declared). With --wrap=MSG_KpnpDirectionRow, the server's staging of an entity's
  * direction comes here, and is passed on as it is; with the setting host_kpnp_dirreal (non-zero) a level declared after
  * it declares KP_direction.y and .x as reals, as a server may, and each snapshot of that level stages 1e30, 400 and
  * -400 in turn for every entity, with the direction set: values no angle holds, which the client reads as no direction
@@ -48,21 +49,27 @@ See the GNU General Public License for more details.
  * 4 two groups that hold one part, 5 turn 2, 6 frame rule 2, 7 a factor of 17, 8 a minimum above its maximum (the scene
  * kpnp_part_layout_hostile); any other layout keeps its text. With --wrap=SV_KpnpUnit, the setting host_kpnp_sound
  * "START LOWPASS DRY FLAGS" gives every sound event those KP_sound values, out of range as no honest server sends them
- * (the scene kpnp_sound_bounds).
+ * (the scene kpnp_sound_bounds). With --wrap=kpnp_server_table_set, the setting host_kpnp_light (non-zero) sends light
+ * number 2's entry of KP_lights with its first letter in upper case, which no client takes (the scene
+ * kpnp_entity_light_refused); every other value is set as it is.
  */
 #include <ctype.h>
+#include <limits.h>
 #include "../../qcommon/qcommon.h"
 #include "kpnp/kpnp.h"
 #include "../../qcommon/msg_kpnp.h"
 #include "../../server/server.h"
 
-const kpnp_table_desc *__real_MSG_KpnpTableDescs (const int sizes[RT_NUM], int layouts, size_t *count);
-const kpnp_table_desc *__wrap_MSG_KpnpTableDescs (const int sizes[RT_NUM], int layouts, size_t *count);
+const kpnp_table_desc *__real_MSG_KpnpTableDescs (const int sizes[RT_NUM], const msgk_extra_sizes_t *extra,
+	size_t *count);
+const kpnp_table_desc *__wrap_MSG_KpnpTableDescs (const int sizes[RT_NUM], const msgk_extra_sizes_t *extra,
+	size_t *count);
 
-const kpnp_table_desc *__wrap_MSG_KpnpTableDescs (const int sizes[RT_NUM], int layouts, size_t *count)
+const kpnp_table_desc *__wrap_MSG_KpnpTableDescs (const int sizes[RT_NUM], const msgk_extra_sizes_t *extra,
+	size_t *count)
 {
 	static kpnp_table_desc	wide[32];
-	const kpnp_table_desc	*descs = __real_MSG_KpnpTableDescs (sizes, layouts, count);
+	const kpnp_table_desc	*descs = __real_MSG_KpnpTableDescs (sizes, extra, count);
 	char					name[64];
 	unsigned long long		entries;
 	size_t					i;
@@ -90,15 +97,18 @@ int __wrap_CM_NumAreas (void)
 	return areas > 0 ? areas : __real_CM_NumAreas ();
 }
 
-void __real_MSG_KpnpPlayerRow (msgk_player_t *row, const player_state_t *ps, const pmwide_t *pmw, qboolean wideparts);
-void __wrap_MSG_KpnpPlayerRow (msgk_player_t *row, const player_state_t *ps, const pmwide_t *pmw, qboolean wideparts);
+qboolean __real_MSG_KpnpPlayerRow (msgk_player_t *row, const player_state_t *ps, const pmwide_t *pmw,
+	const int sizes[RT_NUM]);
+qboolean __wrap_MSG_KpnpPlayerRow (msgk_player_t *row, const player_state_t *ps, const pmwide_t *pmw,
+	const int sizes[RT_NUM]);
 
-void __wrap_MSG_KpnpPlayerRow (msgk_player_t *row, const player_state_t *ps, const pmwide_t *pmw, qboolean wideparts)
+qboolean __wrap_MSG_KpnpPlayerRow (msgk_player_t *row, const player_state_t *ps, const pmwide_t *pmw,
+	const int sizes[RT_NUM])
 {
 	pmwide_t	far = *pmw;
 
 	far.origin[0] += (int)Cvar_VariableValue ("host_kpnp_far");
-	__real_MSG_KpnpPlayerRow (row, ps, &far, wideparts);
+	return __real_MSG_KpnpPlayerRow (row, ps, &far, sizes);
 }
 
 const struct kpnp_class_desc *__real_MSG_KpnpClasses (int numvalues, int numstate, int declare, size_t *count);
@@ -187,21 +197,35 @@ const struct kpnp_class_desc *__wrap_MSG_KpnpClasses (int numvalues, int numstat
 	return classes;
 }
 
-void __real_MSG_KpnpEntityRow (msgk_entity_t *row, const entity_state_t *s, qboolean wideparts);
-void __wrap_MSG_KpnpEntityRow (msgk_entity_t *row, const entity_state_t *s, qboolean wideparts);
+qboolean __real_MSG_KpnpEntityRow (msgk_entity_t *row, const entity_state_t *s, const int sizes[RT_NUM]);
+qboolean __wrap_MSG_KpnpEntityRow (msgk_entity_t *row, const entity_state_t *s, const int sizes[RT_NUM]);
 
-void __wrap_MSG_KpnpEntityRow (msgk_entity_t *row, const entity_state_t *s, qboolean wideparts)
+// with host_kpnp_part, the row is staged as on a wide level whose model table holds every index, and its parts.wide
+// run is written here with part 0's model index as it is, so that any index reaches the client, INT_MAX too; a
+// player's model 255 is staged as the setting's second number when it has one
+qboolean __wrap_MSG_KpnpEntityRow (msgk_entity_t *row, const entity_state_t *s, const int sizes[RT_NUM])
 {
+	static const model_part_t	empty[MAX_MODEL_PARTS];
 	const char		*part = Cvar_VariableString ("host_kpnp_part");
-	entity_state_t	hostile = *s;
+	entity_state_t	shown = *s;
+	int				every[RT_NUM] = { [RT_MODELS] = INT_MAX, [RT_SOUNDS] = INT_MAX, [RT_IMAGES] = INT_MAX,
+		[RT_MODELSKINS] = INT_MAX };
+	int				index = 0, player = 0;
+	qboolean		changed;
+	sizebuf_t		sb;
 
 	if (!part[0])
-	{
-		__real_MSG_KpnpEntityRow (row, s, wideparts);
-		return;
-	}
-	hostile.model_parts[0].modelindex = atoi (part);
-	__real_MSG_KpnpEntityRow (row, &hostile, true);
+		return __real_MSG_KpnpEntityRow (row, s, sizes);
+	sscanf (part, "%d %d", &index, &player);
+	if (player && shown.modelindex == 255)
+		shown.modelindex = player;
+	changed = __real_MSG_KpnpEntityRow (row, &shown, every);
+	shown.model_parts[0].modelindex = index;
+	SZ_Init (&sb, row->wparts.data, sizeof(row->wparts.data));
+	MSG_WriteByte (&sb, shown.num_parts);
+	MSG_WriteModelParts (&sb, empty, shown.model_parts, true);
+	row->wparts.len = (uint32_t)sb.cursize;
+	return changed;
 }
 
 void __real_MSG_KpnpDirectionRow (msgk_entity_t *row, qboolean set, const float angles[2]);
@@ -385,4 +409,30 @@ void __wrap_SV_KpnpUnit (struct client_s *cl, const sizebuf_t *unit, qboolean re
 	hostile.dry = dry;
 	hostile.play_flags = flags;
 	__real_SV_KpnpUnit (cl, unit, reliable, &hostile);
+}
+
+kpnp_result __real_kpnp_server_table_set (kpnp_server *s, kpnp_table_id t, kpnp_table_ix i, kpnp_span value);
+kpnp_result __wrap_kpnp_server_table_set (kpnp_server *s, kpnp_table_id t, kpnp_table_ix i, kpnp_span value);
+
+// with host_kpnp_light set, light number 2's entry goes with its first letter in upper case
+kpnp_result __wrap_kpnp_server_table_set (kpnp_server *s, kpnp_table_id t, kpnp_table_ix i, kpnp_span value)
+{
+	const msgk_table_t	*lights = MSG_KpnpTableNamed ("KP_lights");
+	char				*text;
+	size_t				n;
+	kpnp_result			r;
+
+	if (!Cvar_VariableValue ("host_kpnp_light") || !lights || t.v != (uint32_t)lights->table || i.v != 2 || !value.n)
+		return __real_kpnp_server_table_set (s, t, i, value);
+	text = Z_Malloc ((int)value.n);
+	memcpy (text, value.p, value.n);
+	for (n = 0; n < value.n; n++)
+		if (text[n] >= 'a' && text[n] <= 'f')
+		{
+			text[n] = (char)toupper ((unsigned char)text[n]);
+			break;
+		}
+	r = __real_kpnp_server_table_set (s, t, i, kpnp_span_of (text, value.n));
+	Z_Free (text);
+	return r;
 }

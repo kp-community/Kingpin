@@ -96,6 +96,12 @@ static void WT_Free (void)
 	wt.answer = -1;
 }
 
+// the entries of the entity extension's two tables, the part layouts' and the lights'
+static int64_t WT_ExtraEntries (void)
+{
+	return (int64_t)SV_PartLayoutEntries () + SV_EntityLightEntries ();
+}
+
 // grows the tables to want[RT_MODELS .. RT_IMAGES] entries (the model skins to the models'); a table never shrinks. false,
 // with the sizes unchanged, when there is no memory or the level's entries would pass the bound
 static qboolean WT_Grow (const int want[RT_NUM])
@@ -109,7 +115,7 @@ static qboolean WT_Grow (const int want[RT_NUM])
 		if (to[t] < WT_Size ((restable_t)t))
 			to[t] = WT_Size ((restable_t)t);
 	}
-	if (!SV_TablesFit (to, SV_PartLayoutEntries (), 0))
+	if (!SV_TablesFit (to, WT_ExtraEntries (), 0))
 		return false;
 	if (to[RT_MODELS] > WT_Size (RT_MODELS))
 	{
@@ -166,7 +172,7 @@ static int WT_DeclareStatus (const int want[RT_NUM])
 	for (t = RT_MODELS; t <= RT_IMAGES; t++)
 		if (want[t] < RT_ClassicSize ((restable_t)t) || (wt.declared && want[t] < wt.size[t]))
 			return KP_TABLES_BAD_VALUE;
-	if (want[RT_MODELS] < wt.brush_models + 3 || !SV_TablesFit (want, SV_PartLayoutEntries (), 0))
+	if (want[RT_MODELS] < wt.brush_models + 3 || !SV_TablesFit (want, WT_ExtraEntries (), 0))
 		return KP_TABLES_BAD_VALUE;
 	return wt.can_serve ? KP_TABLES_OK : KP_TABLES_UNAVAILABLE;
 }
@@ -319,7 +325,7 @@ static int64_t WT_ValueBytes (void)
 	return bytes;
 }
 
-qboolean SV_TablesFit (const int sizes[RT_NUM], int64_t layout_entries, int64_t layout_bytes)
+qboolean SV_TablesFit (const int sizes[RT_NUM], int64_t extra_entries, int64_t extra_bytes)
 {
 	int		now[RT_NUM] = { 0 };
 	int		t;
@@ -330,8 +336,8 @@ qboolean SV_TablesFit (const int sizes[RT_NUM], int64_t layout_entries, int64_t 
 			now[t] = WT_Size ((restable_t)t);
 		sizes = now;
 	}
-	return RT_LevelEntries (sizes) + layout_entries <= KPNP_TABLE_ENTRIES
-		&& WT_ValueBytes () + layout_bytes <= KPNP_TABLE_BYTES;
+	return RT_LevelEntries (sizes) + extra_entries <= KPNP_TABLE_ENTRIES
+		&& WT_ValueBytes () + extra_bytes <= KPNP_TABLE_BYTES;
 }
 
 // a table that is full ends the level, with the words that say why: a map whose brush models alone fill a classic model
@@ -471,7 +477,7 @@ static qboolean WT_ReadSizes (FILE *f, int sizes[RT_NUM])
 	for (t = RT_MODELS; t <= RT_MODELSKINS; t++)
 		if (!WT_GetInt (f, &sizes[t]) || sizes[t] < RT_ClassicSize ((restable_t)t))
 			return false;
-	return sizes[RT_MODELSKINS] == sizes[RT_MODELS] && SV_TablesFit (sizes, SV_PartLayoutEntries (), 0);
+	return sizes[RT_MODELSKINS] == sizes[RT_MODELS] && SV_TablesFit (sizes, WT_ExtraEntries (), 0);
 }
 
 // reads the trailer's entries, each cut at MAX_QPATH - 1 characters, and empties the level's entries past the file's

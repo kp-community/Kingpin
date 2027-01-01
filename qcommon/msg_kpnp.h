@@ -61,6 +61,7 @@ typedef struct
 	byte			shape_kind;		// KP_shape.kind: 1 box, 2 ball, other values none
 	float			shape_mins[3], shape_maxs[3];	// KP_shape.mins.x .. .z, KP_shape.maxs.x .. .z, units
 	byte			part_layout;	// KP_part_layout: the entity's part layout number, 0 none
+	byte			light;			// KP_light: the entity's light number, 0 none
 } msgk_entity_t;
 
 // a row of kp.player
@@ -135,8 +136,8 @@ typedef struct
 #define	MSGK_HUD_CONTENT	6	// KP_hud_content: an msgk_hudcontent_t
 #define	MSGK_CLASS_MAX		MSGK_HUD_CONTENT	// the highest class number
 
-// a configuration string table: the strings first to first + count - 1, each at most length bytes. KP_part_layouts,
-// which holds no configuration string, has first -1 and its count entries
+// a configuration string table: the strings first to first + count - 1, each at most length bytes. KP_part_layouts and
+// KP_lights, which hold no configuration string, have first -1 and their count entries
 typedef struct
 {
 	uint32_t	table;			// the table's number
@@ -150,9 +151,11 @@ typedef struct
 #define	MSGK_DECLARE_SHAPE		4	// MSG_KpnpClasses: the entity class declares the shape's seven fields
 #define	MSGK_DECLARE_LAYOUT		8	// MSG_KpnpClasses: the entity class declares KP_part_layout
 #define	MSGK_DECLARE_SOUND		16	// MSG_KpnpClasses: the sound class declares its four KP_sound fields
+#define	MSGK_DECLARE_LIGHT		32	// MSG_KpnpClasses: the entity class declares KP_light
 #define	MSGK_DECLARE_HUD		64	// MSG_KpnpClasses: the two HUD classes are declared too
 
 #define	MSGK_T_PART_LAYOUTS		12	// KP_part_layouts' number (not a configuration string table)
+#define	MSGK_T_LIGHTS			13	// KP_lights' number (not a configuration string table)
 
 // the classes a level declares, and the rows a client keeps their fields in (msg_kpnp.c), good until the next call. The
 // player class declares its first numvalues movement values and numstate state words (0 without a movement module);
@@ -170,26 +173,45 @@ void MSG_KpnpClassText (const struct kpnp_class_desc *c, char *text, size_t size
 qboolean MSG_KpnpSoundAdditions (msgk_sound_t *s);
 
 // the tables, one for each range of configuration strings. Strings 8 to 28 are the status bar's tail, which entry 7 of
-// kp.level holds: they belong to no table (MSG_KpnpTableOf gives NULL). Beside them KP_part_layouts
-// (game/kp_entity.h), whose entries are the level's part layouts, not configuration strings: MSG_KpnpTables and
-// MSG_KpnpTableOf do not give it.
+// kp.level holds: they belong to no table (MSG_KpnpTableOf gives NULL). Beside them the entity extension's two
+// (game/kp_entity.h), KP_part_layouts and KP_lights, whose entries are the level's part layouts and lights, not
+// configuration strings: MSG_KpnpTables and MSG_KpnpTableOf do not give them.
+
+// what a level declares of the entity extension's tables: each with its entries, none when they are 0; light_length is
+// the longest value of KP_lights the level sets
+typedef struct
+{
+	int		layout_entries;
+	int		light_entries, light_length;
+} msgk_extra_sizes_t;
 // the descriptions as the server declares them. sizes[RT_MODELS], [RT_SOUNDS] and [RT_IMAGES] are the entries of those
-// tables (the model skins take the models'); NULL for protocol 32's sizes. Then KP_part_layouts with layouts entries
-// when layouts is above 0 (0: the table is not declared). Good until the next call
-const struct kpnp_table_desc *MSG_KpnpTableDescs (const int sizes[RT_NUM], int layouts, size_t *count);
+// tables (the model skins take the models'); NULL for protocol 32's sizes. Then the entity extension's tables extra
+// declares (NULL: none). Good until the next call
+const struct kpnp_table_desc *MSG_KpnpTableDescs (const int sizes[RT_NUM], const msgk_extra_sizes_t *extra,
+	size_t *count);
 const msgk_table_t *MSG_KpnpTables (int *count);
 const msgk_table_t *MSG_KpnpTableOf (int cs, int *index);	// configuration string cs's table and its entry there
 // the configuration string whose entry carries cs: CS_STATUSBAR for the status bar's tail (8 to 28), else cs itself
 int MSG_KpnpEntryOf (int cs);
-// the table of that name, KP_part_layouts' included; NULL for a name of no table of this engine's
+// the table of that name, the entity extension's included; NULL for a name of no table of this engine's
 const msgk_table_t *MSG_KpnpTableNamed (const char *name);
+// the bytes a table's TABLEDEF, and a TABLESET of entry index of table number table with a value of length bytes, take
+// on stream 0: the message's type and length, then its body (KP-RFC 0003 6.2)
+int64_t MSG_KpnpTableDefBytes (const struct kpnp_table_desc *desc);
+int64_t MSG_KpnpTableSetBytes (int table, uint32_t index, int64_t length);
 
-// the rows of an entity and the player. wideparts stages the parts as a parts.wide run instead of a parts run. A part run
-// is empty for no parts and a light run for no lights. A reader is false for a run that ends early, runs on after its
-// end or holds more than MAX_MODEL_PARTS parts; it leaves the light bits for CL_SetModelLighting, which needs the
-// client's light table. A reader gives angles from -180 to 180, as protocol 32's reads do.
-void MSG_KpnpEntityRow (msgk_entity_t *row, const entity_state_t *s, qboolean wideparts);
+// the rows of an entity and the player, for a level whose resource tables have sizes entries (NULL: protocol 32's). A
+// level with more than MAX_MODELS models has its parts staged as a parts.wide run instead of a parts run. A model or a
+// sound index outside its table is staged as 0 (none), and a writer then answers true; a narrow level's parts go as
+// protocol 32 writes them, which always name one of its entries. A part run is empty for no parts and a light run for no
+// lights. A reader is false for a run that ends early or runs on after its end; an entity's part count is any byte,
+// read back as it is. A reader leaves the light bits for CL_SetModelLighting, which needs the client's light table, and
+// gives angles from -180 to 180, as protocol 32's reads do.
+qboolean MSG_KpnpEntityRow (msgk_entity_t *row, const entity_state_t *s, const int sizes[RT_NUM]);
 qboolean MSG_KpnpRowEntity (const msgk_entity_t *row, entity_state_t *s, unsigned *lightbits);
+// whether each of the MAX_MODEL_PARTS parts names a model the level has: index 0 (none), or one below models, the
+// entries the level declared for kp.models
+qboolean MSG_KpnpPartsHeld (const model_part_t *parts, int models);
 // an entity row's direction ([PITCH] and [YAW], degrees), which MSG_KpnpEntityRow leaves unset. The reader is true,
 // with both angles taken to -180 to 180, when bit 0 of the set field is on and both angles are finite and within -360
 // to 360; otherwise false with angles 0
@@ -202,7 +224,7 @@ void MSG_KpnpShapeRow (msgk_entity_t *row, int kind, const vec3_t mins, const ve
 qboolean MSG_KpnpRowShape (const msgk_entity_t *row, int *kind, vec3_t mins, vec3_t maxs);
 // The player's position and velocity travel in pmw: the server's row takes them from pmw, not from ps; the client's
 // reader gives them in pmw, and in ps cut to their low 16 bits.
-void MSG_KpnpPlayerRow (msgk_player_t *row, const player_state_t *ps, const pmwide_t *pmw, qboolean wideparts);
+qboolean MSG_KpnpPlayerRow (msgk_player_t *row, const player_state_t *ps, const pmwide_t *pmw, const int sizes[RT_NUM]);
 qboolean MSG_KpnpRowPlayer (const msgk_player_t *row, player_state_t *ps, pmwide_t *pmw);
 
 // the rows of a HUD element and of a slot. A reader returns false for a row with an unsigned field past what the

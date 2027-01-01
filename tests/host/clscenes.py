@@ -24,7 +24,10 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "movecode"))
+sys.path.append(str(Path(__file__).resolve().parents[1] / "replay"))
 import modfile
+
+from gen import bsp, content
 
 MAP = "gen_rooms"
 FRAMES = 250  # host frames (10 ms each) of a scene: 2.5 seconds of game time
@@ -2167,6 +2170,20 @@ def frame_events_demo_rewind() -> Scene:
         "host_demo playing 1 speed 0 messages 1",
         events_line(1, 1, 31, KPF_ACTIVE | KPF_PAUSED | KPF_DEMO, 3, drawn=31),
     ]
+    return s
+
+
+@scene
+def frame_events_lights() -> Scene:
+    """A module's lights in the scene: host_scenelights registers an observer whose SceneAssembled adds 65 point
+    lights in a row, more than the client keeps in one block of its list, then changes the colour of its first light
+    through the pointer it took before adding the others, hides its second and reads its third back with its source.
+    The pointer still names the first light and the change is drawn; the hidden light is not sent. The replay record
+    has the lights of each scene."""
+    s = new(frame_events_lights)
+    s.cl(100, "host_scenelights on")
+    s.cl(200, "host_scenelights")
+    s.prints.append("host_scenelights scenes some added 65 first_kept 1 hidden 1 read 1")
     return s
 
 
@@ -4315,6 +4332,32 @@ def kpnp_kingpin() -> Scene:
 
 
 @scene
+def kpnp_junior_unset() -> Scene:
+    """An entity lit by two junior lights over KPNP, against the protocol 32 twin: the first it names (entry 1) is
+    never set, the second (entry 0) is. The KPNP client's list ends only past the entries the level declared for
+    kp.juniors, so the entity takes entry 0's light after the empty one, as the protocol 32 client does."""
+    k = KPNP_FIRST
+    s = new_kpnp(kpnp_junior_unset)
+    s.sv(0, "cs", "junior", 0, "160 96 48 1 0.5 0.25 200 0")
+    s.sv(0, "spawn", k, BALL, 180, 112, 0)
+    s.sv(0, "set", k, "lighting", 1, 0)
+    return s
+
+
+@scene
+def kpnp_flare_again() -> Scene:
+    """Light flares over KPNP: flares 0 and 1 are set before the client loads the level, and flare 0 is set again in
+    the middle of it. Both flares stay: KPNP can set an entry again, and the list does not end there. No twin: protocol
+    32 sends the flares in order, and its list ends at the flare set last."""
+    s = new_kpnp(kpnp_flare_again, twin=False)
+    s.sv(0, "cs", "lightflare", 0, "1 2 160 96 64 24")
+    s.sv(0, "cs", "lightflare", 1, "1 1 200 64 72 16")
+    s.sv(ENTER + 4, "cs", "lightflare", 0, "1 2 160 96 80 24")
+    s.log_never += CLOSED_NORMAL
+    return s
+
+
+@scene
 def kpnp_old_origin() -> Scene:
     """An entity's old origin over KPNP, against the protocol 32 twin: a beam, whose old origin is its other end, moved
     each frame; an entity that teleports with its event, one moved more than 512 units without one, and one spawned
@@ -4877,14 +4920,16 @@ def kpnp_tables_late() -> Scene:
     return s
 
 
-def part_past_table(s: Scene, index: int) -> Scene:
+def part_past_table(s: Scene, index: int, player: int = 0) -> Scene:
     """from the second level on the server declares parts.wide and gives part 0 of every entity row the model index
-    index, past the client's model table (host_kpnp_part, a setting of the host): the client refuses the snapshot with
-    reason 1 and a line, and joins its own server again, which sends the same rows"""
+    index, past the client's model table (host_kpnp_part, a setting of the host), and the player's model 255 as player
+    when it is not 0: the client refuses the snapshot with reason 1 and a line, and joins its own server again, which
+    sends the same rows"""
     s.kpnp, s.twin = True, False
-    s.cl(5, f'set host_kpnp_part "{index}"')
+    s.cl(5, f'set host_kpnp_part "{index} {player}"' if player else f'set host_kpnp_part "{index}"')
     s.sv(ENTER + 10, "changemap", MAP)
-    s.prints.append("entity 1: model 255, sound 0 or a part's model is past the level's tables")  # the player's entity
+    model = player or 255
+    s.prints.append(f"entity 1: model {model}, sound 0 or a part's model is past the level's tables")  # the player
     s.log += [CLIENT_CLOSED + r".* reason=protocol "]
     return s
 
@@ -4901,6 +4946,17 @@ def kpnp_part_int_max() -> Scene:
     """A part's model index of 2,147,483,647, the largest parts.wide carries: refused with reason 1 before the row
     reaches the frame."""
     return part_past_table(new(kpnp_part_int_max), 2147483647)
+
+
+@scene
+def kpnp_part_past_declared() -> Scene:
+    """A part's model index inside the client's model table but past the entries the level declares for kp.models: the
+    second level declares kp.models with 200 entries (host_kpnp_widen) and gives part 0 of every entity row the model
+    index 220, and the player's model 255, which the declared entries do not hold, the model index 1. The client holds
+    a part to the declared entries, not to its own table, and refuses the snapshot with reason 1 and a line."""
+    s = new(kpnp_part_past_declared)
+    s.cl(5, 'set host_kpnp_widen "kp.models 200"')
+    return part_past_table(s, 220, player=1)
 
 
 # ---- the local game over KPNP: single player and a listen server's host, whatever sv_kpnp says ----
@@ -6031,8 +6087,139 @@ def kpnp_part_layout_hostile() -> Scene:
     own = replace(first, layout=())
     sample(s, 440, own)
     sample(s, 500, own)
-    s.prints.append("KPNP: KP_part_layouts of 300 entries is not used: the level has no part layouts here")
+    s.prints.append("KPNP: KP_part_layouts of 300 entries is not used: this client holds 256")
     s.log_never += CLOSED_NORMAL
+    return s
+
+
+# ---- an entity's lights over KPNP ----
+# The stub game looks the extension up as the level spawns (sv 0 enttable), defines light numbers with its lightdef
+# lines (frame-0 lines: LightDefine is allowed only while the map spawns) and gives entities a number with lightset.
+# The null renderer records each scene's lights in the replay record, so the scene's hash covers where each light is
+# placed. No twin: protocol 32 sends no lights.
+
+# number 1: a point light, a spot with a cookie aimed along the entity's direction, and a point light whose offset
+# passes the wall of room A 160 units to the entity's left, so that it stops short of the wall
+LIGHT_ONE = (
+    "{ kind point color '1 0.5 0.25' range 200 offset '0 0 32' } "
+    "{ kind spot range 300 cone 40 aim direction cookie pics/gen_lens.tga } "
+    "{ kind point range 100 offset '0 200 0' }"
+)
+# number 2: a spot with a flare that converges on where the entity's direction meets the map, and a cookie that is
+# missing
+LIGHT_TWO = (
+    "{ kind spot color '0.5 0.5 1' range 250 cone 30 offset '16 0 24' angles '30 0 0' flare 1 aim converge "
+    "cookie pics/gen_missing.tga }"
+)
+# number 3, for the client's own entity: a spot in the view's frame that converges on where the view looks
+LIGHT_VIEW = "{ kind spot view_offset '8 -6 -4' aim converge }"
+
+
+def light_level(s: Scene, k: int) -> None:
+    """the frame-0 lines of a level that defines light numbers 1, 2 and 3 (LIGHT_ONE, LIGHT_TWO, LIGHT_VIEW) and
+    spawns entity k carrying 1 and k + 1 carrying 2, each with a direction; the cookie is in the home folder"""
+    s.home_files["pics/gen_lens.tga"] = content.texture((255, 255, 255), (64, 64, 64), 16, 16, cell=4)
+    s.sv(0, "enttable")
+    s.sv(0, "lightdef", 1, LIGHT_ONE)
+    s.sv(0, "lightdef", 2, LIGHT_TWO)
+    s.sv(0, "lightdef", 3, LIGHT_VIEW)
+    s.sv(0, "spawn", k, BOX, 160, 96, 0)
+    s.sv(0, "spawn", k + 1, BALL, 200, 160, 0)
+    s.sv(0, "lightset", k, 1)
+    s.sv(0, "lightset", k + 1, 2)
+    s.sv(12, "dir", k, 0, 20)
+    s.sv(12, "dir", k + 1, 90, 30)
+
+
+@scene
+def kpnp_entity_light() -> Scene:
+    """An entity's lights over KPNP: the level defines light numbers 1 (a point light 32 above the entity, a spot with a
+    cookie aimed along its direction, and a point light 200 to its left, past the wall, which stops short of it), 2 (a
+    spot 16 ahead and 24 up with a flare, converging on where the entity's direction meets the map, whose cookie is
+    missing) and 3 (a spot in the view's frame converging on where the view looks). Entity 4, given the direction yaw 0,
+    pitch 20, carries 1 and entity 5, given yaw 90, pitch 30, carries 2; the client's own entity carries 3. Entity 4
+    then changes to number 2 and back to 1, entity 5 to none, and a third entity spawned with number 1 is removed. Each
+    scene's lights are in the replay record. No twin: protocol 32 sends no lights."""
+    k = KPNP_FIRST
+    s = new_kpnp(kpnp_entity_light, frames=500, twin=False)
+    light_level(s, k)
+    s.sv(ENTER + 2, "lightset", 1, 3)
+    s.sv(ENTER + 10, "lightset", k, 2)
+    s.sv(ENTER + 20, "lightset", k, 1)
+    s.sv(ENTER + 24, "lightset", k + 1, 0)
+    s.sv(ENTER + 26, "spawn", k + 2, CUBE, 180, 200, 8)
+    s.sv(ENTER + 26, "lightset", k + 2, 1)
+    s.sv(ENTER + 32, "remove", k + 2)
+    s.log_never += CLOSED_NORMAL
+    return s
+
+
+@scene
+def kpnp_entity_light_wide() -> Scene:
+    """A lights table wider than the client holds: the first level is kpnp_entity_light's first (numbers 1 and 2 on
+    entities 4 and 5); on the second the server declares KP_lights with 300 entries (host_kpnp_widen, as
+    kpnp_part_layout_hostile widens its table), more than the client's 256. The client leaves the table unbound, with
+    a line, and draws no lights of the entities on that level; the connection stays and the client is in the game at
+    the end. No twin: protocol 32 sends no lights."""
+    k = KPNP_FIRST
+    s = new_kpnp(kpnp_entity_light_wide, frames=400, twin=False)
+    light_level(s, k)
+    s.cl(5, 'set host_kpnp_widen "KP_lights 300"')
+    s.sv(20, "changemap", MAP)
+    light_level(s, k)  # (the second level's lines)
+    s.prints.append("KPNP: KP_lights of 300 entries is not used: this client holds 256")
+    s.log_never += CLOSED_NORMAL
+    return s
+
+
+@scene
+def kpnp_entity_light_refused() -> Scene:
+    """A light number's entry the client refuses: the first level is kpnp_entity_light's first; on the second the
+    server sends light number 2's entry with its first letter in upper case (host_kpnp_light), which no client takes.
+    Entity 4 keeps number 1's lights and entity 5, on number 2, has none; then entity 4 changes to number 2 and loses
+    its lights, so the refused entry left the number with none rather than its old lights. The connection stays and
+    the client is in the game at the end. No twin: protocol 32 sends no lights."""
+    k = KPNP_FIRST
+    s = new_kpnp(kpnp_entity_light_refused, frames=400, twin=False)
+    light_level(s, k)
+    s.cl(5, "set host_kpnp_light 1")
+    s.sv(20, "changemap", MAP)
+    light_level(s, k)  # (the second level's lines)
+    s.sv(ENTER + 10, "lightset", k, 2)
+    s.log_never += CLOSED_NORMAL
+    return s
+
+
+# ---- a map's lights ----
+
+MAP_LIGHTS = "gen_lights"
+# the kp_light entities added to the generated rooms: a point light and a styled spot in room A, a spot aimed at a
+# target in room B, and one whose range the rule refuses
+MAP_LIGHT_ENTITIES = (
+    '{ "classname" "kp_light" "origin" "96 128 96" "color" "1 0.8 0.6" "range" "256" "_tb_layer" "1" }\n'
+    '{ "classname" "kp_light" "kind" "spot" "origin" "160 64 120" "style" "1" "cone" "50" "angle" "-2" }\n'
+    '{ "classname" "kp_light" "kind" "spot" "origin" "384 128 120" "target" "gen_spot" "beam" "0.25" }\n'
+    '{ "classname" "info_null" "targetname" "gen_spot" "origin" "448 96 0" }\n'
+    '{ "classname" "kp_light" "origin" "64 64 64" "range" "0" }\n'
+)
+
+
+def lights_map() -> bytes:
+    """the generated rooms with MAP_LIGHT_ENTITIES in their entities"""
+    return bsp.two_rooms(**content.ROOMS["gen_rooms"], entities=MAP_LIGHT_ENTITIES)
+
+
+@scene
+def map_lights() -> Scene:
+    """A map's own lights: the generated rooms with kp_light entities (a point light, a spot pointing down whose light
+    style pulses, a spot aimed at an info_null in the other room, and one whose range is 0). The client reads the
+    three the rule takes as the map loads and adds them to each scene (the map's two clusters see each other, so none is
+    culled); the null renderer records them in the replay record. It says which entity it does not use, and why."""
+    s = new(map_lights)
+    s.map = MAP_LIGHTS
+    s.home_files[f"maps/{MAP_LIGHTS}.bsp"] = lights_map()
+    s.sv(0, "cs", "light", 1, "mmnnoopqrstuvwxyzyxwvutsrqponnm")
+    s.prints.append("Map entity 6 is not used as a kp_light: range")  # (blocks 0 and 1: the world and the door)
     return s
 
 

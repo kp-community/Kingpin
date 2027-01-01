@@ -707,6 +707,11 @@ void	Draw_Fill (int x, int y, int w, int h, int c);
 void	Draw_FadeScreen (void);
 void	Draw_StretchRaw (int x, int y, int w, int h, int cols, int rows, byte *data);
 
+// the scene's lights (gl_rlight.c)
+int		R_SetLights (const rlights_t *lights);	// refexport_t.SetLights
+void	RL_FrameEnd (void);		// the frame the set was given for is drawn: the set is gone
+void	RL_Shutdown (void);		// frees the set; each developer line can print once more after the next start
+
 void	R_BeginFrame( float camera_separation );
 void	R_SwapBuffers( int );
 void	R_SetPalette ( const unsigned char *palette);
@@ -719,6 +724,7 @@ struct image_s *R_RegisterSkin (char *name);
 
 void LoadPCX (char *filename, byte **pic, byte **palette, int *width, int *height);
 image_t *GL_LoadPic (char *name, byte *pic, int width, int height, imagetype_t type, int bits);
+qboolean GL_ImageIsLive (const image_t *image);	// an entry of the registry in use
 image_t	*GL_FindImage (char *name, imagetype_t type);	// every type but it_pic loads on the loader thread when r_async allows it (gl_imgasync.c)
 image_t	*GL_FindWorldImage (char *name);				// GL_FindImage of an it_wall image with the world's upload rule (specular alpha)
 image_t	*GL_TintBase (image_t *image);	// the picture's brightness copy (grey = largest channel, same alpha), made on first use

@@ -405,6 +405,8 @@ extern	centdir_t	cl_entdirs[MAX_EDICTS];	// kept by CL_EntityLink; protocol 32 f
 // each entity's part layout number (game/kp_entity.h) in its last frame, 0 none: kept by CL_EntityLink (a change
 // takes effect at once); protocol 32 frames carry none
 extern	byte		cl_entlayouts[MAX_EDICTS];
+// each entity's light number (game/kp_entity.h) in its last frame, 0 none: kept by CL_EntityLink as the layout number
+extern	byte		cl_entlights[MAX_EDICTS];
 
 // what a KPNP row gives an entity beside its state
 typedef struct
@@ -412,11 +414,12 @@ typedef struct
 	entdir_t		dir;		// its direction (dir.set false: none)
 	cmentshape_t	shape;		// the shape it collides as (kind CM_ENTSHAPE_NONE: none)
 	int				layout;		// its part layout number, 0 none
+	int				light;		// its light number, 0 none
 } entextras_t;
 
-// Kingpin client globals (CL_ClearState resets the first three)
+// Kingpin client globals (CL_ClearState empties the light flares and the junior lights)
 extern	int			cl_num_lightflares;	// lightflares[] fill count, from CS_LIGHTFLARES strings ("%i %i %f %f %f %f", in cl_lightflare_pool)
-extern	int			cl_num_juniors;		// entries parsed from CS_JUNIORS strings ("%f %f %f %f %f %f %i %i")
+extern	int			cl_num_juniors;		// the level's junior lights: the first this many slots of cl_junior_pool (cl_juniors.h)
 
 // a light flare (cl_lightflare_pool, from the CS_LIGHTFLARES strings; cl_cin.c defines the pool)
 typedef struct
@@ -797,6 +800,7 @@ void CL_ParseRestore (void);	// net_message back to the received packet after an
 // KPNP, the Kingpin Network Protocol (KP-RFC 0003), and what it shares with protocol 32's parse (cl_parse.c, cl_ents.c,
 // cl_main.c)
 #include "../qcommon/msg_kpnp.h"
+#include "../qcommon/kplight.h"
 
 // a connect answer: protocol 32, KPNP, or CLK_ENDED: the attempt ended, or the line changes nothing
 typedef enum {CLK_P32, CLK_KPNP, CLK_ENDED} clk_answer_t;
@@ -812,6 +816,7 @@ clk_answer_t CL_KpnpAnswer (const char *line, qboolean print);	// a client_conne
 qboolean CL_KpnpDatagram (void);			// net_message: true when it was KPNP's
 void CL_KpnpFrame (void);					// polls the connection and takes its events
 qboolean CL_KpnpActive (void);				// a KPNP connection is open or a KPNP demo plays
+int CL_KpnpJuniorsDeclared (void);			// the entries the level declared for kp.juniors; 0 for none
 qboolean CL_KpnpEntered (void);				// a live KPNP connection has sent ENTER for its current level
 qboolean CL_KpnpWakeDue (void);				// and the time the library asked to be polled at has come (kpnp_client_wake)
 uint32_t CL_KpnpConn (void);				// its identifier, the same on both sides (the log events' conn); 0: none
@@ -823,6 +828,8 @@ void CL_KpnpDisconnect (void);				// closes the connection and the attempt
 // number outside 0 to 255, or one whose entry is empty, refused or not yet arrived (cl_kpnpstate.c; none without
 // libkpnp)
 const partgroup_t *CL_PartLayout (int layout, int *count);
+// the level's light number number (game/kp_entity.h) and its light count; NULL, with count 0, as CL_PartLayout
+const kplight_t *CL_LightNumber (int number, int *count);
 
 // a KPNP demo's play, for cl_demoplay.c's queries
 typedef struct
@@ -962,10 +969,35 @@ void CL_SetEntityModel (entity_t *ent, int modelindex);	// lazy model + skin reg
 extern cparticle2_t	*active_weather_particles;	// head of the second particle list
 extern model_lighting_t	view_lighting;	// copied into the view weapon by CL_AddViewWeapon
 extern int		r_numlightpaints;		// count of that list, cleared by V_ClearScene
+#define CL_ENTITY_KEY(number)	((number) + 1)	// rlights.h: a server entity's key
+// the key of each entry of the scene's entity list, in its order: a server entity's own, the client's own entity's for
+// the view weapon, else 0
+extern int		r_entity_keys[MAX_ENTITIES];
+extern lightstyle_t	r_lightstyles[MAX_LIGHTSTYLES];	// this scene's light styles, as the renderer is given them
 extern int		r_numweatherparticles;	// count of V_AddParticle2's array (refdef num_weather_particles), cleared by V_ClearScene
 void V_AddLight (vec3_t org, float intensity, float r, float g, float b);
 void V_AddLightPaint (vec3_t org, float radius, float p3, float p4, float p5, float p6);	// a lightpaint source for the renderer at org: the radius and four more values
 void V_AddLightStyle (int style, float r, float g, float b);
+// the scene's lights to the renderer (re.SetLights; lights NULL: none), when it has the slot: its answer (RLIGHTS_*),
+// RLIGHTS_REFUSED without one
+int CL_VideoSetLights (const rlights_t *lights);
+// a light's cookie picture (name relative to the game folder) from the renderer; NULL for a name that leaves the game
+// folders or a picture the renderer does not have
+struct image_s *CL_RegisterLightImage (const char *name);
+
+//
+// cl_light.c: the scene's lights, from the map's kp_light entities, the entities' light numbers and the modules
+//
+struct cllightframe_s;
+void CL_LightsClear (void);			// V_ClearScene: the scene has no lights
+// CL_PrepMap: the map or the renderer is new. The scene's lights and the cookies' pictures were the old one's
+void CL_LightsMapPrepared (void);
+// the map's lights the view's PVS can see (read from the map at the first scene after each CL_PrepMap): called once
+// the scene's view is set
+void CL_AddMapLights (void);
+// the lights of light number light for entity number as drawn in frame (cl_lightcore.h)
+void CL_AddEntityLights (int number, int light, const struct cllightframe_s *frame);
+void CL_LightsSend (void);			// V_RenderView, before each re.RenderFrame: the scene's lights to the renderer
 
 //
 // cl_tent.c
