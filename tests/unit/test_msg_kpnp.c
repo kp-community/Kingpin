@@ -1042,6 +1042,7 @@ static void test_old_client_same_rows (void)
 	ps.gunframe = 7;
 	MSG_KpnpPlayerRow (&player, &ps, &pmw, NULL);
 	direction_entity (&row, true, -45, 135);
+	VectorSet (row.s.old_origin, 12, -24, 36);
 	MSG_KpnpShapeRow (&row, CM_ENTSHAPE_BOX, mins, maxs);
 	row.part_layout = 7;
 	lib_binds = old_binds (&lib_num_binds);
@@ -1054,6 +1055,7 @@ static void test_old_client_same_rows (void)
 	TEST_CHECK (wire.entity.direction_set == 0 && wire.entity.direction[0] == 0 && wire.entity.direction[1] == 0);
 	TEST_CHECK (wire.entity.shape_kind == 0 && wire.entity.shape_maxs[0] == 0 && wire.entity.part_layout == 0);
 	TEST_CHECK (wire.entity.s.modelindex == 3 && wire.entity.s.frame == 5 && wire.entity.s.angles[1] == 90);
+	TEST_CHECK (VectorCompare (wire.entity.s.old_origin, row.s.old_origin));
 
 	for (k = 0; k < sizeof(declare) / sizeof(declare[0]); k++)
 	{
@@ -3163,8 +3165,9 @@ static void test_fresh_fields (void)
 {
 	static const char *const	names[FRESH_FIELDS] = {"old_origin.x", "old_origin.y", "old_origin.z"};
 	static const int			declare[] = {0, MSGK_DECLARE_WIDEPARTS, MSGK_DECLARE_DIRECTION, MSGK_DECLARE_SHAPE,
-		MSGK_DECLARE_LAYOUT, MSGK_DECLARE_LIGHT, MSGK_DECLARE_WIDEPARTS | MSGK_DECLARE_DIRECTION | MSGK_DECLARE_SHAPE
-		| MSGK_DECLARE_LAYOUT | MSGK_DECLARE_LIGHT};
+		MSGK_DECLARE_LAYOUT, MSGK_DECLARE_LIGHT, MSGK_DECLARE_SOUND | MSGK_DECLARE_HUD,
+		MSGK_DECLARE_WIDEPARTS | MSGK_DECLARE_DIRECTION | MSGK_DECLARE_SHAPE | MSGK_DECLARE_LAYOUT | MSGK_DECLARE_LIGHT
+		| MSGK_DECLARE_SOUND | MSGK_DECLARE_HUD};
 	const kpnp_class_desc		*desc;
 	const kpnp_field_desc		*f;
 	size_t						num, k, c, i, last;
@@ -3173,7 +3176,7 @@ static void test_fresh_fields (void)
 	{
 		TEST_CASE_ ("declare %d", declare[k]);
 		desc = MSG_KpnpClasses (PM_NUM_VALUES, PM_STATE_WORDS, declare[k], &num);
-		TEST_ASSERT (num == 4);
+		TEST_ASSERT (num == ((declare[k] & MSGK_DECLARE_HUD) ? 6 : 4));
 		for (c = 0; c < num; c++)
 		{
 			last = desc[c].kind == KPNP_KIND_ENTITY ? desc[c].field_count - FRESH_FIELDS : desc[c].field_count;

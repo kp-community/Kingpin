@@ -488,7 +488,7 @@ _Static_assert (MSGK_F_entity_direction_y
 	"the direction's three fields, the shape's seven, the layout's one, the light's one, then the old origin's three, "
 	"are the entity's last");
 
-// the entity's groups a level may declare, each whole and after the other fields, in this order
+// the entity's groups a level may declare, each whole, between the other fields and the fresh fields, in this order
 static const struct
 {
 	int		flag;			// MSGK_DECLARE_*
