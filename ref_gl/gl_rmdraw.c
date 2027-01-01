@@ -1323,6 +1323,7 @@ static void RM_SubmitDepthFirst (const rmodel_t *rm, entity_t *ent, rmg_draw_t *
 	rm_default_cutoff = RMP_MASK_CUTOFF;
 	RM_SubmitRuns (rm, ent, draw, has_parts, rm->has_objects, ent->invisible_objects, 1, spec_ok);
 	rm_default_cutoff = -1;
+	GL_Bind (rm_base_skin->texnum);		// a run may have bound a material's image: the colour pass expects the entity's skin
 	qglColorMask (GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 	qglDepthMask (depth_write);
 }
