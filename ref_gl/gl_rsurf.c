@@ -380,7 +380,7 @@ static void R_BrushEntityToWorld (const entity_t *ent, const vec3_t point, vec3_
 	VectorMA (out, local[2], brush_basis.up, out);
 }
 
-static void R_DrawAlphaSurface (msurface_t *surf, float intensity);
+static void R_DrawAlphaSurface (msurface_t *surf, int depthmask, float intensity);
 
 // the alpha function of a masked surface: GL_GEQUAL when a texture's .props gives the cutoff, else GL_GREATER (the
 // cutoff itself is the material's alpha_value: the .props value, or 0.6, or 0.03 with a transparent border)
@@ -546,11 +546,12 @@ static void R_AlphaSpace (entity_t *ent)
 	alpha_space = ent;
 }
 
-static void R_DrawAlphaSurfaceInSpace (msurface_t *surf, float intensity)
+// a translucent face in its own space (the world's or its brush entity's); depthmask is whether the pass writes depth
+static void R_DrawAlphaSurfaceInSpace (msurface_t *surf, int depthmask, float intensity)
 {
 	R_AlphaSpace (surf->alpha_entity);
 	r_dlight_ent = surf->alpha_entity;		// a lit face's dynamic lights in the same space
-	R_DrawAlphaSurface (surf, intensity);
+	R_DrawAlphaSurface (surf, depthmask, intensity);
 	r_dlight_ent = NULL;
 }
 
@@ -571,7 +572,7 @@ static void R_DrawAlphaEntity (r_transent_t *te, int depthmask, float intensity)
 	R_AlphaState ();
 
 	for (s = r_alpha_surfaces; s != chained; s = s->texturechain)
-		R_DrawAlphaSurfaceInSpace (s, intensity);
+		R_DrawAlphaSurfaceInSpace (s, depthmask, intensity);
 	r_alpha_surfaces = chained;
 }
 
@@ -638,7 +639,7 @@ void R_DrawAlphaSurfaces (void)
 			count = OVL_AlphaSameDistance (i, n);
 			R_DrawEntitiesBehind (group + i, count, 0, intens);
 			for (j = 0; j < count; j++)
-				R_DrawAlphaSurfaceInSpace (group[i + j], intens);
+				R_DrawAlphaSurfaceInSpace (group[i + j], 0, intens);
 		}
 		R_AlphaSpace (NULL);
 		qglDepthMask (1);
@@ -653,7 +654,7 @@ void R_DrawAlphaSurfaces (void)
 	for (s=r_alpha_surfaces ; s ; s=s->texturechain)
 	{
 		R_DrawEntitiesBehind (&s, 1, 1, intens);
-		R_DrawAlphaSurfaceInSpace (s, intens);
+		R_DrawAlphaSurfaceInSpace (s, 1, intens);
 	}
 
 	// the entities no face hides from the eye
@@ -730,8 +731,9 @@ static void R_AlphaFace (const rm_wmat_t *mat, qboolean lit, float intensity, rw
 	}
 }
 
-// one translucent face, drawn by the path its kind needs; intensity scales an unlit face's colour
-static void R_DrawAlphaSurface (msurface_t *surf, float intensity)
+// one translucent face, by the path its kind needs; a world face that reflects gets the sky's window reflection just
+// before it. intensity scales an unlit face's colour; depthmask is the pass's depth writes, set back after the reflection
+static void R_DrawAlphaSurface (msurface_t *surf, int depthmask, float intensity)
 {
 	const rm_wmat_t	*mat = surf->texinfo->wmat;
 	image_t			*image;
@@ -739,6 +741,11 @@ static void R_DrawAlphaSurface (msurface_t *surf, float intensity)
 	qboolean		lit;
 
 	PROF_COUNT (PROFC_ALPHA_SURFS, 1);
+	if (mat->refl_strength > 0 && !surf->alpha_entity && REFL_DrawOver (surf))
+	{
+		R_AlphaState ();
+		qglDepthMask (depthmask);
+	}
 	if ((surf->flags & SURF_OVERLAY) && R_DrawAlphaOverlay (surf))
 		return;
 
@@ -903,7 +910,8 @@ void R_DrawInlineBModel (void)
 }
 
 
-// a visible map overlay surface (gl_rovl.c OVL_Draw) takes the branch R_RecursiveWorldNode gives an opaque or blended BSP face
+// a visible map overlay surface (OVL_Draw): a blended one goes to the alpha pass; any other is drawn now and, when it
+// reflects, listed for the window reflection
 void R_DrawOverlaySurface (msurface_t *surf)
 {
 	if ( surf->texinfo->wmat->alpha == RMW_ALPHA_BLEND )
@@ -913,7 +921,11 @@ void R_DrawOverlaySurface (msurface_t *surf)
 			R_ChainAlphaSurface (surf, NULL);
 	}
 	else
+	{
+		if (surf->texinfo->wmat->refl_strength > 0 && refl_count < MAX_REFL_LIST)
+			refl_list[refl_count++] = surf;
 		GL_RenderLightmappedPoly( surf );
+	}
 }
 
 // how many dynamic lights touch the surface, for the profiler (only when it is on)
@@ -1202,8 +1214,8 @@ static void R_WorldNodeSurfaces (mnode_t *node, int side_flag)
 			continue;
 		}
 
-		// every reflective surface of a walked node, visible or not
-		if (surf->texinfo->wmat->refl_strength > 0 && refl_count < MAX_REFL_LIST)
+		// every opaque surface of a walked node that reflects, visible or not (see-through ones reflect in the alpha pass)
+		if (surf->texinfo->wmat->refl_strength > 0 && refl_count < MAX_REFL_LIST && !R_SurfaceIsTranslucent (surf))
 			refl_list[refl_count++] = surf;
 
 		if (surf->visframe != r_framecount)

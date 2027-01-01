@@ -36,15 +36,16 @@ FOG_FRAME = 8
     + [(2, FOG_FRAME, BELOW_CAPTION)],
 )
 def world_alpha_reflect(s: Scene) -> None:
-    """gen_glass (gen/glassroom.py) near the origin: the faces of the translucent chain that reflect the sky (the window
-    reflection drawn first, the face over it at the same depth), lit, each with light styles 0 and 32: a trans33 pane
-    (strong), a trans66 pane (weak), a blended face (.props alpha = blend 0.5, weak), a fence with a transparent border
-    (strong) and one whose .props sets its cutoff (GL_GEQUAL 0.2, weak). A translucent model is in front of the trans33
-    pane and one behind it, and the glass box *1 (RF_TRANSLUCENT, turned 30 degrees) shows its translucent sky face,
-    flat white, and a glass face. Frame 1, not saved, draws every face one at a time. Frame 2: the room as it is. Frames
-    3 to 7 each change one thing, and every pane must differ from frame 2: 3 a dynamic light in front of each pane (each
-    pane's lightmap rebuilt into the dynamic page), 4 light style 32 off (rebuilt in the pane's own page), 5 gl_lightmap
-    1, 6 gl_saturatelighting 1, 7 r_fullbright 1 (unlit). Frame 8: real fog, which must change the picture"""
+    """gen_glass (gen/glassroom.py) near the origin: the faces of the translucent chain that reflect the sky (the alpha
+    pass draws the window reflection, then the face over it at the same depth), lit, each with light styles 0 and 32: a
+    trans33 pane (strong), a trans66 pane (weak), a blended face (.props alpha = blend 0.5, weak), a fence with a
+    transparent border (strong) and one whose .props sets its cutoff (GL_GEQUAL 0.2, weak). A translucent model is in
+    front of the trans33 pane and one behind it, and the glass box *1 (RF_TRANSLUCENT, turned 30 degrees) shows its
+    translucent sky face, flat white, and a glass face. Frame 1, not saved, draws every face one at a time. Frame 2: the
+    room as it is. Frames 3 to 7 each change one thing, and every pane must differ from frame 2: 3 a dynamic light in
+    front of each pane (each pane's lightmap rebuilt into the dynamic page), 4 light style 32 off (rebuilt in the pane's
+    own page), 5 gl_lightmap 1, 6 gl_saturatelighting 1, 7 r_fullbright 1 (unlit). Frame 8: real fog, which must change
+    the picture"""
     (glass, box), _ = room(s, glassroom.MAP, models=["*1", "models/gen/box.md2"], sky=REFLECTION_SKY)
     ents: list[Entity] = [
         {"model": glass, "origin": glassroom.point_at(208, 368), "angles": (0, 30, 0), "flags": RF_TRANSLUCENT},

@@ -14,7 +14,7 @@ or (at your option) any later version. See LICENSE.
 #include "gl_prof.h"
 #include "gl_fx.h"
 
-// the world walk's surfaces that reflect the sky, for REFL_DrawWindows; reset every frame
+// the opaque surfaces of the world walk and the map overlay that reflect the sky, for REFL_DrawWindows; reset every frame
 msurface_t	*refl_list[MAX_REFL_LIST];
 int			refl_count;
 
@@ -99,49 +99,52 @@ static const float *REFL_SurfaceCoords (const msurface_t *surf)
 	return refl_st;
 }
 
+// the sky's window reflection over each of the surfaces, all of which reflect; false when the sky has no reflection.
+// It leaves the reflection's blend on and depth writes off, so what is drawn later behind a surface still shows
+static qboolean REFL_Draw (msurface_t *const *surfs, int count)
+{
+	int		i;
+
+	if (!refl_window_image)
+		return false;
+
+	PROF_COUNT (PROFC_REFL_SURFS, count);
+	GL_MBind (GL_TEXTURE0_SGIS, refl_window_image->texnum);
+	qglEnable (GL_BLEND);
+	qglBlendFunc (GL_SRC_ALPHA, GL_ONE);
+	qglDepthMask (0);
+	for (i = 0; i < count; i++)
+		if (surfs[i]->polys)
+			RW_DrawReflection (surfs[i], REFL_SurfaceCoords (surfs[i]), 2 * surfs[i]->texinfo->wmat->refl_strength);
+	return true;
+}
+
 /*
 ================
 REFL_DrawWindows
 
-The sky's window reflection, added over every reflective surface the last world walk collected.
+The sky's window reflection, added over every opaque reflective surface the last world walk collected, before the
+entities. A see-through surface's reflection is drawn in the alpha pass (REFL_DrawOver).
 ================
 */
 void REFL_DrawWindows (void)
 {
-	int			surfnum;
-	msurface_t	*surf;
-	float		strength;
-
-	if (!refl_window_image)
-		return;
-
-	PROF_COUNT (PROFC_REFL_SURFS, refl_count);
-
-	GL_MBind (GL_TEXTURE0_SGIS, refl_window_image->texnum);
-	qglEnable (GL_BLEND);
-	qglBlendFunc (GL_SRC_ALPHA, GL_ONE);
-	qglDepthMask (0);		// writes no depth, so what is drawn later behind a see-through pane still shows
-
-	for (surfnum = 0; surfnum < refl_count; surfnum++)
+	if (REFL_Draw (refl_list, refl_count))
 	{
-		surf = refl_list[surfnum];
-
-		strength = surf->texinfo->wmat->refl_strength;
-		if (strength <= 0)
-			continue;
-		strength *= 2;
-		if (!surf->polys)
-			continue;
-
-		RW_DrawReflection (surf, REFL_SurfaceCoords (surf), strength);
+		qglDepthMask (1);
+		qglDisable (GL_BLEND);
 	}
+}
 
-	qglDepthMask (1);
-	qglDisable (GL_BLEND);
+// the sky's window reflection over one see-through surface, drawn in the alpha pass just before the surface; when it
+// draws (true), it leaves the reflection's blend on and depth writes off for the caller to set back
+qboolean REFL_DrawOver (msurface_t *surf)
+{
+	return REFL_Draw (&surf, 1);
 }
 
 
-// the sky's window reflection image (env/<sky>winrefl.tga), drawn by REFL_DrawWindows
+// the sky's window reflection image (env/<sky>winrefl.tga), drawn by REFL_DrawWindows and REFL_DrawOver
 image_t		*refl_window_image;
 
 // the level's fog and the images of the reflection and fire effects; a fog density that is negative or not finite

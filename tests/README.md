@@ -316,9 +316,9 @@ change between two shots, but does not, can still be blessed. The draw-path map
   or animated through two pictures of different colours. A face's pictures follow the world's frame (twice the time) or
   its entity's frame; Quake II's translucent faces keep their first picture, and `SURF_FLOWING` scrolls warped faces
   only. Two kinds of the translucent chain reflect the sky (`trans33_reflect`, `fence_border_reflect`): the window
-  reflection is drawn first and the face over it at the same depth; if the reflection hid the face, the panel would
-  not change with its dynamic light and that `differ` pair would fail. On the board the same kinds draw no
-  reflection, because only the world walk lists the faces that reflect.
+  reflection is drawn in the alpha pass just before the face, and the face is drawn over it at the same depth; if the
+  reflection hid the face, the panel would not change with its dynamic light and that `differ` pair would fail. On the
+  board the same kinds draw no reflection: a brush entity's faces do not reflect.
 - `DRAWERS`: the world, the board (inline model `*1`, the same panels drawn as an entity: plain, `RF_TRANSLUCENT` and
   `RF2_SURF_ALPHA`) and four alias models (`ALIAS_MODELS`: opaque, translucent, alpha-tested, lerping) over a floor
   patch with light style 1.
@@ -483,7 +483,8 @@ a glass box whose face towards -x is a translucent sky face; `*2` is a plain lit
 reflecting faces at the defaults and with one change each: a dynamic light, light style 32 off, `gl_lightmap 1`,
 `gl_saturatelighting 1`, `r_fullbright 1` (each pane must differ) and real fog (the frame must differ), with translucent
 models in front of and behind a pane and `*1` translucent and turned. `world_reflect_behind` puts `*2` behind the
-trans33 pane, behind the fence and beside the panes: the window reflection must not hide what is behind a pane.
+trans33 pane, behind the fence and beside the panes: the window reflection must not hide what is behind a pane, and
+from nearer, with the sky's reflection image and then another sky's, it must lie over the boxes.
 `world_monolightmap_pages` draws the room with each `gl_monolightmap` format (`0`, `L`, `I`, `A`, `C`, the renderer
 restarted before each but the first) and `*2` translucent in front of the sky window: as it is, with a dynamic light,
 with light style 32 off, with `gl_lightmap 1` and with `gl_saturatelighting 1` (`*2` left out of both); format `A`,

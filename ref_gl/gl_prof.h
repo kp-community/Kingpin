@@ -116,7 +116,7 @@ typedef enum
 	PROFC_ALPHA_SURFS,			// surfaces drawn by R_DrawAlphaSurfaces
 	PROFC_WATER_POLYS,			// EmitWaterPolys calls for other faces
 	PROFC_FLOW_POLYS,			// EmitWaterPolys calls for SURF_FLOWING faces
-	PROFC_REFL_SURFS,			// reflective surfaces drawn by REFL_DrawWindows
+	PROFC_REFL_SURFS,			// surfaces given the sky's window reflection (REFL_DrawWindows, REFL_DrawOver)
 	PROFC_SPEC_SURFS,			// surfaces a dynamic light reaches that take none (specular, or .props dlight off)
 	PROFC_FLASHBLEND,			// R_RenderDlight calls (gl_flashblend coronas)
 	PROFC_POLYBLEND,			// full-screen blends drawn

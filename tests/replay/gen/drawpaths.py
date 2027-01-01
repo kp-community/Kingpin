@@ -108,8 +108,8 @@ KINDS: dict[str, Kind] = {
     "reflect_weak": Kind(SURF_REFLECT_WEAK, "plain"),
     "reflect_strong": Kind(SURF_REFLECT_STRONG, "plain"),
     "reflect_fake": Kind(SURF_REFLECT_FAKE, "plain"),
-    # faces of the translucent chain that reflect: the window reflection is drawn first, and the face over it at the
-    # same depth. On the board they draw no reflection: only the world walk lists the faces that reflect
+    # faces of the translucent chain that reflect: the alpha pass draws the window reflection, then the face over it at
+    # the same depth. On the board they draw no reflection: a brush entity's faces do not reflect
     "trans33_reflect": Kind(SURF_TRANS33 | SURF_REFLECT_STRONG, GLASS),
     "fence_border_reflect": Kind(SURF_ALPHA | SURF_REFLECT_WEAK, "fence_border"),
     # animated: two pictures of distinct colours; Quake II's translucent faces keep their first picture

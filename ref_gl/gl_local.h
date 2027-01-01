@@ -646,6 +646,7 @@ void LP_ApplyFrame (void);
 void R_DrawNullModel (void);
 void R_DrawParticles (void);
 void REFL_DrawWindows (void);
+qboolean REFL_DrawOver (msurface_t *surf);
 void REFL_Shutdown (void);		// R_Shutdown: frees the reflections' coordinate buffer
 void SPR_Init (void);
 void SPR_Shutdown (void);
@@ -775,7 +776,7 @@ extern image_t	*env_spec_image;
 extern image_t	*refl_window_image;
 extern image_t	*fire_overlay_image;	// screen fire overlay (R_PolyBlend)
 
-// mirror surfaces collected for the reflection pass
+// the opaque surfaces that reflect the sky this frame (gl_refl.c)
 #define	MAX_REFL_LIST	4096
 extern int			refl_count;
 extern msurface_t	*refl_list[MAX_REFL_LIST];

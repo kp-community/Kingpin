@@ -1348,8 +1348,8 @@ static void R_PrintSpeeds (void)
 ================
 R_RenderView
 
-One 3D view: the world, its window reflections, the entities, then the view's effects. Each part draws its
-fixed-function code in its own legacy bracket.
+One 3D view: the world, the window reflections over its opaque faces, the entities, then the view's effects (the
+alpha pass among them). Each part draws its fixed-function code in its own legacy bracket.
 ================
 */
 void R_RenderView (refdef_t *refdef)

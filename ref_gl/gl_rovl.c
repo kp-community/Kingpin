@@ -5538,8 +5538,6 @@ void OVL_DrawHosted (msurface_t *f)
 		s->visframe = r_framecount;
 		if (!gl_flashblend->value)
 			OVL_LightSurface (s, &ovl.info[i], 0);
-		if (refl_count < 0x1000 && s->texinfo->wmat->refl_strength > 0)
-			refl_list[refl_count++] = s;
 		R_DrawOverlaySurface (s);
 		ovl.drawn++;
 		if (ovl.rfirst && ovl.rfirst[i] >= 0 && ovl.rq && ovl.nrq < ovl.nsurfs)
@@ -5598,8 +5596,6 @@ void OVL_Draw (void)
 		s->visframe = r_framecount;
 		if (!gl_flashblend->value)
 			OVL_LightSurface (s, in, reach);
-		if (refl_count < 0x1000 && s->texinfo->wmat->refl_strength > 0)
-			refl_list[refl_count++] = s;
 		R_DrawOverlaySurface (s);
 		ovl.drawn++;
 		if (ovl.rfirst && ovl.rfirst[i] >= 0 && ovl.rq && ovl.nrq < ovl.nsurfs)
