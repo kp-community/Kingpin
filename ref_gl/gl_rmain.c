@@ -490,7 +490,7 @@ void R_DrawTranslucentEntity (entity_t *ent)
 	if (!currentmodel)
 		R_DrawNullModel ();
 	else if (currentmodel->type == mod_alias)
-		R_DrawMeshModel (ent, 0);
+		R_DrawMeshModel (ent, RM_PASS_BASE);
 	else if (currentmodel->type == mod_sprite)
 	{
 		GLV_LegacyBegin ("R_DrawTranslucentEntity");
@@ -761,8 +761,8 @@ void R_DrawEntitiesOnList (void)
 		case mod_alias:
 			ent->drawn = 1;
 			if (ent->flags & RF_REFL_MAP)
-				R_DrawMeshModel (ent, 1);
-			R_DrawMeshModel (ent, 0);
+				R_DrawMeshModel (ent, RM_PASS_REFLECTION);
+			R_DrawMeshModel (ent, RM_PASS_BASE);
 			break;
 		case mod_brush:
 			ent->drawn = 1;
@@ -973,6 +973,7 @@ void R_SetupFrame (void)
 // current viewcluster
 	if ( !( r_newrefdef.rdflags & ( RDF_NOWORLDMODEL | RDF_NOWORLDMODELALPHA ) ) )
 	{
+		R_SetWorldEntity ();
 		r_oldviewcluster = r_viewcluster;
 		r_oldviewcluster2 = r_viewcluster2;
 		leaf = Mod_PointInLeaf (r_origin, r_worldmodel);
@@ -1187,6 +1188,11 @@ void R_SetupGL (float zfar)
 	PROF_END (PROF_SETUP_GLSTATE);
 }
 
+GLenum R_FrameDepthFunc (void)
+{
+	return gldepthmin > gldepthmax ? GL_GEQUAL : GL_LEQUAL;
+}
+
 /*
 =============
 R_Clear
@@ -1278,6 +1284,29 @@ static void R_CopyRefdef (const refdef_t *refdef)
 		r_newrefdef.areabytes = 0;
 }
 
+// the sprites, beams, particles and muzzle flash, and the scene's beams and flares, inside R_DrawViewEffects' bracket
+static void R_DrawSceneEffects (void)
+{
+	PROF_BEGIN (PROF_SFXSPRITES);
+	SPR_DrawAll ();
+	PROF_END (PROF_SFXSPRITES);
+
+	PROF_BEGIN (PROF_ALPHA);
+	R_DrawBeams ();
+	RL_DrawBeams (RL_Frame ());
+	PROF_END (PROF_ALPHA);
+
+	PROF_BEGIN (PROF_PARTICLES);
+	R_DrawParticles ();
+	DRIP_Draw ();
+	PROF_END (PROF_PARTICLES);
+
+	PROF_BEGIN (PROF_MUZZLE);
+	R_DrawViewFlash ();
+	RL_DrawFlares (RL_Frame ());
+	PROF_END (PROF_MUZZLE);
+}
+
 // everything drawn after the entities, up to the post effects' composite. The effects are fixed function, in a legacy
 // bracket; the dynamic-light blobs and the alpha pass before them bracket their own fixed-function pieces
 static void R_DrawViewEffects (void)
@@ -1295,24 +1324,7 @@ static void R_DrawViewEffects (void)
 	qglColor4f (1, 1, 1, 1);
 
 	if (!(r_newrefdef.rdflags & RDF_NOWORLDMODELALPHA))
-	{
-		PROF_BEGIN (PROF_SFXSPRITES);
-		SPR_DrawAll ();
-		PROF_END (PROF_SFXSPRITES);
-
-		PROF_BEGIN (PROF_ALPHA);
-		R_DrawBeams ();
-		PROF_END (PROF_ALPHA);
-
-		PROF_BEGIN (PROF_PARTICLES);
-		R_DrawParticles ();
-		DRIP_Draw ();
-		PROF_END (PROF_PARTICLES);
-
-		PROF_BEGIN (PROF_MUZZLE);
-		R_DrawViewFlash ();
-		PROF_END (PROF_MUZZLE);
-	}
+		R_DrawSceneEffects ();
 
 	PROF_BEGIN (PROF_FLASH);
 	R_Flash ();
@@ -1359,6 +1371,15 @@ static void R_PrintSpeeds (void)
 		ri.Con_Printf (PRINT_ALL, "%s", line);
 		strcpy (last, line);
 	}
+}
+
+// the frame's dynamic lights onto the surfaces they reach, then the light painter's lights
+static void R_PushDynamicLights (void)
+{
+	PROF_BEGIN (PROF_PUSHDLIGHTS);
+	R_PushDlights ();
+	LP_ApplyFrame ();
+	PROF_END (PROF_PUSHDLIGHTS);
 }
 
 /*
@@ -1427,10 +1448,7 @@ void R_RenderView (refdef_t *refdef)
 		c_visible_lightmaps = 0;
 	}
 
-	PROF_BEGIN (PROF_PUSHDLIGHTS);
-	R_PushDlights ();
-	LP_ApplyFrame ();
-	PROF_END (PROF_PUSHDLIGHTS);
+	R_PushDynamicLights ();
 
 	GLV_LegacyBegin ("POST_Begin");
 	POST_Begin ();
@@ -1454,6 +1472,8 @@ void R_RenderView (refdef_t *refdef)
 	R_SetupFog ();
 	PROF_END (PROF_SETUP_FOG);
 	PROF_END (PROF_SETUP);
+
+	R_LightsBegin ();
 
 	PROF_BEGIN (PROF_WORLD);
 	R_DrawWorld ();
@@ -1711,6 +1731,7 @@ void R_Register (void)
 	FX_Init ();
 	POST_Register ();
 	GL_ClarityRegister ();
+	RL_Register ();
 
 	for (index = 0; index < (int)(sizeof (r_cvars) / sizeof (r_cvars[0])); index++)
 		*r_cvars[index].var = ri.Cvar_Get ((char *)r_cvars[index].name, (char *)r_cvars[index].value, r_cvars[index].flags);
@@ -1958,6 +1979,7 @@ qboolean R_Init (void *hinstance, void *hWnd)
 
 	GL_InitImages ();
 	R_InitParticleTexture ();
+	RL_InitImages ();
 	Draw_InitLocal ();
 	GLV_LegacyEnd ();
 	GL_ImageAsyncRegistering (false);

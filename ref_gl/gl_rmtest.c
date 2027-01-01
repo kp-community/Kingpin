@@ -561,8 +561,8 @@ static int RunOne (const tcfg_t *c, model_t *tm, int nframes, dlight_t *testdl)
 	for (k = 0; k < 1; k++)
 	{
 		if (te.flags & RF_REFL_MAP)
-			R_DrawMeshModel (&te, 1);
-		R_DrawMeshModel (&te, 0);
+			R_DrawMeshModel (&te, RM_PASS_REFLECTION);
+		R_DrawMeshModel (&te, RM_PASS_BASE);
 	}
 	tseg_cur = 2;
 	L (T_RAND); L ((unsigned)Q_rand ());
@@ -820,8 +820,8 @@ static void PxCase (const tcfg_t *c, model_t *tm, int nframes, dlight_t *testdl,
 	for (k = 0; k < 1; k++)
 	{
 		if (te.flags & RF_REFL_MAP)
-			R_DrawMeshModel (&te, 1);
-		R_DrawMeshModel (&te, 0);
+			R_DrawMeshModel (&te, RM_PASS_REFLECTION);
+		R_DrawMeshModel (&te, RM_PASS_BASE);
 	}
 	view_flash.active = 0;
 	qglReadBuffer (GL_BACK);
@@ -1525,7 +1525,7 @@ static void PtTile (model_t *mod, const ptile_t *t, int size, float dist, float 
 	currententity = &e;
 	currentmodel = mod;
 	rm_lightforce = t->f;
-	R_DrawMeshModel (&e, 0);
+	R_DrawMeshModel (&e, RM_PASS_BASE);
 	memset (&rm_lightforce, 0, sizeof(rm_lightforce));
 	qglReadBuffer (GL_BACK);
 	qglPixelStorei (GL_PACK_ALIGNMENT, 1);

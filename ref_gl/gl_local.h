@@ -328,6 +328,8 @@ void GL_Bind (int texnum);
 void GL_BindExact (int texnum);	// binds texnum on the active unit without gl_nobind substitution
 void GL_BindUnit (int unit, int texnum);	// binds texnum on unit (0 to GLP_TEXTURE_UNITS - 1) through the texture cache;
 										// the active unit stays as it was
+void GL_BindUnits (int first, const unsigned *names, int count);	// GL_BindUnit for units first .. first + count - 1; a
+										// unit outside 0 .. GLP_TEXTURE_UNITS - 1 is left out
 void GL_SelectUnit0 (void);		// texture unit 0 active, whatever GL_SelectTexture's cache believed
 void GL_ForgetBindings (void);	// unit 0 active; what every unit holds is unknown
 void GL_MBind( GLenum target, int texnum );
@@ -512,6 +514,8 @@ void LM_PageImage (int page, int w, int h, const byte *bgra);	// gl_rsurf.c: a l
 const float *R_ModelOrg (void);					// gl_rsurf.c: the view origin in the space of what is being drawn (the world shader's eye)
 qboolean R_AreaVisible (int area);				// gl_rsurf.c: whether the view's area bits show an area (refdef_t.areabits)
 image_t *R_TextureAnimation (const mtexinfo_t *tex, const entity_t *ent);	// gl_rsurf.c: the texture's picture for ent's frame
+qboolean R_IsFence (const mtexinfo_t *ti);		// gl_rsurf.c
+GLenum	R_AlphaTestFunc (const rm_wmat_t *mat);	// gl_rsurf.c
 int LM_NumPages (void);
 int LM_Texture (int page);				// gl_rsurf.c: a lightmap page's texture name, 0 when the page has no texture
 int LM_MonoLightmap (void);				// gl_rsurf.c: gl_monolightmap's first letter, upper-cased, as read when the map's lightmaps were built
@@ -663,6 +667,7 @@ void R_DrawBrushModel (entity_t *e);
 void R_DrawSpriteModel (entity_t *e);
 void R_DrawBeam( entity_t *e );
 void R_DrawWorld (void);
+void R_SetWorldEntity (void);	// gl_rsurf.c: r_world_entity for this view (R_SetupFrame, when the view draws the map)
 void R_RenderDlights (void);
 void R_DrawAlphaSurfaces (void);
 void R_RotateForBrushEntity (entity_t *e);
@@ -709,10 +714,39 @@ void	Draw_Fill (int x, int y, int w, int h, int c);
 void	Draw_FadeScreen (void);
 void	Draw_StretchRaw (int x, int y, int w, int h, int cols, int rows, byte *data);
 
+#include "gl_rlightcore.h"	// the prepared frame: rlframe_t, rlcell_t
+
 // the scene's lights (gl_rlight.c)
 int		R_SetLights (const rlights_t *lights);	// refexport_t.SetLights
 void	RL_FrameEnd (void);		// the frame the set was given for is drawn: the set is gone
-void	RL_Shutdown (void);		// frees the set
+void	RL_Shutdown (void);		// frees the set and what the frame's lights hold: their buffers, atlas and effects
+void	RL_Register (void);		// R_Register: the lights' cvars
+void	R_LightsBegin (void);	// R_RenderView, once the view is set up: prepares the frame's lights, draws their shadow cells
+						// and gives the frame to the draws below
+const rlframe_t	*RL_Frame (void);	// the frame's prepared lights; an empty frame when there are none
+
+// the draws that take the scene's lights: each is given the prepared frame for the draws that follow (NULL: no
+// lights), and answers false when it cannot build a light program it needs (it then draws no light)
+qboolean	RW_LightsUse (const rlframe_t *frame);			// the world and brush entities (gl_rworld.c)
+// the cell's surfaces and brush models, depth only: its slices of frame's lists (other entities skipped)
+void		RW_DrawLightDepth (const rlframe_t *frame, const rlcell_t *cell);
+qboolean	RW_EntityShadowBox (const entity_t *ent, float *mins, float *maxs);		// a brush entity's world box; false if it casts no shadow
+qboolean	RM_LightsUse (const rlframe_t *frame);			// the mesh models (gl_rmdraw.c)
+// the cell's mesh models, depth only: its slice of frame->entities (other entities skipped)
+void		RM_DrawLightDepth (const rlframe_t *frame, const rlcell_t *cell);
+qboolean	RM_EntityShadowBox (entity_t *ent, float *mins, float *maxs);		// a model's world box, its frame numbers corrected first; false if it casts no shadow
+
+// beams and flares (gl_rlightfx.c)
+void	RL_DrawBeams (const rlframe_t *frame);		// the spot lights' cones in the air, inside R_DrawSceneEffects' legacy bracket
+void	RL_DrawFlares (const rlframe_t *frame);		// the glow of each light with a flare, the same
+void	RL_InitImages (void);						// R_Init: the flare's picture
+void	RL_BuildEffects (void);						// the first lit frame: the beam's program and cone
+void	RL_FreeEffects (void);						// R_Shutdown: the beam's program and cone
+
+// which draw of a mesh model: the base one, a reflecting model's reflection (drawn before its base), or a shadow
+// cell's depth draw
+typedef enum { RM_PASS_BASE, RM_PASS_REFLECTION, RM_PASS_DEPTH } rm_pass_t;
+void	R_DrawMeshModel (entity_t *e, rm_pass_t pass);
 
 void	R_BeginFrame( float camera_separation );
 void	R_SwapBuffers( int );
@@ -855,6 +889,7 @@ void	R_EndRegistration (void);
 void	R_AddModelSkin (struct model_s *model, char *name);
 void	R_SetMapEnvironment (float density, vec3_t fogval, float density2, vec3_t fogval2);
 void	R_ClearDepth (void);
+GLenum	R_FrameDepthFunc (void);	// the depth function the frame's draws test with (gl_ztrick turns it round every second frame)
 void	Draw_GetPicSize (int *w, int *h, char *name);
 // 2D drawing with alpha and the extra character sets
 void	Draw_PicFaded (int x, int y, char *name, float alpha);
@@ -891,7 +926,7 @@ typedef struct
 
 	int     prev_mode;
 
-	int	currenttextures[8];	// the texture bound on each unit (one for each of GLP_TEXTURE_UNITS); -1: unknown
+	int	currenttextures[16];	// the texture bound on each unit (one for each of GLP_TEXTURE_UNITS, gl_core.h); -1: unknown
 	int currenttmu;
 
 	float camera_separation;

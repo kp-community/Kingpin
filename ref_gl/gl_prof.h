@@ -28,6 +28,7 @@ typedef enum
 {
 	PROF_PUSHDLIGHTS,
 	PROF_SETUP,			// SetupFrame .. SetupFog, MarkLeaves included
+	PROF_LIGHTS,		// the scene's lights: what R_LightsBegin prepares and the shadow cells it draws
 	PROF_WORLD,
 	PROF_REFLECTIONS,
 	PROF_ENTITIES,
@@ -133,6 +134,8 @@ typedef enum
 	PROFC_FX_OTHER_DRAWS,		// draw calls of beams, sprite models and the muzzle flash
 	PROFC_FX_DRAWS,				// draw calls of the effect batcher (all five paths)
 	PROFC_OVL_SURFS,			// map overlay surfaces drawn
+	PROFC_LIGHT_PASSES,			// scene light passes prepared
+	PROFC_LIGHT_CELLS,			// shadow cells drawn
 	PROFC_NUM
 } profcounter_t;
 

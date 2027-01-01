@@ -26,9 +26,15 @@ enum { RMG_LIGHT_BASE, RMG_LIGHT_CONST, RMG_LIGHT_DIR, RMG_LIGHT_SMOOTH };		// s
 
 #define RMG_NUM_LIGHTS	12
 
+// What a draw record draws: the model (its shell, reflection or planar shadow included), the scene lights added
+// over that draw, or its depth into a shadow cell. A record cleared to zero is a base draw. rm_pass_t (gl_local.h)
+// names an entity's draws instead: its reflection pass is a base record with refl set.
+typedef enum { RMG_PASS_BASE, RMG_PASS_LIGHT, RMG_PASS_DEPTH } rmg_pass_t;
+
 typedef struct
 {
 	rmodel_t	*rm;
+	rmg_pass_t	pass;
 	int			frame, oldframe;
 	int			three_frames;				// a third frame stream (a pose fading into two others): pose = v*frame_scale + ov*old_frame_scale + v3*third_frame_scale + frame_offset
 	int			frame3;
@@ -36,7 +42,7 @@ typedef struct
 	float		normal_weights[3];			// three_frames: the weights of the three normals (frame, oldframe, frame3)
 	int			light;						// RMG_LIGHT_*
 	int			shell;						// RF_SHELL_*: constant colour, positions pushed out along the normal
-	int			refl;						// pass 1: texcoords from the reflection map
+	int			refl;						// the entity's reflection pass: texcoords from the reflection map
 	int			refl_vlos;					// line of sight per vertex (entity nearer than 196 units) instead of per entity
 	int			shadow;						// 0 = model, 1 = MD2 shadow, 2 = MDX shadow, 3 = MDX directional shadow
 	int			notex;						// r_debug_lighting: no texturing
@@ -64,7 +70,7 @@ typedef struct
 	float		env_gain;					// .props env gain: scales the environment's reflection (1.4 when the model sets none)
 	int			dlights;					// dlight response = vertex / world: dlight_position / dlight_color hold up to 8 lights (model space; w: intensity / mode 1 vertex, 2 world)
 	float		dlight_position[8][4], dlight_color[8][4];
-	// glTF material extras of the run (the glTF material variant; lit pass-0 draws only)
+	// glTF material extras of the run (the glTF material variant; an entity's lit base draw only)
 	int			gltf_material;
 	float		transforms[3][6];			// texture transforms of the base colour, metallicRoughness and emissive textures (rows of three)
 	float		emission[3];				// emission, display space (may exceed 1)
@@ -72,7 +78,7 @@ typedef struct
 	int			front_face;					// 1: GL's front-facing triangles are the model's front faces (culling GL_BACK), 0: GL's back-facing ones, 2: single-sided run
 	float		post_floor[4], post_dlight[3], post_options[4];	// DIR: the extra rules of ml_post (floor colour and k, dynamic light, keep hue / glow on, pulse, floor fraction), all zero = off
 	float		back_shade[3];				// LIGHT_CONST with a double-sided material: the back faces' colour (vertex 3 lit with the normal reversed)
-	// a run of a material with shading = pbr (lit pass-0 draws only): the pbr program and these values instead of the ones above
+	// a run of a material with shading = pbr (an entity's lit base draw only): the pbr program and these values instead of the ones above
 	int			pbr;
 	int			pbr_normal_map;				// the material has a normal map (tangent streams; the normal-map variant)
 	struct image_s	*pbr_mr, *pbr_nrm, *pbr_emission_map;	// texture units 2, 4, 3 (the base colour is the run's image on unit 0)
@@ -117,9 +123,11 @@ void	RMG_Free (rmodel_t *rm);
 int		RMG_Bytes (const rmodel_t *rm);
 void	RMG_PrintTotals (void);			// one line: models, MB, uniform limit (end of registration)
 void	RMG_Shutdown (void);			// before the GL layer goes: programs and the shell-normal stream
+int		RMG_LightsFailed (void);		// a scene lights' program failed to build since the renderer started
 
 // one model draw: Begin sets up program and uniforms, DrawRun draws a run of indexes (rm->indexes order; streams are set per run),
-// End unbinds the program and the vertex streams. Begin returns 0 when the model has no GPU data (nothing to draw).
+// End unbinds the program and the vertex streams. Begin returns 0 when the model has no GPU data or no program draws
+// the record's pass (nothing to draw).
 int		RMG_Begin (const rmg_draw_t *d);
 void	RMG_DrawRun (const rmodel_t *rm, int first_index, int num_indexes);
 void	RMG_End (void);

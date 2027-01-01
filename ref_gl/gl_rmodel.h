@@ -720,7 +720,6 @@ qboolean	RM_ImagePropsAlpha (const rm_propset_t *set);				// whether it sets the
 const char *FX_EffectName (int id, char *buf, int size);				// "9", "particle 50", "weather", "beam"
 
 // gl_rmdraw.c
-void	R_DrawMeshModel (entity_t *e, int pass);
 void	RM_DrawShutdown (void);						// R_Shutdown: frees the scratch memory of the draws
 int		RM_ModelReflects (const struct model_s *mod);	// the two-pass reflection of an entity's model (RF_REFL_MAP, set by R_DrawEntitiesOnList)
 int		RM_ModelBlends (const struct model_s *mod);		// alpha = blend: drawn in the translucent pass

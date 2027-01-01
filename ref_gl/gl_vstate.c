@@ -59,7 +59,7 @@ static attrptr_t     want[GLA_COUNT];		// recorded by GLV_SetStream since the la
 static int           want_on[GLA_COUNT];
 static int           legacy_depth;
 static const char   *legacy_where = "";		// the outermost open bracket's call site
-static glvtarget_t   target_gl = { 0, 1, true, false };	// what GLV_SetTarget last put in GL
+static glvtarget_t   target_gl = { 0, 1, true, false, 0, 0 };	// what GLV_SetTarget last put in GL
 static qboolean      target_known;			// false until GLV_SetTarget has applied target_gl to the current context
 static qboolean      target_set;			// a target other than the frame's own is in force
 
@@ -274,9 +274,12 @@ void GLV_FrameTarget (glvtarget_t *t)
 	}
 	t->color_write = true;
 	t->stencil_once = false;
+	t->offset_factor = 0;
+	t->offset_units = 0;
 }
 
-// Flushes the queue, then sets the depth range, colour mask and stencil test where they differ from what was last set.
+// Flushes the queue, then sets the depth range, colour mask, stencil test and polygon offset where they differ from
+// what was last set.
 void GLV_SetTarget (const glvtarget_t *t)
 {
 	glvtarget_t frame;
@@ -302,6 +305,16 @@ void GLV_SetTarget (const glvtarget_t *t)
 		}
 		else
 			qglDisable (GL_STENCIL_TEST);
+	}
+	if (!target_known || t->offset_factor != target_gl.offset_factor || t->offset_units != target_gl.offset_units)
+	{
+		if (t->offset_factor == 0 && t->offset_units == 0)
+			qglDisable (GL_POLYGON_OFFSET_FILL);
+		else
+		{
+			qglEnable (GL_POLYGON_OFFSET_FILL);
+			qglPolygonOffset (t->offset_factor, t->offset_units);
+		}
 	}
 	target_gl = *t;
 	target_known = true;
@@ -485,8 +498,8 @@ static void Current_Target (glvtarget_t *t)
 }
 
 // Where the draw lands: the framebuffer GLT_Bind left bound, with the viewport and blend function the renderer set, and
-// the depth range, colour mask and stencil test of the target in force (GLV_SetTarget); the scissor and polygon offset
-// tests off.
+// the depth range, colour mask, stencil test and polygon offset of the target in force (GLV_SetTarget); the scissor
+// test off.
 static void Audit_Target (const char *where)
 {
 	static const char *const viewport[4] = { "the viewport's x", "the viewport's y", "the viewport's width", "the viewport's height" };
@@ -517,7 +530,7 @@ static void Audit_Target (const char *where)
 	qglGetFloatv (GL_DEPTH_RANGE, range);
 	Audit_Float (where, "the depth range's near", range[0], want.depth_near);
 	Audit_Float (where, "the depth range's far", range[1], want.depth_far);
-	Audit_Int (where, "the polygon offset", qglIsEnabled (GL_POLYGON_OFFSET_FILL), GL_FALSE);
+	Audit_Int (where, "the polygon offset", qglIsEnabled (GL_POLYGON_OFFSET_FILL), want.offset_factor != 0 || want.offset_units != 0);
 	Audit_Int (where, "the stencil test", qglIsEnabled (GL_STENCIL_TEST), want.stencil_once);
 }
 

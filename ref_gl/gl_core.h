@@ -302,6 +302,16 @@ unsigned         GLF_Buffer (void);		// the block's buffer name, for the audit (
 // The three setters flush the quad queue before they change anything. The block follows the projection and the view
 // only: a change of the model matrix never uploads it.
 
+#define GLF_LIGHTS_BINDING	1		// the scene's lights: the block KpLights (gl_rlightcore.h's rlblock_t)
+
+qboolean         GLF_SetBlocks (int binding, const void *data, int stride, int count);
+								// uploads count blocks of stride bytes for binding, each at an offset a range can be
+								// bound at. One set is held: it stays as uploaded until the next GLF_SetBlocks,
+								// whatever else is uploaded in between; false, with none to use, when they could not
+								// be uploaded
+void             GLF_UseBlock (int binding, int index);	// binds block index of the held set, when it was uploaded
+								// for binding; nothing for an index past its count
+
 /* ---- buffers --------------------------------------------------------------------------------------------- */
 
 /*
@@ -353,9 +363,16 @@ typedef struct {
 } gltarget_t;
 
 qboolean GLT_Make (gltarget_t *t, int width, int height, GLenum internal_format, GLenum filter);
-								// a colour texture clamped to its edges, and its framebuffer; false, with nothing made and
-								// the GL error cleared, when GL refuses (the caller prints why). Texture unit 0 is left
-								// active, holding what it held
+								// a texture clamped to its edges and its framebuffer: colour, or depth only for a
+								// 24-bit depth format; false, with nothing made and the GL error cleared, when GL
+								// refuses (the caller prints why). Texture unit 0 is left active, holding what it held
+qboolean GLT_MakeDepth (gltarget_t *t, int width, int height);
+								// a 24-bit depth texture read with a comparison (less or equal), linear and clamped, and
+								// its framebuffer with no colour buffer; false, with nothing made and the GL error
+								// cleared, when GL refuses. t->texture is the depth texture
+void     GLT_ClearDepth (void);							// the bound target's depth to 1
+unsigned GLT_EmptyDepth (void);							// a 1 x 1 depth texture with a comparison, made at first use and freed
+								// by GLT_Shutdown: what a shadow sampler reads when there is no atlas
 void     GLT_Free (gltarget_t *t);						// t zeroed; a zeroed t is ignored
 void     GLT_Bind (GLenum which, unsigned fbo);		// GLC_FRAMEBUFFER, GLC_READ_FRAMEBUFFER or GLC_DRAW_FRAMEBUFFER; 0 the
 														// window. Flushes the queue first when the draw framebuffer changes
@@ -372,7 +389,7 @@ void     GLT_Shutdown (void);		// frees the full-screen buffer and binds the win
 /* ---- programs -------------------------------------------------------------------------------------------- */
 
 #define GLP_MAX_UNIFORMS	48	/* the pbr program's count, with room; GLP_Uniform returns -1 beyond it */
-#define GLP_TEXTURE_UNITS	8	/* the prelude's samplers s_tex0 .. s_tex7 on units 0 .. 7, the units the audit reads */
+#define GLP_TEXTURE_UNITS	16	/* the prelude's samplers s_tex0 .. s_tex15 on units 0 .. 15, the units the audit reads */
 
 /* one shared attribute enum: the location of an attribute is the same in every program */
 typedef enum {
@@ -404,8 +421,8 @@ qboolean GLP_Build (glprog_t *p, const char *name, const char *vs, const char *f
                     const char *defines, const char **attribs, int num_attribs);
 /*
  * Builds a GLSL 3.30 program: the prelude of the context's profile (shaders/prelude_*.glsl), the defines, the source.
- * Binds the frame block and s_tex0 .. s_tex7 to units 0 .. 7. On failure logs the driver's message with name and
- * returns false.
+ * Binds the frame and lights blocks and s_tex0 .. s_tex15 to units 0 .. 15. On failure logs the driver's message with
+ * name and returns false.
  */
 qboolean GLP_Build330 (glprog_t *p, const char *name, const char *vs, const char *fs, const char *defines);
 #define GLP_MAX_PARTS	24		/* the most source parts one stage may give GLP_Build330Parts */
@@ -487,14 +504,15 @@ void GLV_Invalidate (void);													// forget what is bound (after code chan
 unsigned GLV_BoundBuffer (GLenum target);									// cached id, (unsigned)-1 if unknown
 
 /*
- * What a draw writes to besides the blend and the depth mask: the depth range, whether colour is written, and the
- * planar shadows' stencil test, which lets each pixel be drawn once (equal to 0, then incremented). The audit
- * compares GL with it.
+ * What a draw writes to besides the blend and the depth mask: the depth range, whether colour is written, the planar
+ * shadows' stencil test, which lets each pixel be drawn once (equal to 0, then incremented), and the polygon offset
+ * of its filled faces. The audit compares GL with it.
  */
 typedef struct {
 	double		depth_near, depth_far;		// doubles, as glDepthRange takes them
 	qboolean	color_write;
 	qboolean	stencil_once;
+	float		offset_factor, offset_units;	// glPolygonOffset's two numbers; both 0: no offset
 } glvtarget_t;
 void GLV_SetTarget (const glvtarget_t *t);		// NULL: back to the frame's own target
 void GLV_FrameTarget (glvtarget_t *t);			// the frame's own target: its depth range, colour written, no stencil test

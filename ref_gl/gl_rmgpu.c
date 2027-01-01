@@ -25,8 +25,9 @@ See the GNU General Public License for more details.
  * The frame and the old frame are the same buffer bound twice at two offsets (GLA_POSITION / GLA_POSITION_OLD).
  *
  * Programs: each stage of a variant is a list of part files (shaders/model_*.glsl), one alternative of one feature per file, chosen by
- * the variant key and ending with the main of its program kind: a lit model, a shell, a planar shadow, or the pbr program. The
- * programs are GLSL 3.30 and take the position, the fog and the alpha test from the prelude's kp_ functions. Every kind poses with
+ * the variant key and ending with the main of its program kind. The kinds: a lit model, a shell, a planar shadow, the pbr
+ * program; the scene lights' pass over a lit model and over a pbr one; a model's depth in a shadow cell. The draw record's
+ * pass chooses between a base kind, a light kind and the depth kind. The programs are GLSL 3.30 and take the position, the fog and the alpha test from the prelude's kp_ functions. Every kind poses with
  * the same part, so a pass drawn over a model at equal depth (the reflection pass, GL_LEQUAL) gets the position of the draw under
  * it; model_inputs.vert.glsl says how that is kept exact. Blending and depth state are GL state the caller sets (gl_rmdraw.c).
  * The draw sets a program's uniforms from an rmg_draw_t, one function per feature.
@@ -105,7 +106,7 @@ static const rmg_handle_name_t rmg_pose_names[] =
 typedef struct
 {
 	glprog_t	prog;
-	int			built;
+	int			built, failed;
 	rmg_pose_handles_t	pose;
 	int			shade, alpha, use_texture, shadedots, light_vectors, light_colors, post_floor, post_dlight, post_options;
 	int			smooth_light_direction, back_shade;
@@ -203,6 +204,7 @@ static const rmg_part_t rmg_dlights_vs[] = { RMG_PART (model_dlights_none, vert)
 static const rmg_part_t rmg_sight_vs[] = { RMG_PART (model_sight_entity, vert), RMG_PART (model_sight_vertex, vert) };
 static const rmg_part_t rmg_texcoords_vs[] = { RMG_PART (model_texcoords_skin, vert), RMG_PART (model_texcoords_reflection, vert) };
 static const rmg_part_t rmg_highlight_vs = RMG_PART (model_highlight, vert);
+static const rmg_part_t rmg_surface_color_vs = RMG_PART (model_surface_color, vert);
 static const rmg_part_t rmg_shadow_vs[] = { RMG_PART (model_shadow_md2, vert), RMG_PART (model_shadow_mdx, vert), RMG_PART (model_shadow_mdx_directional, vert) };
 
 static const rmg_part_t rmg_texture_transform_fs = RMG_PART (model_texture_transform, frag);
@@ -211,6 +213,7 @@ static const rmg_part_t rmg_props_fs[] = { RMG_PART (model_props_default, frag),
 static const rmg_part_t rmg_metal_fs[] = { RMG_PART (model_metal_constant, frag), RMG_PART (model_metal_texture, frag) };
 static const rmg_part_t rmg_highlight_fs = RMG_PART (model_highlight, frag);
 static const rmg_part_t rmg_environment_fs[] = { RMG_PART (model_environment_none, frag), RMG_PART (model_environment_map, frag) };
+static const rmg_part_t rmg_surface_color_fs = RMG_PART (model_surface_color, frag);
 
 // the pose part: skeletal, three frames, or two frames
 static const rmg_part_t *RMG_PosePart (int skin, int three_frames)
@@ -242,6 +245,7 @@ static void RMG_SurfaceVertexParts (int key, rmg_partlist_t *vs)
 	RMG_AddPart (vs, &rmg_texcoords_vs[(key & RMG_KEY_REFLECTION) != 0]);
 	if (key & RMG_KEY_HIGHLIGHT)
 		RMG_AddPart (vs, &rmg_highlight_vs);
+	RMG_AddPart (vs, &rmg_surface_color_vs);
 }
 
 // a planar shadow takes the default property values, whatever the key says
@@ -264,41 +268,7 @@ static void RMG_SurfaceFragmentParts (int key, rmg_partlist_t *fs)
 		RMG_AddPart (fs, &rmg_highlight_fs);
 		RMG_AddPart (fs, &rmg_environment_fs[(key & RMG_KEY_ENVIRONMENT) != 0]);
 	}
-}
-
-// The program kinds: each kind's stage mains and the features it puts before them. The shadow bits make a shadow
-// whatever the shell bit says: with the shell bit the shadow is projected from the shell's pushed-out positions.
-// Otherwise the shell bit makes a shell.
-typedef enum { RMG_KIND_SHADOW, RMG_KIND_SHELL, RMG_KIND_SURFACE } rmg_kind_t;
-
-static const struct
-{
-	rmg_part_t	vertex_main, fragment_main;
-	void		(*vertex_parts) (int key, rmg_partlist_t *vs);
-	void		(*fragment_parts) (int key, rmg_partlist_t *fs);		// NULL: the main only
-} rmg_kinds[] =
-{
-	{ RMG_PART (model_shadow, vert), RMG_PART (model_shadow, frag), RMG_ShadowVertexParts, NULL },
-	{ RMG_PART (model_surface, vert), RMG_PART (model_shell, frag), RMG_SurfaceVertexParts, NULL },
-	{ RMG_PART (model_surface, vert), RMG_PART (model_surface, frag), RMG_SurfaceVertexParts, RMG_SurfaceFragmentParts }
-};
-
-static rmg_kind_t RMG_KindOf (int key)
-{
-	return (key & RMG_KEY_SHADOW) ? RMG_KIND_SHADOW : (key & RMG_KEY_SHELL) ? RMG_KIND_SHELL : RMG_KIND_SURFACE;
-}
-
-static void RMG_ProgramParts (int key, rmg_partlist_t *vs, rmg_partlist_t *fs)
-{
-	const rmg_kind_t	kind = RMG_KindOf (key);
-
-	memset (vs, 0, sizeof (*vs));
-	memset (fs, 0, sizeof (*fs));
-	rmg_kinds[kind].vertex_parts (key, vs);
-	RMG_AddPart (vs, &rmg_kinds[kind].vertex_main);
-	if (rmg_kinds[kind].fragment_parts)
-		rmg_kinds[kind].fragment_parts (key, fs);
-	RMG_AddPart (fs, &rmg_kinds[kind].fragment_main);
+	RMG_AddPart (fs, &rmg_surface_color_fs);
 }
 
 static void RMG_AddPaletteDefine (char *defs, size_t size)
@@ -322,6 +292,112 @@ static void RMG_ProgramDefines (int key, char *defs, size_t size)
 		RMG_AddPaletteDefine (defs, size);
 }
 
+// the scene lights' parts, listed by the light kinds
+static const rmg_part_t rmg_scene_lights_fs[] = { RMG_PART (scene_lights, frag), RMG_PART (model_scene_lights, frag) };
+
+// The light kind's key: the surface key of the lit base draw under the pass without its shell, reflection and shadow
+// bits, which no light pass has; the other options keep their order.
+#define RMG_LIGHT_KEY_SHIFT	5
+static int RMG_LightKey (const rmg_draw_t *d)
+{
+	const int	key = RMG_Key (d);
+
+	return (key & RMG_KEY_LIGHT) | ((key >> RMG_LIGHT_KEY_SHIFT) & ~RMG_KEY_LIGHT);
+}
+
+// the surface key with the same options as a light key
+static int RMG_LightSurfaceKey (int key)
+{
+	return (key & RMG_KEY_LIGHT) | ((key & ~RMG_KEY_LIGHT) << RMG_LIGHT_KEY_SHIFT);
+}
+
+static void RMG_LightVertexParts (int key, rmg_partlist_t *vs)
+{
+	RMG_SurfaceVertexParts (RMG_LightSurfaceKey (key), vs);
+}
+
+static void RMG_LightFragmentParts (int key, rmg_partlist_t *fs)
+{
+	RMG_SurfaceFragmentParts (RMG_LightSurfaceKey (key), fs);
+	RMG_AddPart (fs, &rmg_scene_lights_fs[0]);
+	RMG_AddPart (fs, &rmg_scene_lights_fs[1]);
+}
+
+// the depth kind's key bits
+enum { RMG_DEPTH_SKIN = 1, RMG_DEPTH_THREE_FRAMES = 2, RMG_DEPTH_GLTF_MATERIAL = 4 };
+
+// The depth kind's key: what changes a vertex's position (skin, three frames) and the glTF material, whose texture
+// transform the alpha mask reads.
+static int RMG_DepthKey (const rmg_draw_t *d)
+{
+	return (d->skin ? RMG_DEPTH_SKIN : 0) | ((d->three_frames && !d->skin) ? RMG_DEPTH_THREE_FRAMES : 0)
+		| (d->gltf_material ? RMG_DEPTH_GLTF_MATERIAL : 0);
+}
+
+static void RMG_DepthVertexParts (int key, rmg_partlist_t *vs)
+{
+	RMG_PositionParts (((key & RMG_DEPTH_SKIN) ? RMG_KEY_SKIN : 0) | ((key & RMG_DEPTH_THREE_FRAMES) ? RMG_KEY_THREE_FRAMES : 0), 0, vs);
+	RMG_AddPart (vs, &rmg_texcoords_vs[0]);
+}
+
+static void RMG_DepthFragmentParts (int key, rmg_partlist_t *fs)
+{
+	if (key & RMG_DEPTH_GLTF_MATERIAL)
+		RMG_AddPart (fs, &rmg_texture_transform_fs);
+	RMG_AddPart (fs, &rmg_material_fs[(key & RMG_DEPTH_GLTF_MATERIAL) != 0]);
+}
+
+static void RMG_LightDefines (int key, char *defs, size_t size)
+{
+	RMG_ProgramDefines (RMG_LightSurfaceKey (key), defs, size);
+}
+
+static void RMG_DepthDefines (int key, char *defs, size_t size)
+{
+	defs[0] = 0;
+	if (key & RMG_DEPTH_SKIN)
+		RMG_AddPaletteDefine (defs, size);
+}
+
+// The program kinds: each kind's stage mains and the features it puts before them. The shadow bits make a shadow
+// whatever the shell bit says: with the shell bit the shadow is projected from the shell's pushed-out positions.
+// Otherwise the shell bit makes a shell. The light and depth kinds have their own keys, and a draw record's pass
+// chooses them.
+typedef enum { RMG_KIND_SHADOW, RMG_KIND_SHELL, RMG_KIND_SURFACE, RMG_KIND_LIGHT, RMG_KIND_DEPTH } rmg_kind_t;
+
+static const struct
+{
+	rmg_part_t	vertex_main, fragment_main;
+	void		(*vertex_parts) (int key, rmg_partlist_t *vs);
+	void		(*fragment_parts) (int key, rmg_partlist_t *fs);		// NULL: the main only
+	void		(*defines) (int key, char *defs, size_t size);
+	const char	*name;													// what a program's name starts with, before its key
+	int			optional;												// the draw can go without this kind's program: a failed build is not fatal
+} rmg_kinds[] =
+{
+	{ RMG_PART (model_shadow, vert), RMG_PART (model_shadow, frag), RMG_ShadowVertexParts, NULL, RMG_ProgramDefines, "rm_", 0 },
+	{ RMG_PART (model_surface, vert), RMG_PART (model_shell, frag), RMG_SurfaceVertexParts, NULL, RMG_ProgramDefines, "rm_", 0 },
+	{ RMG_PART (model_surface, vert), RMG_PART (model_surface, frag), RMG_SurfaceVertexParts, RMG_SurfaceFragmentParts, RMG_ProgramDefines, "rm_", 0 },
+	{ RMG_PART (model_light_pass, vert), RMG_PART (model_light_pass, frag), RMG_LightVertexParts, RMG_LightFragmentParts, RMG_LightDefines, "rml_", 1 },
+	{ RMG_PART (model_depth, vert), RMG_PART (model_depth, frag), RMG_DepthVertexParts, RMG_DepthFragmentParts, RMG_DepthDefines, "rmd_", 1 }
+};
+
+static rmg_kind_t RMG_KindOf (int key)
+{
+	return (key & RMG_KEY_SHADOW) ? RMG_KIND_SHADOW : (key & RMG_KEY_SHELL) ? RMG_KIND_SHELL : RMG_KIND_SURFACE;
+}
+
+static void RMG_ProgramParts (rmg_kind_t kind, int key, rmg_partlist_t *vs, rmg_partlist_t *fs)
+{
+	memset (vs, 0, sizeof (*vs));
+	memset (fs, 0, sizeof (*fs));
+	rmg_kinds[kind].vertex_parts (key, vs);
+	RMG_AddPart (vs, &rmg_kinds[kind].vertex_main);
+	if (rmg_kinds[kind].fragment_parts)
+		rmg_kinds[kind].fragment_parts (key, fs);
+	RMG_AddPart (fs, &rmg_kinds[kind].fragment_main);
+}
+
 static void RMG_PrintParts (const char *name, const char *stage, const rmg_partlist_t *list)
 {
 	char	line[1024];
@@ -333,11 +409,26 @@ static void RMG_PrintParts (const char *name, const char *stage, const rmg_partl
 	R_Printf (PRINT_ALL, "%s\n", line);
 }
 
-// builds a program from its stages' parts. A failure prints the parts in order and is fatal
-static void RMG_BuildProgram (glprog_t *gp, const char *name, const rmg_partlist_t *vs, const rmg_partlist_t *fs, const char *defs)
+// builds a program from its stages' parts; 0 when it fails to build
+static int RMG_TryBuildProgram (glprog_t *gp, const char *name, const rmg_partlist_t *vs, const rmg_partlist_t *fs, const char *defs)
 {
 	RMG_Late ("program", name);
-	if (GLP_Build330Parts (gp, name, vs->text, fs->text, defs))
+	return GLP_Build330Parts (gp, name, vs->text, fs->text, defs);
+}
+
+// builds a program the draw can go without (a scene lights' or depth pass): a failure prints one line and answers 0
+static int RMG_BuildOptionalProgram (glprog_t *gp, const char *name, const rmg_partlist_t *vs, const rmg_partlist_t *fs, const char *defs)
+{
+	if (RMG_TryBuildProgram (gp, name, vs, fs, defs))
+		return 1;
+	R_Printf (PRINT_ALL, "model program %s failed to build: models are drawn without its pass\n", name);
+	return 0;
+}
+
+// builds a program the draw cannot go without. A failure prints the parts in order and is fatal
+static void RMG_BuildProgram (glprog_t *gp, const char *name, const rmg_partlist_t *vs, const rmg_partlist_t *fs, const char *defs)
+{
+	if (RMG_TryBuildProgram (gp, name, vs, fs, defs))
 		return;
 	RMG_PrintParts (name, "vertex", vs);
 	RMG_PrintParts (name, "fragment", fs);
@@ -359,24 +450,70 @@ static void RMG_ProgramHandles (rmg_prog_t *p)
 	RMG_FillHandles (&p->prog, p, rmg_prog_names, (int)(sizeof (rmg_prog_names) / sizeof (rmg_prog_names[0])));
 }
 
-static rmg_prog_t *RMG_Program (int key)
+// The program of a kind and key, built at first need and kept in *slot. NULL when an optional kind's program failed to
+// build.
+static rmg_prog_t *RMG_KindProgram (rmg_prog_t **slot, rmg_kind_t kind, int key)
 {
-	rmg_prog_t		*p = rmg_progs[key];
+	rmg_prog_t		*p = *slot;
 	rmg_partlist_t	vs, fs;
 	char			defs[128], name[48];
 
 	if (!p)
-		p = rmg_progs[key] = (rmg_prog_t *)R_Calloc (1, sizeof (*p), "RMG_Program");
+		p = *slot = (rmg_prog_t *)R_Calloc (1, sizeof (*p), "RMG_KindProgram");
 	if (p->built)
 		return p;
-	RMG_ProgramParts (key, &vs, &fs);
-	RMG_ProgramDefines (key, defs, sizeof (defs));
-	sprintf (name, "rm_%02x", key);
-	RMG_BuildProgram (&p->prog, name, &vs, &fs, defs);
+	if (p->failed)
+		return NULL;
+	RMG_ProgramParts (kind, key, &vs, &fs);
+	rmg_kinds[kind].defines (key, defs, sizeof (defs));
+	Com_sprintf (name, sizeof (name), "%s%02x", rmg_kinds[kind].name, key);
+	if (!rmg_kinds[kind].optional)
+		RMG_BuildProgram (&p->prog, name, &vs, &fs, defs);
+	else if (!RMG_BuildOptionalProgram (&p->prog, name, &vs, &fs, defs))
+	{
+		p->failed = 1;
+		return NULL;
+	}
 	RMG_ProgramHandles (p);
 	p->dots_loaded = NULL;
 	p->built = 1;
 	return p;
+}
+
+static rmg_prog_t *RMG_Program (int key)
+{
+	return RMG_KindProgram (&rmg_progs[key], RMG_KindOf (key), key);
+}
+
+#define RMG_NUM_LIGHT_VARIANTS	1024
+#define RMG_NUM_DEPTH_VARIANTS	8
+static rmg_prog_t	*rmg_light_progs[RMG_NUM_LIGHT_VARIANTS], *rmg_depth_progs[RMG_NUM_DEPTH_VARIANTS];
+static int			rmg_light_failed;		// a scene lights' program failed to build: RMG_LightsFailed
+
+int RMG_LightsFailed (void)
+{
+	return rmg_light_failed;
+}
+
+// the program that draws the record's pass, or NULL when it could not be built
+static rmg_prog_t *RMG_PassProgram (const rmg_draw_t *d)
+{
+	rmg_prog_t	*p;
+	int			key;
+
+	switch (d->pass)
+	{
+	case RMG_PASS_LIGHT:
+		key = RMG_LightKey (d);
+		p = RMG_KindProgram (&rmg_light_progs[key], RMG_KIND_LIGHT, key);
+		rmg_light_failed |= !p;
+		return p;
+	case RMG_PASS_DEPTH:
+		key = RMG_DepthKey (d);
+		return RMG_KindProgram (&rmg_depth_progs[key], RMG_KIND_DEPTH, key);
+	default:
+		return RMG_Program (RMG_Key (d));
+	}
 }
 
 //=============================================================================
@@ -836,7 +973,7 @@ static void RMG_SetStreams (void)
 typedef struct rmg_pbrprog_s
 {
 	glprog_t	prog;
-	int			built;
+	int			built, failed;
 	rmg_pose_handles_t	pose;
 	int			alpha, front_face, eye, base_factor, pbr_factors, emission, use_emission_map;
 	int			base_transform, metal_transform, normal_transform, emission_transform, occlusion_transform;
@@ -861,7 +998,7 @@ static const rmg_handle_name_t rmg_pbr_names[] =
 // the pbr variant key's bits
 enum { RMG_PBR_SKIN = 1, RMG_PBR_THREE_FRAMES = 2, RMG_PBR_NORMAL_MAP = 4, RMG_PBR_OCCLUSION = 8 };
 #define RMG_PBR_VARIANTS	16
-static rmg_pbrprog_t	rmg_pbr_progs[RMG_PBR_VARIANTS];
+static rmg_pbrprog_t	rmg_pbr_progs[RMG_PBR_VARIANTS], rmg_pbr_light_progs[RMG_PBR_VARIANTS];		// the base programs and the scene lights' pass
 int						rmg_pbr_builds;			// pbr programs built (r_profile, the model buffers line)
 
 static int RMG_PbrKey (const rmg_draw_t *d)
@@ -879,9 +1016,24 @@ static const rmg_part_t rmg_pbr_brdf_fs = RMG_PART (model_pbr_brdf, frag);
 static const rmg_part_t rmg_pbr_lights_fs = RMG_PART (model_pbr_lights, frag);
 static const rmg_part_t rmg_pbr_finish_fs = RMG_PART (model_pbr_finish, frag);
 static const rmg_part_t rmg_pbr_occlusion_fs[] = { RMG_PART (model_pbr_occlusion_none, frag), RMG_PART (model_pbr_occlusion_map, frag) };
+static const rmg_part_t rmg_pbr_color_fs = RMG_PART (model_pbr_color, frag);
 static const rmg_part_t rmg_pbr_main_fs = RMG_PART (model_pbr, frag);
+static const rmg_part_t rmg_pbr_light_main_fs = RMG_PART (model_pbr_light_pass, frag);
 
-static void RMG_PbrProgramParts (int key, rmg_partlist_t *vs, rmg_partlist_t *fs)
+// the end of a pbr fragment stage: the base main, or for the scene lights' pass the lights' parts and its own main
+static void RMG_PbrMainParts (int light_pass, rmg_partlist_t *fs)
+{
+	if (light_pass)
+	{
+		RMG_AddPart (fs, &rmg_scene_lights_fs[0]);
+		RMG_AddPart (fs, &rmg_scene_lights_fs[1]);
+		RMG_AddPart (fs, &rmg_pbr_light_main_fs);
+	}
+	else
+		RMG_AddPart (fs, &rmg_pbr_main_fs);
+}
+
+static void RMG_PbrProgramParts (int key, int light_pass, rmg_partlist_t *vs, rmg_partlist_t *fs)
 {
 	memset (vs, 0, sizeof (*vs));
 	memset (fs, 0, sizeof (*fs));
@@ -900,7 +1052,8 @@ static void RMG_PbrProgramParts (int key, rmg_partlist_t *vs, rmg_partlist_t *fs
 	RMG_AddPart (fs, &rmg_pbr_lights_fs);
 	RMG_AddPart (fs, &rmg_pbr_finish_fs);
 	RMG_AddPart (fs, &rmg_pbr_occlusion_fs[(key & RMG_PBR_OCCLUSION) != 0]);
-	RMG_AddPart (fs, &rmg_pbr_main_fs);
+	RMG_AddPart (fs, &rmg_pbr_color_fs);
+	RMG_PbrMainParts (light_pass, fs);
 }
 
 static void RMG_PbrProgramDefines (int key, char *defs, size_t size)
@@ -918,22 +1071,52 @@ static void RMG_PbrProgramHandles (rmg_pbrprog_t *p)
 	RMG_FillHandles (&p->prog, p, rmg_pbr_names, (int)(sizeof (rmg_pbr_names) / sizeof (rmg_pbr_names[0])));
 }
 
-static rmg_pbrprog_t *RMG_PbrProgram (int key)
+// The pbr program of a key in the base table or the scene lights' one, built at first need. NULL when a scene lights'
+// program failed to build.
+static rmg_pbrprog_t *RMG_PbrTableProgram (rmg_pbrprog_t *table, int key, int light_pass)
 {
-	rmg_pbrprog_t	*p = &rmg_pbr_progs[key & (RMG_PBR_VARIANTS - 1)];
+	rmg_pbrprog_t	*p = &table[key & (RMG_PBR_VARIANTS - 1)];
 	rmg_partlist_t	vs, fs;
 	char			defs[128], name[48];
 
 	if (p->built)
 		return p;
-	RMG_PbrProgramParts (key, &vs, &fs);
+	if (p->failed)
+		return NULL;
+	RMG_PbrProgramParts (key, light_pass, &vs, &fs);
 	RMG_PbrProgramDefines (key, defs, sizeof (defs));
-	sprintf (name, "rm_pbr_%x", key);
-	RMG_BuildProgram (&p->prog, name, &vs, &fs, defs);
+	Com_sprintf (name, sizeof (name), light_pass ? "rm_pbr_light_%x" : "rm_pbr_%x", key);
+	if (!light_pass)
+		RMG_BuildProgram (&p->prog, name, &vs, &fs, defs);
+	else if (!RMG_BuildOptionalProgram (&p->prog, name, &vs, &fs, defs))
+	{
+		p->failed = 1;
+		return NULL;
+	}
 	RMG_PbrProgramHandles (p);
 	p->built = 1;
 	rmg_pbr_builds++;
 	return p;
+}
+
+static rmg_pbrprog_t *RMG_PbrProgram (int key)
+{
+	return RMG_PbrTableProgram (rmg_pbr_progs, key, 0);
+}
+
+// the pbr program that draws the record's pass, or NULL: the depth pass never takes the pbr path
+static rmg_pbrprog_t *RMG_PbrPassProgram (const rmg_draw_t *d)
+{
+	if (d->pass == RMG_PASS_BASE)
+		return RMG_PbrProgram (RMG_PbrKey (d));
+	if (d->pass == RMG_PASS_LIGHT)
+	{
+		rmg_pbrprog_t	*p = RMG_PbrTableProgram (rmg_pbr_light_progs, RMG_PbrKey (d), 1);
+
+		rmg_light_failed |= !p;
+		return p;
+	}
+	return NULL;
 }
 
 static float	rmg_alpha_cutoff = -1;		// RMG_SetAlphaMask's value; negative: no alpha mask
@@ -1080,6 +1263,23 @@ static void RMG_PropsUniforms (rmg_prog_t *p, const rmg_draw_t *d)
 	}
 }
 
+// the uniforms of a lit model's program, of its light pass and of a depth pass
+static void RMG_SurfaceUniforms (rmg_prog_t *p, const rmg_draw_t *d)
+{
+	if (d->pass == RMG_PASS_DEPTH)
+	{
+		RMG_MaterialUniforms (p, d);		// the base colour texture's transform, for the alpha mask
+		return;
+	}
+	RMG_LightUniforms (p, d);
+	RMG_MaterialUniforms (p, d);
+	RMG_PropsUniforms (p, d);
+	if (d->highlight)
+		RMG_HighlightUniforms (p, d);
+	if (d->refl)
+		RMG_ReflectionUniforms (p, d);
+}
+
 // the glTF material of a pbr run: factors, texture transforms, emission, the images of units 2 to 4
 static void RMG_PbrMaterialUniforms (rmg_pbrprog_t *p, const rmg_draw_t *d)
 {
@@ -1137,8 +1337,10 @@ static int RMG_BeginPbr (const rmg_draw_t *d)
 {
 	rmodel_t		*rm = d->rm;
 	rm_gpu_t		*g = rm->gpu;
-	rmg_pbrprog_t	*p = RMG_PbrProgram (RMG_PbrKey (d));
+	rmg_pbrprog_t	*p = RMG_PbrPassProgram (d);
 
+	if (!p)
+		return 0;
 	GLP_Use (&p->prog);
 	RMG_PoseUniforms (&p->prog, &p->pose, d);
 	RMG_PbrMaterialUniforms (p, d);
@@ -1202,9 +1404,9 @@ static void RMG_UseShellNormals (const rmg_draw_t *d, const rm_gpu_t *g)
 // the normals the draw reads: the model's, the skin's own, or a shell's
 static void RMG_SelectNormals (const rmg_draw_t *d, const rm_gpu_t *g)
 {
-	if (g->skin)
-		return;		// normals come from the skin stream
-	if (!d->shadow && (d->light == RMG_LIGHT_DIR || d->light == RMG_LIGHT_SMOOTH || d->refl || d->highlight || (d->props && d->dlights && !d->shell) || (d->gltf_material && !d->shell)))
+	if (g->skin || d->pass == RMG_PASS_DEPTH)
+		return;		// normals come from the skin stream, or a depth pass reads none
+	if (!d->shadow && (d->pass == RMG_PASS_LIGHT || d->light == RMG_LIGHT_DIR || d->light == RMG_LIGHT_SMOOTH || d->refl || d->highlight || (d->props && d->dlights && !d->shell) || (d->gltf_material && !d->shell)))
 		RMG_UseNormals (d);
 	else if (d->shell && d->shell_normals)
 		RMG_UseShellNormals (d, g);
@@ -1221,22 +1423,16 @@ int RMG_Begin (const rmg_draw_t *d)
 		return 0;
 	if (d->pbr)
 		return RMG_BeginPbr (d);
-	p = RMG_Program (RMG_Key (d));
+	p = RMG_PassProgram (d);
+	if (!p)
+		return 0;
 
 	GLP_Use (&p->prog);
 	RMG_PoseUniforms (&p->prog, &p->pose, d);
 	if (d->shadow)
 		RMG_ShadowUniforms (p, d);
 	else
-	{
-		RMG_LightUniforms (p, d);
-		RMG_MaterialUniforms (p, d);
-		RMG_PropsUniforms (p, d);
-		if (d->highlight)
-			RMG_HighlightUniforms (p, d);
-		if (d->refl)
-			RMG_ReflectionUniforms (p, d);
-	}
+		RMG_SurfaceUniforms (p, d);
 
 	rmg_cur.g = g;
 	rmg_cur.prog = p;
@@ -1293,6 +1489,20 @@ void RMG_End (void)
 	GLV_Reset ();
 }
 
+// frees a table's programs and empties it
+static void RMG_FreePrograms (rmg_prog_t **table, int count)
+{
+	int		i;
+
+	for (i = 0; i < count; i++)
+	{
+		if (table[i] && table[i]->built)
+			GLP_Free (&table[i]->prog);
+		free (table[i]);
+		table[i] = NULL;
+	}
+}
+
 void RMG_Shutdown (void)
 {
 	int i;
@@ -1300,19 +1510,19 @@ void RMG_Shutdown (void)
 	memset (&rmg_cur, 0, sizeof (rmg_cur));
 	rmg_warmed = 0;
 	rmg_alpha_cutoff = -1;
-	for (i = 0; i < RMG_NUM_VARIANTS; i++)
-	{
-		if (rmg_progs[i] && rmg_progs[i]->built)
-			GLP_Free (&rmg_progs[i]->prog);
-		free (rmg_progs[i]);
-		rmg_progs[i] = NULL;
-	}
+	RMG_FreePrograms (rmg_progs, RMG_NUM_VARIANTS);
 	for (i = 0; i < RMG_PBR_VARIANTS; i++)
 	{
 		if (rmg_pbr_progs[i].built)
 			GLP_Free (&rmg_pbr_progs[i].prog);
 		memset (&rmg_pbr_progs[i], 0, sizeof(rmg_pbr_progs[i]));
+		if (rmg_pbr_light_progs[i].built)
+			GLP_Free (&rmg_pbr_light_progs[i].prog);
+		memset (&rmg_pbr_light_progs[i], 0, sizeof(rmg_pbr_light_progs[i]));
 	}
+	RMG_FreePrograms (rmg_light_progs, RMG_NUM_LIGHT_VARIANTS);
+	RMG_FreePrograms (rmg_depth_progs, RMG_NUM_DEPTH_VARIANTS);
+	rmg_light_failed = 0;
 	GLB_Free (&rmg_shellstream);
 	memset (&rmg_shellstream, 0, sizeof (rmg_shellstream));
 	GLB_Free (&rmg_posedstream);

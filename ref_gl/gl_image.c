@@ -205,7 +205,7 @@ void GL_SelectTexture( GLenum texture )
 
 void GL_TexEnv( GLenum mode )
 {
-	static int lastmodes[GLP_TEXTURE_UNITS] = { -1, -1, -1, -1, -1, -1, -1, -1 };
+	static int lastmodes[GLP_TEXTURE_UNITS] = { -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1 };
 
 	if ( mode != lastmodes[gl_state.currenttmu] )
 	{
@@ -265,6 +265,15 @@ void GL_BindUnit (int unit, int texnum)
 	qglBindTexture (GL_TEXTURE_2D, texnum);
 	if (unit != gl_state.currenttmu)
 		qglActiveTexture (GLC_TEXTURE0 + gl_state.currenttmu);
+}
+
+void GL_BindUnits (int first, const unsigned *names, int count)
+{
+	int		i;
+
+	for (i = 0; i < count; i++)
+		if (first + i >= 0 && first + i < GLP_TEXTURE_UNITS)
+			GL_BindUnit (first + i, (int)names[i]);
 }
 
 void GL_MBind (GLenum target, int texnum)
