@@ -25,8 +25,10 @@ See the GNU General Public License for more details.
 /* ---- the numbers of the look ------------------------------------------------------------------------------------ */
 
 #define BEAM_SEGMENTS		32		// steps around a shell's axis
-#define BEAM_OUTER_SHARE	0.5f	// the outer shell's share of the beam's colour
-#define BEAM_CORE_SHARE		1.0f	// the core shell's share
+// the shells' shares of the beam's colour. A view through the beam adds both faces of both shells, 0.9 in all: a
+// beam of strength 1 stays below white
+#define BEAM_OUTER_SHARE	0.15f
+#define BEAM_CORE_SHARE		0.3f
 #define BEAM_CORE_LEAST		0.25f	// the core shell is at least this share of the outer shell's width ...
 #define BEAM_CORE_MOST		0.85f	// ... and at most this, so the two shells never touch
 #define FLARE_PICTURE		64		// the glow's picture is this many texels across
