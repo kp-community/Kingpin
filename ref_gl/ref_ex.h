@@ -224,8 +224,8 @@ typedef struct refexport_s
 	// a module's own call would replace the scene's poses
 	void	(*SetEntityPoses) (const rposes_t *poses);
 	// the binding of a model's points to pieces (copied, checked against the model; NULL clears it), freed with the
-	// model. 1 kept, 0 refused (at most one line at the debug level for each reason until the models are freed): a NULL
-	// model, not an alias model, no render data, a bad binding
+	// model. 1 kept, 0 refused (at most one line at the debug level for each reason until the next map or renderer
+	// restart): a NULL model, not an alias model, no render data, a bad binding
 	int		(*SetModelPoseBinding) (struct model_s *model, const rpose_binding_t *binding);
 	// the model as a frame shows it: 1 and out filled, 0 for a model it cannot pose (query or out NULL or of a size it
 	// does not know, model NULL, not an alias model, no render data, a skeletal replacement, more than RPOSE_MAX_PIECES

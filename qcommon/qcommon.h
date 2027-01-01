@@ -1161,6 +1161,8 @@ void		Com_DPrintfArea (int area, char *fmt, ...) KP_PRINTF (2, 3);		// Com_DPrin
 #define Com_Printf(...)		Com_PrintfArea (KPLOG_AREA, __VA_ARGS__)
 #define Com_DPrintf(...)	Com_DPrintfArea (KPLOG_AREA, __VA_ARGS__)
 #endif
+// Com_Printf, the first time only for key and index in scope (KPLog_Once, kplog.h)
+#define Com_PrintfOnce(scope, key, index, ...)	do { if (KPLog_Once (scope, key, index)) Com_Printf (__VA_ARGS__); } while (0)
 _Noreturn void	Com_Error (int code, char *fmt, ...) KP_PRINTF (2, 3);
 extern const char	*com_drop_reason;	// why the client is dropped (client.disconnect); see Com_Error
 extern char			com_drop_msg[256];	// the last Com_Error message

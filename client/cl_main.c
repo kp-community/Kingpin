@@ -253,7 +253,7 @@ void CL_Stop_f (void)
 	CL_RecordEnd ();
 }
 
-// whether "record <demoname>" can begin now; says why not
+// whether "record <demoname>" can begin now; prints why not
 static qboolean CL_RecordCheck (void)
 {
 	if (Cmd_Argc() != 2)
@@ -872,6 +872,7 @@ void CL_ClearState (void)
 	memset (&cl_entlights, 0, sizeof(cl_entlights));
 	memset (&cl_parse_shapes, 0, sizeof(cl_parse_shapes));
 	CL_AnimClear ();
+	KPLog_OnceClear (LO_CLIENT_LEVEL);
 	KP_ScenePosesClear ();
 	CL_FlamesClear ();
 	CL_ViewEaseClear ();
@@ -1016,7 +1017,7 @@ void CL_Disconnect_f (void)
 }
 
 // true on a KPNP connection or demo, which changes level and downloads with its own messages: the caller, one of
-// protocol 32's sign-on words, then does not run (a debug line says so)
+// protocol 32's sign-on words, then does not run, and a debug line is printed
 static qboolean CL_KpnpSkipsSignon (void)
 {
 	if (!CL_KpnpActive ())
@@ -1273,7 +1274,7 @@ static qboolean CL_ServerListPath (char *path, int size)
 =================
 CL_ServerListReport
 
-A bad or ignored line of servers.txt: said once on the console (not again while the file keeps its contents)
+A bad or ignored line of servers.txt: printed once on the console (not again while the file keeps its contents)
 =================
 */
 static void CL_ServerListReport (void *ctx, int line, const char *msg)
@@ -1295,7 +1296,7 @@ static void CL_PingServerList (void)
 	static srvl_entry_t	entries[CL_MAX_SERVERLIST];
 	static unsigned		reported_sig;
 	static int			reported_once;
-	struct { int say; char name[MAX_OSPATH + 8]; } rctx;
+	struct { int print; char name[MAX_OSPATH + 8]; } rctx;
 	cvar_t		*cv;
 	char		path[MAX_OSPATH];
 	FILE		*f;
@@ -1339,14 +1340,14 @@ static void CL_PingServerList (void)
 	for (i = 0; i < len; i++)
 		sig = (sig ^ (unsigned char)buf[i]) * 16777619u;
 	sig ^= (unsigned)len;
-	rctx.say = !reported_once || sig != reported_sig;
+	rctx.print = !reported_once || sig != reported_sig;
 	reported_once = 1;
 	reported_sig = sig;
 	Com_sprintf (rctx.name, sizeof(rctx.name), "%s", cv->string);
 
 	n = SRVL_Parse (buf, (int)len, entries, CL_MAX_SERVERLIST, &total, CL_ServerListReport, &rctx);
 	Z_Free (buf);
-	if (total > n && rctx.say)
+	if (total > n && rctx.print)
 		Com_Printf ("%s: %i entries, only the first %i are used\n", cv->string, total, n);
 
 	for (i = 0; i < n; i++)
@@ -1356,7 +1357,7 @@ static void CL_PingServerList (void)
 		if (!NET_StringToAdr (entries[i].text, &adr))
 		{
 			bad++;
-			if (rctx.say)
+			if (rctx.print)
 				Com_Printf ("%s:%i: cannot resolve %s\n", cv->string, entries[i].line, entries[i].text);
 			continue;
 		}
@@ -1398,7 +1399,7 @@ static int CL_FileSame (const char *path, const char *text, int len)
 
 /*
 Writes the list atomically: a temp file first, the old file kept as <path>.bak (the one before it is dropped), then the rename. An unchanged list is
-not written. Returns 1 when written, 0 when unchanged, -1 on an error (said on the console; the old file is left in place or restored).
+not written. Returns 1 when written, 0 when unchanged, -1 on an error (printed on the console; the old file is left in place or restored).
 */
 static int CL_WriteServerListFile (const char *path, const char *text, int len)
 {
@@ -2431,7 +2432,7 @@ void CL_RequestNextDownload (void)
 CL_Redownload_f
 
 Behaviour from the community patch's readme ( "PAK update downloading", "Map redownloading"). After being kicked for an old
-PAK or a different map version: moves the stale file to a backup (".bak", never deleted, always said on the console) and reconnects to the
+PAK or a different map version: moves the stale file to a backup (".bak", never deleted, always printed on the console) and reconnects to the
 same server, which downloads it again. "redownload" alone refreshes the map that failed the version check (cl_redl_map) and every PAK the
 server offers; "redownload <file>" also refreshes that file (a path below the game directory, such as maps/foo.bsp).
 The server's own wording of the kick is not known without a wire capture, so this does not read it.
@@ -2886,8 +2887,8 @@ void CL_SourcesChange (void)
 ===============
 CL_SourcesProblem
 
-Why a reassembly of the asset sources is refused now, for the client's part of it: the line says the state; NULL when the
-client has no objection (a dedicated server has none)
+Why a reassembly of the asset sources is refused now, for the client's part of it: the returned text names the state;
+NULL when the client has no objection (a dedicated server has none)
 ===============
 */
 const char *CL_SourcesProblem (void)

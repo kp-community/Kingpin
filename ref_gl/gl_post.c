@@ -41,8 +41,7 @@ static float	pv_post = 1, pv_frame = 0, pv_resolve = 1, pv_bloom = 1, pv_strengt
 static struct
 {
 	int		probed;					// the driver's limits and the sRGB decode test were read
-	int		failed;					// creation or a program failed: the view is drawn without post effects until vid_restart (said once)
-	int		ztrick_said;
+	int		failed;					// creation or a program failed: the view is drawn without post effects until vid_restart (printed once)
 	int		skip_decode;			// EXT_texture_sRGB_decode: an sRGB texture can be read as its stored bytes
 	int		srgb;					// the scene is resolved gamma-correctly (sRGB storage, resolved with FRAMEBUFFER_SRGB)
 	int		located;				// the frame's sample locations were set to the window's (ARB / NV_sample_locations)
@@ -573,9 +572,8 @@ void POST_Begin (void)
 		return;
 	if (gl_ztrick->value)
 	{
-		if (!post.ztrick_said)
+		if (KPLog_Once (LO_RUN, "post.ztrick", 0))
 			ri.Con_Printf (PRINT_ALL, "post effects: off while gl_ztrick is set\n");
-		post.ztrick_said = 1;
 		post.bloom = 0;
 		return;
 	}

@@ -134,14 +134,11 @@ static void APIENTRY w_MultMatrixd (const GLdouble *a)
 	o_MultMatrixd (a);
 }
 
-// says once that a push was refused
+// prints once that a push was refused
 static void StackFull (void)
 {
-	static qboolean	said;
-
-	if (!said)
+	if (KPLog_Once (LO_RUN, "glm.stack_full", 0))
 		R_Printf (PRINT_DEVELOPER, "GLM: matrix stack full\n");
-	said = true;
 }
 
 // Pushes stack which, and GL's matrix outside a core context; a push the full stack refuses is not made in GL either

@@ -51,7 +51,7 @@ qboolean	CL_FilesPending (void);	// a fetch is queued or running: the level wait
 void		CL_FilesLevel (unsigned serial);	// a new level: the last level's answers end
 void		CL_FilesLog (int answers_waited);	// the level's kpnp.files event, just before it loads (answers_waited: the times an answer waited for the library's room)
 void		CL_FilesEnd (void);		// the connection ended
-void		CL_FileDiffers (const char *path);	// a file the level needs (the map) is the player's with other content: redownload names it (cl_redl_map), and the line says so
+void		CL_FileDiffers (const char *path);	// a file the level needs (the map) is the player's with other content: prints that, and names it for redownload (cl_redl_map)
 
 qboolean	CL_NewModelWanted (const char *name, qboolean kpnp);	// a new model format or a file beside one (.glb .md3 .frames .eject) may be downloaded: only for a new model, with no original installed (over KPNP: nor in the level's list); never a replacement of a model the player has
 qboolean	CL_DownloadLine (char *text, int size);	// the running download's line for the console ("file: Nk / Mk (P%)"); false: none runs

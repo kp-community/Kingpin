@@ -120,7 +120,7 @@ static const kppostpass_t	EXAMPLE_NoStagePass = { KPPOSTPASS_INIT, .name = "exam
 static const kppostpass_t	EXAMPLE_NoDrawingPass = { KPPOSTPASS_INIT, .name = "example_nodrawing", .stage = KP_POST_VIEW,
 	.fragment = EXAMPLE_TintText };
 
-// adds the module's passes (one removed again at once), then three the renderer must refuse, and says how many it
+// adds the module's passes (one removed again at once), then three the renderer must refuse, and prints how many it
 // refused
 static void EXAMPLE_PostPassesAdd (void)
 {

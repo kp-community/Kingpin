@@ -353,7 +353,7 @@ void NET_SendPacket (netsrc_t sock, int length, void *data, netadr_t to)
 		if ((err == WSAEADDRNOTAVAIL) && (to.type == NA_BROADCAST))
 			return;
 
-		// fast-downloads: the client continues after a send error too (said on the console), as dedicated servers did; an error such as
+		// fast-downloads: the client continues after a send error too (printed on the console), as dedicated servers did; an error such as
 		// WSAENOBUFS while many packets go out used to drop the connection. As the community patch's client.
 		Com_Printf ("NET_SendPacket ERROR: %s\n", NET_ErrorString());
 	}

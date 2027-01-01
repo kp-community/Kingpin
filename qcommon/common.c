@@ -373,6 +373,8 @@ do the apropriate things.
 */
 void Com_Quit (void)
 {
+	int		scope;
+
 	Com_EndRedirect ();		// quit by rcon: the reply goes out and the shutdown output reaches the console and logs
 	CL_LagDump ("quit");
 	FS_SourcesOpen (0);		// the quit has begun: no reassembly
@@ -389,6 +391,8 @@ void Com_Quit (void)
 
 	KPLOG (LA_CORE, LL_INFO, "quit", "frames=%d seconds=%.1f", KPLog_FrameCount (), KPLog_Time ());
 	KPLog_Shutdown ();
+	for (scope = 0; scope < LO_NUM; scope++)
+		KPLog_OnceClear ((logonce_t)scope);
 
 	Sys_Quit ();
 }

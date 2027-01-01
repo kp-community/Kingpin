@@ -354,21 +354,6 @@ static void test_set_loading (void)
 	SV_WideTablesShutdown ();
 }
 
-// the warning for a model's skins is given once
-static void test_first_warning (void)
-{
-	Setup ();
-	TEST_ASSERT (Level (10, true));
-	TEST_CHECK (SV_TableFirstWarning (5));
-	TEST_CHECK (!SV_TableFirstWarning (5));
-	TEST_CHECK (!SV_TableFirstWarning (256));
-	TEST_ASSERT (ext->SizesDeclare (300, 384, 256) == KP_TABLES_OK);
-	TEST_CHECK (SV_TableFirstWarning (256) && !SV_TableFirstWarning (256));
-	TEST_CHECK (!SV_TableFirstWarning (300) && !SV_TableFirstWarning (-1));
-	TEST_CHECK (!SV_TableFirstWarning (5));
-	SV_WideTablesShutdown ();
-}
-
 // a temporary file for a trailer, holding fill when it is given
 static FILE *Trailer (const char *fill)
 {
@@ -615,7 +600,7 @@ static void test_declare_with_lights (void)
 	SV_WideTablesShutdown ();
 }
 
-// memory that cannot be had: a declaration is UNAVAILABLE, a level cannot begin, a trailer is refused, and nothing changed
+// memory that cannot be had: a declaration is UNAVAILABLE, a trailer is refused, a level whose brush models pass a classic table cannot begin, and nothing changed
 static void test_no_memory (void)
 {
 	FILE	*f;
@@ -643,10 +628,11 @@ static void test_no_memory (void)
 	fclose (f);
 	fake_alloc_pass = -1;
 
-	fake_alloc_pass = 0;										// no level at all
-	TEST_CHECK (!Level (10, true));
+	fake_alloc_pass = 0;										// a map that fits a classic table needs no memory
+	TEST_CHECK (Level (10, true));
+	TEST_CHECK (!Level (300, true));							// the held brush models do not fit
 	TEST_CHECK (SV_TableSize (RT_MODELS) == MAX_MODELS && !SV_WideTablesLevel ());
-	fake_alloc_pass = 1;										// the held brush models do not fit
+	fake_alloc_pass = 1;										// the models' names fit, their skins' do not
 	TEST_CHECK (!Level (300, true));
 	TEST_CHECK (SV_TableSize (RT_MODELS) == MAX_MODELS && !SV_WideTablesLevel ());
 	fake_alloc_pass = -1;
@@ -686,7 +672,6 @@ TEST_LIST = {
 	{"reserved", test_reserved},
 	{"config_string", test_config_string},
 	{"set_loading", test_set_loading},
-	{"first_warning", test_first_warning},
 	{"trailer_round_trip", test_trailer_round_trip},
 	{"trailer_refused", test_trailer_refused},
 	{"trailer_grows", test_trailer_grows},

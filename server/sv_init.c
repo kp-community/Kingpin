@@ -186,8 +186,8 @@ int SV_SkinIndex (int modelindex, char *name)
 
 	if (slen + len >= MAX_QPATH)
 	{
-		if (SV_TableFirstWarning (modelindex))
-			Com_Printf ("WARNING: no room for skin %s of %s\n", name, SV_TableName (RT_MODELS, modelindex));
+		Com_PrintfOnce (LO_SERVER_LEVEL, "sv.skin_room", modelindex, "WARNING: no room for skin %s of %s\n", name,
+			SV_TableName (RT_MODELS, modelindex));
 		return 0;
 	}
 
@@ -395,7 +395,7 @@ static void SV_SpawnEntities (char *spawnpoint, server_state_t serverstate)
 }
 
 // a map whose brush models do not fit a classic model table needs the game's declaration of wide tables: a game that
-// registered no model is told so here, one that did at its first model
+// registered no model gets the error here, one that did at its first model
 static void SV_CheckBrushModels (void)
 {
 	if (SV_TableSize (RT_MODELS) > MAX_MODELS && !SV_WideTablesLevel ())

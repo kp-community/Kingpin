@@ -314,7 +314,7 @@ static void IgnoredLine (char *console, int *ignored, int *of)
 }
 
 // The case's pak and the files beside it are in a game folder of their own. The paks marker= names are marked as
-// downloaded, the folder is mounted as the engine mounts a game directory (a refused pak says so on the console), and
+// downloaded, the folder is mounted as the engine mounts a game directory (a line is printed for a refused pak), and
 // each name look.txt holds is looked up through the search path: a file FS_LoadFile finds is reported as
 // name=length:sha8, a name only exec finds (a downloaded pak's config file) in exec; ignored and of are the numbers a
 // downloaded pak prints, refused the number of paks it refused. verdict=none when a pak was refused and nothing was

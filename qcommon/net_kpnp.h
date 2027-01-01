@@ -73,7 +73,7 @@ typedef struct
 } netkpnp_clock_t;
 
 // whether the library has the interface the engine was built for (kpnp/version.h): the same version, and the same
-// revision or a later one; judged once, and the console says so the first time it is not
+// revision or a later one; judged once, and a line is printed the first time it is not
 qboolean Netkpnp_Usable (void);
 
 // the library's memory (malloc) and random bytes (fill)

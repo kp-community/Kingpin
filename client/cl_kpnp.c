@@ -46,7 +46,6 @@ static struct
 	kpnp_demo_player	*player;	// NULL: no demo plays (and a demo's play has no client of its own: never both)
 	qboolean		open;			// the server accepted a KPNP connection
 	qboolean		closing;		// closed from here: the CLOSED event is awaited
-	qboolean		cleared;		// "not sent over KPNP" has been said this level
 	qboolean		entered;		// the level's map is loaded and its ENTER sent: its snapshots can be read
 	uint64_t		rate;			// the rate the library was given last: the HELLO's, then each PARAM's (CLK_Rate)
 	kpnp_level_serial	held;		// the READY of a level that waits for its fetches; 0: none
@@ -242,11 +241,7 @@ static void CLK_ClearChannel (void)
 	if (!cls.netchan.message.cursize)
 		return;
 	Com_DPrintf ("KPNP: %d bytes of protocol 32 requests were not sent\n", cls.netchan.message.cursize);
-	if (!clk.cleared)
-	{
-		clk.cleared = true;
-		Com_Printf ("Not sent over KPNP: downloads and other protocol 32 requests\n");
-	}
+	Com_PrintfOnce (LO_CLIENT_LEVEL, "kpnp.unsent", 0, "Not sent over KPNP: downloads and other protocol 32 requests\n");
 	SZ_Clear (&cls.netchan.message);
 }
 
@@ -839,7 +834,6 @@ static qboolean CLK_Level (const kpnp_client_event *ev, clk_close_t *why)
 {
 	if (ev->u.level.serial.v > 1)
 		SCR_BeginLoadingPlaque ();
-	clk.cleared = false;
 	clk.entered = false;
 	clk.held.v = 0;
 	clk.num_answers = clk.answered = clk.answers_waited = 0;

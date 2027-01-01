@@ -75,6 +75,25 @@ typedef enum
 #define LF_COLOR_SHIFT	4
 #define LF_NOTIFY	0x100	// the line also flashes in the notify area (console sink only: a record keeps the low 8 bits)
 
+// ---- lines printed once (qcommon/kplogonce.c: the engine and the renderer each compile it and keep their own keys) ----
+
+// how long a key is remembered
+typedef enum
+{
+	LO_RUN,				// until the program ends; in the renderer, until R_Shutdown
+	LO_SERVER_LEVEL,	// until the server's next level or shutdown (SV_ClearWorld, SV_Shutdown)
+	LO_CLIENT_LEVEL,	// until the client's next level or disconnect (CL_ClearState); in the renderer, until its next map
+	LO_NUM
+} logonce_t;
+
+#define LOG_ONCE_MAX	65536		// the most keys a scope remembers
+
+// 1 the first time it is asked about key and index in scope, then 0 until the scope is cleared: the caller prints on 1.
+// key is a name unique in the tree ("sv.hull"); index tells one key's entities, models or reasons apart (0: none).
+// A scope that is full or out of memory answers 1, so a line can repeat but is never lost. Main thread only.
+int		KPLog_Once (logonce_t scope, const char *key, unsigned index);
+void	KPLog_OnceClear (logonce_t scope);		// forgets the scope's keys and frees their memory
+
 #ifndef KPLOG_REF
 // ---- kingpin.exe side ----
 

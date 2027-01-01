@@ -407,7 +407,7 @@ static void Edit_Swap (entity_t *ent)
 	edit_a.swapped++;
 }
 
-// A hides the entry i, twice, and says what the info then holds
+// A hides the entry i, twice, and prints what the info then holds
 static void Edit_Hide (int i)
 {
 	kpsceneentity_t	info = { KPSCENEENTITY_INIT };
@@ -869,7 +869,7 @@ static void Summary (void)
 }
 
 // host_frameevents [on|draw|scene|late|off]: on registers the observers, draw does too and has each draw a fill in
-// HudDrawing, scene does too and has them read and change the scene's entries (Scene_Summary says what they found in
+// HudDrawing, scene does too and has them read and change the scene's entries (Scene_Summary prints what they found in
 // the last scene), late registers the one upstream's observer of the scene with no module's scene call, off removes A, none prints the interval's summary. Every form also tries to add an entity from
 // outside the events, which must be refused, and to look at the scene's entries from outside them, which must show
 // nothing.
@@ -910,7 +910,7 @@ static void Host_FrameEvents_f (void)
 }
 
 // host_hudreassemble: the next HudDrawing asks for the asset sources to be assembled again, which is refused while the frame is
-// drawn; the line says what the call returned
+// drawn; the line prints what the call returned
 static int	hudre_armed;
 
 static void HudDrawing_Reassemble (void *user, const kpframe_t *frame)

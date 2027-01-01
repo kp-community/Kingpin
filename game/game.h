@@ -107,7 +107,7 @@ whose client frames would need more memory than the server allows for maxclients
 keeps the sv_fps it was saved with (latched cvars are saved with the game), so it is loaded at that rate.
 
 A game that sets GMF_VARIABLE_FPS runs at sv_fps: RunFrame is called every 1000 / sv_fps ms (100, 50, 25, 20 or 10).
-A game that does not set it runs at 10 frames a second, 100 ms a frame, whatever sv_fps says (the server says so on
+A game that does not set it runs at 10 frames a second, 100 ms a frame, whatever sv_fps says (the server prints that on
 the console when sv_fps is not 10). So a game that cannot run at the rate sv_fps names may leave the bit unset for
 that rate, and is run at 10. A value the game sets in sv_fps itself during its Init is checked again when Init
 returns, and a refused one runs the game at 10.

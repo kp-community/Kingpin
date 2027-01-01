@@ -37,7 +37,7 @@ See the GNU General Public License for more details.
 
 static struct
 {
-	qboolean		failed;			// SDL refused relative mouse mode at the last try (said once)
+	qboolean		failed;			// SDL refused relative mouse mode at the last try (printed once)
 	SDL_WindowID	grabbed;		// the window in relative mouse mode, or 0
 	int				layermode;		// the KP_POINTER_* mode IN_LayerPointer applied (KP_POINTER_GAME: none)
 	SDL_WindowID	layerwindow;	// the window it applied that to

@@ -62,7 +62,6 @@ static struct
 	qboolean	swallowed;
 } s_alttab;
 static DWORD	s_focus_t;				// tick of the last activation change
-static qboolean	s_alttab_warned;		// the plain warning for a lost press was printed
 
 // a window's class name and process, for the logs
 static const char *WIN_ClassOf( HWND w, DWORD *pid )
@@ -137,9 +136,8 @@ static void WIN_AltTabDone( const char *outcome )
 	CL_LagEvent( "key", mark, ms );
 
 	// the player sees one plain sentence, once (the event above holds the details)
-	if ( !strcmp( outcome, "lost" ) && !s_alttab_warned )
+	if ( !strcmp( outcome, "lost" ) && KPLog_Once( LO_RUN, "input.alttab", 0 ) )
 	{
-		s_alttab_warned = true;
 		if ( strcmp( KPLog_ShimDlls(), "-" ) )
 			Com_Printf( "WARNING: Alt+Tab did not leave the game. Windows applies its compatibility fixes for the original "
 				"game to this executable (%s), and they block Alt+Tab.\n", KPLog_ShimDlls() );

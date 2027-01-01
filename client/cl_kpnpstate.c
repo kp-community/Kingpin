@@ -91,9 +91,6 @@ static int				ks_vis_areas;	// the areas it was made for
 static unsigned		ks_snap_no;
 static unsigned		ks_seen[MAX_EDICTS];
 
-static qboolean		ks_stuff_noted;		// a discarded stuffed command has been named in this level
-static qboolean		ks_sound_noted;		// a sound's KP_sound values left out have been named in this level
-
 // the level's number for each class whose events this client reads, by this engine's class number (MSGK_*); 0 for a
 // class the level has not declared
 static uint32_t		ks_class_ids[MSGK_CLASS_MAX + 1];
@@ -186,7 +183,6 @@ qboolean CL_KpnpLevel (const kpnp_client_event *ev, clk_close_t *why)
 	memset (ks_seen, 0, sizeof(ks_seen));
 	memset (ks_snap_ticks, 0, sizeof(ks_snap_ticks));
 	ks_prev_tick = ks_prev_base_tick = -1;
-	ks_stuff_noted = ks_sound_noted = false;
 	memset (ks_class_ids, 0, sizeof(ks_class_ids));
 
 	usec = ev->u.level.tick_len.v;
@@ -769,11 +765,8 @@ EVENTS AND A DEMO'S STUFFED TEXT
 // never a protocol error
 static void KS_SoundAdditions (msgk_sound_t *s)
 {
-	if (MSG_KpnpSoundAdditions (s) && !ks_sound_noted)
-	{
-		ks_sound_noted = true;
-		Com_Printf ("kp.sound: KP_sound values out of range are left out of this level's sounds\n");
-	}
+	if (MSG_KpnpSoundAdditions (s))
+		Com_PrintfOnce (LO_CLIENT_LEVEL, "kpnp.sound", 0, "kp.sound: KP_sound values out of range are left out of this level's sounds\n");
 }
 
 // kp.sound: the sound is started
@@ -920,9 +913,8 @@ static void KS_NoteDiscarded (kpnp_span command)
 	char	name[32];
 	size_t	i;
 
-	if (ks_stuff_noted)
+	if (!KPLog_Once (LO_CLIENT_LEVEL, "kpnp.stuff", 0))
 		return;
-	ks_stuff_noted = true;
 
 	for (i = 0; i < command.n && i < sizeof(name) - 1; i++)
 		name[i] = (command.p[i] >= ' ' && command.p[i] < 127) ? command.p[i] : '?';

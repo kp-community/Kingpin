@@ -354,7 +354,7 @@ typedef struct {
 
 qboolean GLT_Make (gltarget_t *t, int width, int height, GLenum internal_format, GLenum filter);
 								// a colour texture clamped to its edges, and its framebuffer; false, with nothing made and
-								// the GL error cleared, when GL refuses (the caller says why). Texture unit 0 is left
+								// the GL error cleared, when GL refuses (the caller prints why). Texture unit 0 is left
 								// active, holding what it held
 void     GLT_Free (gltarget_t *t);						// t zeroed; a zeroed t is ignored
 void     GLT_Bind (GLenum which, unsigned fbo);		// GLC_FRAMEBUFFER, GLC_READ_FRAMEBUFFER or GLC_DRAW_FRAMEBUFFER; 0 the

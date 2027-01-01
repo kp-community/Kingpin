@@ -38,9 +38,8 @@ static const char *const rl_reason_text[] =
 };
 _Static_assert (sizeof (rl_reason_text) / sizeof (rl_reason_text[0]) == RL_NUM_REASONS, "a text for each reason");
 
-// the lines printed besides the reasons, each by its bit of s_logged after the reasons'
-enum { LIGHT_LOG_MEMORY = RL_NUM_REASONS, LIGHT_LOG_SCRAP, LIGHT_LOG_COUNT };
-_Static_assert (LIGHT_LOG_COUNT <= 32, "one bit of s_logged for each line");
+// the lines printed besides the reasons, numbered after the reasons
+enum { LIGHT_LOG_MEMORY = RL_NUM_REASONS, LIGHT_LOG_SCRAP };
 
 static rlight_t		*s_lights;		// the lights kept for the next RenderFrame; a refused light is not among them
 static int			s_num_lights;
@@ -48,14 +47,12 @@ static int			s_lights_room;
 static int			*s_keys;
 static int			s_num_keys;
 static int			s_keys_room;
-static unsigned		s_logged;		// the lines already printed
 
-// prints a line, the first time only: line which (a reason, or LIGHT_LOG_*), about the light at index (-1: no light)
+// prints line which (a reason, or LIGHT_LOG_*) about the light at index (-1: no light), once until the renderer shuts down
 static void Light_Print (int which, int index, const char *why)
 {
-	if (s_logged & (1u << which))
+	if (!KPLog_Once (LO_RUN, "lights", which))
 		return;
-	s_logged |= 1u << which;
 	if (index < 0)
 		RLOGF (LA_RENDER, LL_DEBUG, "lights: %s\n", why);
 	else
@@ -147,5 +144,4 @@ void RL_Shutdown (void)
 	free (s_keys);
 	s_keys = NULL;
 	s_keys_room = 0;
-	s_logged = 0;
 }

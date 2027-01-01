@@ -492,7 +492,7 @@ SV_DeltaBaseHeld
 
 The shared ring still holds the entity states of the frame a client would be sent a delta from: no more states were put
 in it since that frame began than it holds. The ring position wraps, so the states are counted (svs.entities_made).
-When it does not, the console says so once a connection (a client can bring it about by acknowledging a frame it was
+When it does not, a line is printed once a connection (a client can bring it about by acknowledging a frame it was
 never sent).
 ==================
 */

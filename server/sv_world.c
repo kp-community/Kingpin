@@ -59,8 +59,6 @@ edict_t	**area_list;
 int		area_count, area_maxcount;
 int		area_type;
 
-static qboolean	sv_hull_reported[MAX_EDICTS];	// entities SV_HullForEntity has reported on this map
-
 
 // ClearLink is used for new headnodes
 void ClearLink (link_t *l)
@@ -138,7 +136,7 @@ void SV_ClearWorld (void)
 {
 	memset (sv_areanodes, 0, sizeof(sv_areanodes));
 	sv_numareanodes = 0;
-	memset (sv_hull_reported, 0, sizeof(sv_hull_reported));
+	KPLog_OnceClear (LO_SERVER_LEVEL);
 	SV_CreateAreaNode (0, sv.models[1]->mins, sv.models[1]->maxs);
 	SV_AntilagClear ();
 	SV_EntityShapesClear ();
@@ -541,12 +539,10 @@ qboolean SV_HullForEntity (edict_t *ent, int *headnode)
 		{
 			int		n = NUM_FOR_EDICT (ent);
 
-			if (n >= 0 && n < MAX_EDICTS && !sv_hull_reported[n])
-			{
-				sv_hull_reported[n] = true;
-				Com_Printf ("WARNING: entity %i is SOLID_BSP, but model index %i is not a brush model: not solid\n",
-					n, ent->s.modelindex);
-			}
+			if (n >= 0 && n < MAX_EDICTS)
+				Com_PrintfOnce (LO_SERVER_LEVEL, "sv.hull", n,
+					"WARNING: entity %i is SOLID_BSP, but model index %i is not a brush model: not solid\n", n,
+					ent->s.modelindex);
 			return false;
 		}
 

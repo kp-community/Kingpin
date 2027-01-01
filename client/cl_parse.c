@@ -151,7 +151,7 @@ cvar_t		*net_compress;		// community patch name: 0 = no "cmp=1" in the connect s
 static xdl_t		dl_xdl;			// the kpded2 transfer of the current file
 static dls_ctl_t	dl_ctl;			// request pacing
 static int			dl_lastok;		// "\x7Fp dlr" flags bit 0: the server takes a request for the last chunk while others are outstanding
-static qboolean		dl_cpacket_seen;	// a compressed packet arrived in this connection (said once on the console)
+static qboolean		dl_cpacket_seen;	// a compressed packet arrived in this connection (printed once on the console)
 
 void CL_DownloadNewConnection (void)
 {
@@ -541,7 +541,7 @@ static qboolean CL_DownloadBudget (int now, int bytes)
 	return DLS_BucketTake (&dl_bucket, now, bytes) != 0;
 }
 
-/* packets per second while downloading (download_pps, made valid; a bad value is said once) */
+/* packets per second while downloading (download_pps, made valid; each new bad value is printed once) */
 static int CL_DownloadPps (void)
 {
 	static float	warned = -1;
@@ -994,7 +994,7 @@ void CL_ParseXDownload (void)
 			return;
 		}
 		xdl_start_ms = Sys_Milliseconds ();
-		// the in-game check of this feature: this line says the kpded2 transfer (and its compression) is in use
+		// the in-game check of this feature: this line prints that the kpded2 transfer (and its compression) is in use
 		if (dl_xdl.compressed)
 			Com_Printf ("kpded2 download: %s, %i KB, compressed to %i KB%s\n", cls.downloadname, (dl_xdl.file_size + 1023) / 1024,
 				(dl_xdl.stream_len + 1023) / 1024, dl_xdl.offset ? va (", resumed at %i KB", dl_xdl.offset / 1024) : "");

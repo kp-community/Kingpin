@@ -1186,9 +1186,9 @@ static void Mod_FineLightmapFaces (const byte *lump, r_logmap_t *m)
 =================
 Mod_FineLightmaps
 
-The faces given their fine lightmaps (Mod_LoadFaces, after Mod_BuildFaces; Mod_FineLightmapBytes reserved their axes),
-or, with off (why they are not used), only that said. What became of them goes to the developer log and the map's wide
-event; a map without the lump says nothing.
+The faces given their fine lightmaps (Mod_LoadFaces, after Mod_BuildFaces; Mod_FineLightmapBytes reserved their axes);
+with off (why they are not used) they are given none. What became of them goes to the developer log and the map's wide
+event; a map without the lump prints nothing.
 =================
 */
 static void Mod_FineLightmaps (rbsp_t *map, const char *off)
@@ -1586,7 +1586,7 @@ static long long Mod_MapBytes (const rbsp_t *map, int depth, int *skyverts)
 =================
 Mod_LogBspx
 
-The BSPX directory some compilers write after the lumps, listed: the developer log says what is there. The lumps the
+The BSPX directory some compilers write after the lumps, listed in the developer log. The lumps the
 renderer reads are read by their own functions; a damaged directory refuses nothing.
 =================
 */
@@ -1827,7 +1827,7 @@ The images a model's resolved properties name, in the order the loader has alway
 2. the metallicRoughness images of the materials with specular = 1 (data textures, whatever the skin is);
 3. the model's own skins (the file's skin names; MD2: it_skin, MDX: it_sprite = the derived `skins` upload rule);
 4. skin = PATH: the file, else the embedded image. A material left with no image goes back to skin = engine; when none of the
-   materials that asked for an own skin has one, the console says so once.
+   materials that asked for an own skin has one, that is printed once.
 =================
 */
 static void Mod_PropsReport (const char *msg)
@@ -2201,7 +2201,7 @@ void Mod_PropsImages (model_t *mod, rmodel_t *rm, const byte *glb)
 	gl_embed_t	opt;
 	char		imgname[MAX_QPATH], skinname[MAX_SKINNAME + 1];
 	static int	imgcount, mrcount;
-	int			i, m, asked = 0, found = 0, md3_said = 0;
+	int			i, m, asked = 0, found = 0, md3_printed = 0;
 
 	mod_pbr_errors = 0;
 	if (rm->gltf && rm->num_materials > 0 && glb)
@@ -2215,14 +2215,14 @@ void Mod_PropsImages (model_t *mod, rmodel_t *rm, const byte *glb)
 				continue;
 			if (rm->num_skinnames != 0 && mp->skin == RMP_SKIN_ENGINE)
 			{
-				// the engine's skin wins; an existing shader image that is not drawn is said once
+				// the engine's skin wins; a line is printed once for an existing shader image that is not drawn
 				const char	*sp = rm->materials[rm->meshes[m].material - 1].src_path[RM_TEX_BASE];
 
-				if (rm->md3 && !md3_said && sp[0] && ri.FS_LoadFile ((char *)sp, NULL) > 0)
+				if (rm->md3 && !md3_printed && sp[0] && ri.FS_LoadFile ((char *)sp, NULL) > 0)
 				{
 					R_Printf (PRINT_ALL, "Mod_ForName: %s: its MD3 shader image %s is not drawn: the original names a skin, which is (write `skin = embedded` in %s.props to draw the MD3's own)\n",
 						mod->name, sp, mod->name);
-					md3_said = 1;
+					md3_printed = 1;
 				}
 				continue;
 			}
@@ -2727,6 +2727,7 @@ void R_BeginRegistration (char *mapName)
 
 	// every model goes, the old world included, so the world is always the first slot
 	Mod_FreeAll ();
+	KPLog_OnceClear (LO_CLIENT_LEVEL);
 	r_worldmodel = NULL;
 	GL_ImageAsyncRegistering (true);
 

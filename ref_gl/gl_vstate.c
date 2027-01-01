@@ -356,10 +356,6 @@ static void Audit_NoBracket (void)
 
 #else
 
-#define AUDIT_MAX_LINES				4096	// distinct lines remembered; past that every line is written
-
-static unsigned audit_seen[AUDIT_MAX_LINES];	// hashes of the lines written so far (0: free slot)
-
 static unsigned Audit_Hash (unsigned h, const char *s)
 {
 	for (; *s; s++)
@@ -367,30 +363,15 @@ static unsigned Audit_Hash (unsigned h, const char *s)
 	return (h ^ 0xff) * 16777619u;
 }
 
-// true the first time where and subject come together: each difference is written once, not at every draw
-static qboolean Audit_FirstTime (const char *where, const char *subject)
+// 1 the first time where and subject come together, so each difference is printed once and not at every draw
+static int Audit_Once (const char *where, const char *subject)
 {
-	unsigned h = Audit_Hash (Audit_Hash (2166136261u, where), subject);
-	unsigned i, n;
-
-	if (!h)
-		h = 1;
-	for (i = h % AUDIT_MAX_LINES, n = 0; n < AUDIT_MAX_LINES; i = (i + 1) % AUDIT_MAX_LINES, n++)
-	{
-		if (audit_seen[i] == h)
-			return false;
-		if (!audit_seen[i])
-		{
-			audit_seen[i] = h;
-			return true;
-		}
-	}
-	return true;
+	return KPLog_Once (LO_RUN, "gl.audit", Audit_Hash (Audit_Hash (2166136261u, where), subject));
 }
 
-static void Audit_Say (const char *where, const char *subject, const char *text)
+static void Audit_Print (const char *where, const char *subject, const char *text)
 {
-	if (Audit_FirstTime (where, subject))
+	if (Audit_Once (where, subject))
 		ri.Con_Printf (PRINT_ALL, "gl audit: %s: %s\n", where, text);
 }
 
@@ -401,7 +382,7 @@ static void Audit_Int (const char *where, const char *state, int actual, int exp
 	if (actual == expected)
 		return;
 	Com_sprintf (text, sizeof (text), "%s is %i, the cache says %i", state, actual, expected);
-	Audit_Say (where, state, text);
+	Audit_Print (where, state, text);
 }
 
 // equal, allowing for the driver's products differing from ours in the last bits
@@ -417,7 +398,7 @@ static void Audit_Float (const char *where, const char *state, float actual, flo
 	if (Audit_Near (actual, expected))
 		return;
 	Com_sprintf (text, sizeof (text), "%s is %g, the cache says %g", state, actual, expected);
-	Audit_Say (where, state, text);
+	Audit_Print (where, state, text);
 }
 
 static int Audit_GetInt (GLenum pname)
@@ -553,7 +534,7 @@ static void Audit_Matrix (const char *where, const char *state, GLenum pname, co
 		if (Audit_Near (m[i], cached[i]))
 			continue;
 		Com_sprintf (text, sizeof (text), "%s[%i] is %g, the cache says %g", state, i, m[i], cached[i]);
-		Audit_Say (where, state, text);
+		Audit_Print (where, state, text);
 		return;
 	}
 }
@@ -591,13 +572,13 @@ static void Audit_Fog (const char *where)
 	if (gl_on == block_on)
 		return;
 	Com_sprintf (text, sizeof (text), "fog is %s, the frame block says %s", gl_on ? "on" : "off", block_on ? "on" : "off");
-	Audit_Say (where, "fog", text);
+	Audit_Print (where, "fog", text);
 }
 
 void GLV_Audit (const char *where)
 {
 	if (!GLQ_IsEmpty ())
-		Audit_Say (where, "the quad queue", "quads still queued at a draw");
+		Audit_Print (where, "the quad queue", "quads still queued at a draw");
 	Audit_Objects (where);
 	Audit_Textures (where);
 	Audit_Target (where);
@@ -611,7 +592,7 @@ void GLV_Audit (const char *where)
 
 void GLV_LegacyCheck (const char *entry)
 {
-	if (!legacy_depth && Audit_FirstTime (entry, ""))
+	if (!legacy_depth && Audit_Once (entry, ""))
 		ri.Con_Printf (PRINT_ALL, "gl audit: %s outside a legacy bracket\n", entry);
 }
 
@@ -690,7 +671,7 @@ static void Audit_BracketEnd (const char *where)
 
 static void Audit_NoBracket (void)
 {
-	Audit_Say ("GLV_LegacyEnd", "", "no bracket is open");
+	Audit_Print ("GLV_LegacyEnd", "", "no bracket is open");
 }
 
 #endif

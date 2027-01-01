@@ -2617,7 +2617,7 @@ typedef struct
 
 static joinserver_t	js_servers[MAX_LOCAL_SERVERS];
 static int			js_seq;
-static int			js_full_said;
+static int			js_full_printed;
 static char			js_rowtext[JS_MAX_ROWS][SRVL_ROW_SIZE + 24];
 static srvl_layout_t	js_layout;		// the row layout: width and columns that fit between the plaque and the screen edge
 static int			js_nrows;		// rows that fit on this screen
@@ -2772,10 +2772,10 @@ void M_AddToServerList (netadr_t adr, char *info, int ping, const char *gametype
 		SRVL_SplitInfo (s.info, name, sizeof(name), NULL, 0, &num, &max);
 		if (num <= 0 || JS_Compare (&s, &js_servers[i]) > 0)
 		{
-			if (!js_full_said)
+			if (!js_full_printed)
 			{
 				Com_Printf ("server list full (%i servers); servers with fewer players are not shown\n", MAX_LOCAL_SERVERS);
-				js_full_said = 1;
+				js_full_printed = 1;
 			}
 			return;
 		}
@@ -2844,7 +2844,7 @@ void SearchLocalGames( void )
 
 	m_num_servers = 0;
 	js_seq = 0;
-	js_full_said = 0;
+	js_full_printed = 0;
 	JS_Rebuild (false);
 
 	{

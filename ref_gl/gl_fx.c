@@ -471,7 +471,7 @@ static int		fx_prog_tint[4], fx_prog_fogon[4], fx_prog_tex[4], fx_prog_depth[4],
 /*
  * The scene depth for soft effects. Once per frame, before the first effect path draws, when an effect of the install has `soft`:
  * glBlitFramebuffer of the view rectangle's depth from the window (multisampled or not) into a depth texture of an FBO. If the blit
- * is refused (GL error), soft effects are drawn hard and the console says so once. While gl_ztrick is set there is no copy and soft
+ * is refused (GL error), soft effects are drawn hard and that is printed once. While gl_ztrick is set there is no copy and soft
  * effects are drawn hard: eyez expects the depth range 0..1, which R_Clear then halves and reverses.
  */
 static int		fx_soft_state;			// 0 not tried, 1 ready, -1 not available
@@ -479,7 +479,6 @@ static GLuint	fx_soft_fbo, fx_soft_tex;
 static int		fx_soft_w, fx_soft_h;
 static int		fx_soft_frame = -1;		// r_framecount of the last copy
 static int		fx_soft_valid;			// this frame's copy is usable
-static int		fx_soft_ztrick_said;
 static float	fx_soft_vp[4];
 
 static void FX_SoftInit (void)
@@ -500,9 +499,8 @@ void FX_SoftCopy (void)
 	fx_soft_valid = 0;
 	if (gl_ztrick->value)
 	{
-		if (!fx_soft_ztrick_said)
+		if (KPLog_Once (LO_RUN, "fx.soft.ztrick", 0))
 			ri.Con_Printf (PRINT_ALL, "soft effects: drawn hard while gl_ztrick is set\n");
-		fx_soft_ztrick_said = 1;
 		return;
 	}
 	if (!fx_soft_state)

@@ -37,34 +37,23 @@ static int				svk_sizes[RT_NUM];
 // its entity's direction, shape, layout number and light number
 static qboolean			svk_entity_fields;
 
-// what a result of the level has told the console so far: each is said once a level
+// the lines printed once a level: each is KPLog_Once's index under the key "sv.kpnp"
 enum
 {
-	SVK_TOLD_TICK_RANGE = 1,
-	SVK_TOLD_TICK_NOMEM = 2,
-	SVK_TOLD_TICK_BUG = 4,
-	SVK_TOLD_SNAP_RANGE = 8,
-	SVK_TOLD_SNAP_NOMEM = 16,
-	SVK_TOLD_SNAP_BUG = 32,
-	SVK_TOLD_STRING = 64,
-	SVK_TOLD_LAYOUT = 128,
-	SVK_TOLD_LIGHT = 256,
-	SVK_TOLD_INDEX = 512
+	SVK_ONCE_TICK_RANGE,
+	SVK_ONCE_TICK_NOMEM,
+	SVK_ONCE_TICK_BUG,
+	SVK_ONCE_SNAP_RANGE,
+	SVK_ONCE_SNAP_NOMEM,
+	SVK_ONCE_SNAP_BUG,
+	SVK_ONCE_STRING,
+	SVK_ONCE_LAYOUT,
+	SVK_ONCE_LIGHT,
+	SVK_ONCE_INDEX
 };
-static unsigned			svk_told;
 
-// true the first time in a level that what is told
-static qboolean SVK_FirstTime (unsigned what)
-{
-	if (svk_told & what)
-		return false;
-	svk_told |= what;
-	return true;
-}
-
-// says that who (an entity, a player) named a model or a sound outside the level's tables; callers print it once a
-// level
-static void SVK_TellIndex (const char *who)
+// prints that who (an entity, a player) named a model or a sound outside the level's tables
+static void SVK_PrintBadIndex (const char *who)
 {
 	Com_Printf ("KPNP: %s names a model or a sound outside the level's tables: KPNP clients are sent none in its "
 		"place\n", who);
@@ -208,9 +197,9 @@ static void SVK_DeclareLayouts (kpnp_server *svk, int *count)
 		r = SVK_SetValue (svk, table, layout, text);
 		if (r == KPNP_OK)
 			(*count)++;
-		else if (SVK_FirstTime (SVK_TOLD_LAYOUT))
-			Com_Printf ("KPNP: entry %i of %s could not be set (%d): KPNP clients draw it as no layout\n", layout,
-				table->name, r);
+		else
+			Com_PrintfOnce (LO_SERVER_LEVEL, "sv.kpnp", SVK_ONCE_LAYOUT,
+				"KPNP: entry %i of %s could not be set (%d): KPNP clients draw it as no layout\n", layout, table->name, r);
 	}
 }
 
@@ -238,9 +227,9 @@ static void SVK_DeclareLights (kpnp_server *svk, int *count)
 			kpnp_span_of (text, (size_t)length));
 		if (r == KPNP_OK)
 			(*count)++;
-		else if (SVK_FirstTime (SVK_TOLD_LIGHT))
-			Com_Printf ("KPNP: entry %i of %s could not be set (%d): KPNP clients show no lights for it\n", light,
-				table->name, r);
+		else
+			Com_PrintfOnce (LO_SERVER_LEVEL, "sv.kpnp", SVK_ONCE_LIGHT,
+				"KPNP: entry %i of %s could not be set (%d): KPNP clients show no lights for it\n", light, table->name, r);
 	}
 	Z_Free (text);
 }
@@ -255,8 +244,9 @@ static kpnp_result SVK_DeclareBaselines (kpnp_server *svk, int *count)
 	{
 		if (!SVK_HasBaseline (&sv.baselines[e]))
 			continue;
-		if (MSG_KpnpEntityRow (&row, &sv.baselines[e], svk_sizes) && SVK_FirstTime (SVK_TOLD_INDEX))
-			SVK_TellIndex (va ("entity %d", e));
+		if (MSG_KpnpEntityRow (&row, &sv.baselines[e], svk_sizes)
+			&& KPLog_Once (LO_SERVER_LEVEL, "sv.kpnp", SVK_ONCE_INDEX))
+			SVK_PrintBadIndex (va ("entity %d", e));
 		r = kpnp_server_baseline (svk, kpnp_entity_of ((uint32_t)e), kpnp_class_id_of (MSGK_ENTITY), &row);
 		if (r != KPNP_OK)
 			return r;
@@ -348,7 +338,6 @@ kpnp_result SV_KpnpDeclare (kpnp_server *svk, msgk_level_log_t *decl)
 	kpnp_result				r;
 
 	svk_last_tick = -1;
-	svk_told = 0;
 	memset (svk_class_of, 0, sizeof(svk_class_of));
 	memset (svk_afresh, 0, sizeof(svk_afresh));
 	svk_packed = 0;
@@ -392,8 +381,9 @@ kpnp_result SV_KpnpSetEntry (kpnp_server *svk, restable_t t, int index)
 	if (!table)
 		return KPNP_EMPTY;
 	r = SVK_SetValue (svk, table, index, SV_TableName (t, index));
-	if (r != KPNP_OK && r != KPNP_EMPTY && SVK_FirstTime (SVK_TOLD_STRING))
-		Com_Printf ("KPNP: entry %i of %s could not be set (%d): KPNP clients do not have it\n", index, table->name, r);
+	if (r != KPNP_OK && r != KPNP_EMPTY)
+		Com_PrintfOnce (LO_SERVER_LEVEL, "sv.kpnp", SVK_ONCE_STRING,
+			"KPNP: entry %i of %s could not be set (%d): KPNP clients do not have it\n", index, table->name, r);
 	return r;
 }
 
@@ -402,8 +392,9 @@ kpnp_result SV_KpnpSetConfigstring (kpnp_server *svk, int index)
 	kpnp_result	r;
 
 	r = SVK_SetEntry (svk, MSG_KpnpEntryOf (index));
-	if (r != KPNP_OK && r != KPNP_EMPTY && SVK_FirstTime (SVK_TOLD_STRING))
-		Com_Printf ("KPNP: configuration string %i could not be set (%d): KPNP clients do not have it\n", index, r);
+	if (r != KPNP_OK && r != KPNP_EMPTY)
+		Com_PrintfOnce (LO_SERVER_LEVEL, "sv.kpnp", SVK_ONCE_STRING,
+			"KPNP: configuration string %i could not be set (%d): KPNP clients do not have it\n", index, r);
 	return r;
 }
 
@@ -424,8 +415,8 @@ static void SVK_StageEntity (int e, const edict_t *ent)
 	float		angles[2];
 	qboolean	set;
 
-	if (MSG_KpnpEntityRow (&svk_world[e], &ent->s, svk_sizes) && SVK_FirstTime (SVK_TOLD_INDEX))
-		SVK_TellIndex (va ("entity %d", e));
+	if (MSG_KpnpEntityRow (&svk_world[e], &ent->s, svk_sizes) && KPLog_Once (LO_SERVER_LEVEL, "sv.kpnp", SVK_ONCE_INDEX))
+		SVK_PrintBadIndex (va ("entity %d", e));
 	if (!svk_entity_fields)
 		return;
 	set = SV_EntityDirection (e, angles);
@@ -485,16 +476,16 @@ static void SVK_TickResult (kpnp_result r)
 	case KPNP_OK:
 		break;
 	case KPNP_E_RANGE:
-		if (SVK_FirstTime (SVK_TOLD_TICK_RANGE))
-			Com_Printf ("KPNP: an entity holds a value that cannot be sent: no new snapshot goes out while it does\n");
+		Com_PrintfOnce (LO_SERVER_LEVEL, "sv.kpnp", SVK_ONCE_TICK_RANGE,
+			"KPNP: an entity holds a value that cannot be sent: no new snapshot goes out while it does\n");
 		break;
 	case KPNP_E_NOMEM:
-		if (SVK_FirstTime (SVK_TOLD_TICK_NOMEM))
-			Com_Printf ("KPNP: the tick store budget is too small for this level\n");
+		Com_PrintfOnce (LO_SERVER_LEVEL, "sv.kpnp", SVK_ONCE_TICK_NOMEM,
+			"KPNP: the tick store budget is too small for this level\n");
 		break;
 	default:
-		if (SVK_FirstTime (SVK_TOLD_TICK_BUG))
-			Com_Printf ("KPNP: the tick of frame %i was refused (%d)\n", sv.framenum, r);
+		Com_PrintfOnce (LO_SERVER_LEVEL, "sv.kpnp", SVK_ONCE_TICK_BUG, "KPNP: the tick of frame %i was refused (%d)\n",
+			sv.framenum, r);
 		break;
 	}
 }
@@ -551,17 +542,16 @@ static void SVK_SnapshotResult (kpnp_result r, const client_t *cl)
 	case KPNP_E_BUFFER:
 		break;
 	case KPNP_E_NOMEM:
-		if (SVK_FirstTime (SVK_TOLD_SNAP_NOMEM))
+		if (KPLog_Once (LO_SERVER_LEVEL, "sv.kpnp", SVK_ONCE_SNAP_NOMEM))
 			Com_DPrintf ("KPNP: the tick store budget is too small for the snapshot of %s\n", cl->name);
 		break;
 	case KPNP_E_RANGE:
-		if (SVK_FirstTime (SVK_TOLD_SNAP_RANGE))
-			Com_Printf ("KPNP: the state of %s holds a value that KPNP cannot send: it gets no snapshot while it does\n",
-				cl->name);
+		Com_PrintfOnce (LO_SERVER_LEVEL, "sv.kpnp", SVK_ONCE_SNAP_RANGE,
+			"KPNP: the state of %s holds a value that KPNP cannot send: it gets no snapshot while it does\n", cl->name);
 		break;
 	default:
-		if (SVK_FirstTime (SVK_TOLD_SNAP_BUG))
-			Com_Printf ("KPNP: the snapshot of %s was refused (%d)\n", cl->name, r);
+		Com_PrintfOnce (LO_SERVER_LEVEL, "sv.kpnp", SVK_ONCE_SNAP_BUG, "KPNP: the snapshot of %s was refused (%d)\n",
+			cl->name, r);
 		break;
 	}
 }
@@ -570,8 +560,9 @@ static void SVK_SnapshotResult (kpnp_result r, const client_t *cl)
 // input_applied is (the words as the frame's movement type reads them); the slot is read, never written
 static void SVK_PlayerRow (const client_t *cl, const client_frame_t *frame, msgk_player_t *player)
 {
-	if (MSG_KpnpPlayerRow (player, &frame->ps, &frame->pmw, svk_sizes) && SVK_FirstTime (SVK_TOLD_INDEX))
-		SVK_TellIndex (va ("the player %s", cl->name));
+	if (MSG_KpnpPlayerRow (player, &frame->ps, &frame->pmw, svk_sizes)
+		&& KPLog_Once (LO_SERVER_LEVEL, "sv.kpnp", SVK_ONCE_INDEX))
+		SVK_PrintBadIndex (va ("the player %s", cl->name));
 	memcpy (player->movevalues, cl->movevalues, sizeof(player->movevalues));
 	Movelevel_StateWords (&cl->movestate, frame->ps.pmove.pm_type, player->movestate);
 }

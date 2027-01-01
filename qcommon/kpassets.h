@@ -140,7 +140,7 @@ See the GNU General Public License for more details.
  * absolute path) is at most 117 characters (MAX_OSPATH - 11) for a folder, as the game's own folders are, and at most 127
  * (MAX_OSPATH - 1) for a pack; a longer one is refused with one line that gives it, its length and the limit. A file of an
  * inserted folder is found by any name the game allows (63 characters), whatever the folder's length. The pack is refused when it is
- * not a pack file upstream accepts (the line says why), the folder when it does not exist or is not a folder.
+ * not a pack file upstream accepts (prints why), the folder when it does not exist or is not a folder.
  *
  * Order: the registrations' AssetSourcesAssembling calls in the order they registered (the order of the outside
  * folders in the build input), each seeing the list as the calls before it left it; the last writer wins. Lookups ask

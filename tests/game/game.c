@@ -2773,7 +2773,7 @@ static qboolean Trigger_InBox (edict_t *ent, const edict_t *trigger)
 }
 
 // `VERB TRIGGER PLAYER` when a test's answer became true, `unVERB TRIGGER PLAYER` when it became false
-static void Trigger_Say (const char *verb, int trigger, int player, int was, int now)
+static void Trigger_Print (const char *verb, int trigger, int player, int was, int now)
 {
 	if (was != now)
 		(gi.dprintf) ("%s%s %d %d\n", now ? "" : "un", verb, trigger, player);
@@ -2796,8 +2796,8 @@ static void Scene_Triggers (void)
 			now = Trigger_InBox (&edicts[p], &edicts[t]);
 			if (now && entity_table && entity_table->ShapeTouching (p, t, &touching) == KP_ENTITY_OK && touching)
 				now |= 2;
-			Trigger_Say ("touchbox", t, p, watched[w].in[p] & 1, now & 1);
-			Trigger_Say ("touch", t, p, watched[w].in[p] >> 1, now >> 1);
+			Trigger_Print ("touchbox", t, p, watched[w].in[p] & 1, now & 1);
+			Trigger_Print ("touch", t, p, watched[w].in[p] >> 1, now >> 1);
 			watched[w].in[p] = (byte)now;
 		}
 	}

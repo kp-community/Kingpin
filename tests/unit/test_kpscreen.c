@@ -752,7 +752,7 @@ static void test_changes_during_calls (void)
 	TEST_CHECK (strcmp (ev_log, "ap107.0 ac107 ") == 0);
 	TEST_CHECK (KP_ScreenLayerDepth () == 0);
 
-	// a layer that pushes itself again whenever it is popped: the clear ends, and says so
+	// a layer that pushes itself again whenever it is popped: the clear ends, and a line is printed
 	ev_log[0] = 0;
 	fake_log[0] = 0;
 	l.KeyPressed = Pressed;
@@ -917,7 +917,7 @@ static void test_push_during_calls (void)
 	KP_ScreenLayerRemove (x);
 	KP_ScreenLayerRemove (r);
 
-	// a layer that pushes itself again whenever it is popped: bringing a layer under it up ends, says so, refuses
+	// a layer that pushes itself again whenever it is popped: bringing a layer under it up ends, a line is printed, and it is refused
 	Start ();
 	l = full;
 	l.LayerPopped = Popped_Pushes_Self_Always;

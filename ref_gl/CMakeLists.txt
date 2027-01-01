@@ -48,6 +48,8 @@ set(REF_GL_SOURCES
 	../qcommon/bsplump.c
 	# the X.frames parser (qcommon/kpframes.c), which the engine compiles too
 	../qcommon/kpframes.c
+	# the keys of the lines printed once (qcommon/kplogonce.c), which the engine compiles too; each keeps its own keys
+	../qcommon/kplogonce.c
 	)
 
 add_library(ref_gl SHARED ${REF_GL_SOURCES})

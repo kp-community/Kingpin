@@ -176,7 +176,6 @@ typedef enum
 static rwcollect_t	rw_active;			// the traversal whose buckets and deferred list are filling
 static int			rw_maxbuckets;		// the buckets of a set: one for each surface the buckets can take
 static unsigned		rw_hashshift, rw_hashmask;	// the sets' hash tables: 32 - the bits of a slot number, and the slots - 1
-static qboolean		rw_reported;		// a table of the map was found too small: reported once per map
 static int			wl_on;				// the style buckets collect this traversal
 
 typedef struct
@@ -329,13 +328,12 @@ static void WL_Free (void)
 	rw_var[RW_PROG_STYLES].uniform_ent = rw_var[RW_PROG_PROPS].uniform_ent = NULL;
 }
 
-// a table or stream of the map is too small for what a frame asks of it: logged once per map, and what did not fit
-// is drawn another way or not at all
+// a table or stream of the map is too small for what a frame asks of it: logged once per map; what did not fit is
+// drawn another way or not at all
 static void RW_Report (const char *table)
 {
-	if (rw_reported)
+	if (!KPLog_Once (LO_CLIENT_LEVEL, "world.table.full", 0))
 		return;
-	rw_reported = true;
 	RLOG (LA_MAP, LL_WARN, "world.table.full", "map=%s table=%s", KPLOG_RQ (rw_model ? rw_model->name : ""), table);
 }
 
@@ -877,7 +875,7 @@ static void RW_MakeStreams (const rwsizes_t *sizes)
 		Mod_NoMemory ();
 }
 
-// the world's buffers for model m; with none the world is not drawn, and the map load says why. The streams are made
+// the world's buffers for model m; with none the world is not drawn and the reason is logged. The streams are made
 // first: warped faces and the sky are drawn from them either way
 void RW_Build (model_t *m)
 {
@@ -888,7 +886,6 @@ void RW_Build (model_t *m)
 	const char	*why = NULL;
 
 	RW_Free ();
-	rw_reported = false;
 	rw_surfaces = m->surfaces;
 	rw_model = m;
 	total = RW_CountVertices (m, count, &sizes);

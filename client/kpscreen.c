@@ -603,7 +603,7 @@ static qboolean PopDownTo (const registrant_t *r, qboolean keep_game)
 	}
 }
 
-// whether the flags are refused for the registrant: the line says why. Upstream's own layers (the menus) alone may
+// whether the flags are refused for the registrant: prints why. Upstream's own layers (the menus) alone may
 // have no pointer mode, which leaves the mouse as the game has it under a menu
 static qboolean FlagsRefused (const registrant_t *r, int flags)
 {
@@ -640,7 +640,7 @@ static qboolean KindRefused (const registrant_t *r, int flags)
 	return true;
 }
 
-// whether a push of the registrant with these flags is refused: the line says why
+// whether a push of the registrant with these flags is refused: prints why
 static qboolean PushRefused (const registrant_t *r, int handle, int flags)
 {
 	if (!r)
@@ -656,7 +656,7 @@ static qboolean PushRefused (const registrant_t *r, int handle, int flags)
 	return FlagsRefused (r, flags) || KindRefused (r, flags);
 }
 
-// whether the stack has no place for one more layer: the line says so
+// whether the stack has no place for one more layer; a line is printed when it has none
 static qboolean StackFull (void)
 {
 	if (depth < MAX_STACK)
@@ -1009,7 +1009,7 @@ static int FindControl (int handle)
 	return -1;
 }
 
-// whether the size of a menu entry or control registration is refused: the line says so
+// whether the size of a menu entry or control registration is refused; a line is printed when it is
 static qboolean RegistrationSizeRefused (const char *what, int size, int end, int full)
 {
 	if (size >= end && size <= full)
@@ -1078,7 +1078,7 @@ static const char *CommandProblem (const char *command, char *name)
 	return NULL;
 }
 
-// whether the entry is refused: the line says why
+// whether the entry is refused: prints why
 static qboolean EntryRefused (const kpmenuentry_t *entry)
 {
 	registrant_t	*l;
@@ -1129,7 +1129,7 @@ void KP_MenuEntryRemove (int handle)
 		DropEntry (i);
 }
 
-// whether the control is refused: the line says why, with the command up to 40 characters and no further than its first
+// whether the control is refused: prints why, with the command up to 40 characters and no further than its first
 // unprintable one (the module's string may hold anything), and "..." where it stops short
 static qboolean ControlRefused (const kpcontrol_t *control)
 {

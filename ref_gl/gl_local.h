@@ -712,7 +712,7 @@ void	Draw_StretchRaw (int x, int y, int w, int h, int cols, int rows, byte *data
 // the scene's lights (gl_rlight.c)
 int		R_SetLights (const rlights_t *lights);	// refexport_t.SetLights
 void	RL_FrameEnd (void);		// the frame the set was given for is drawn: the set is gone
-void	RL_Shutdown (void);		// frees the set; each developer line can print once more after the next start
+void	RL_Shutdown (void);		// frees the set
 
 void	R_BeginFrame( float camera_separation );
 void	R_SwapBuffers( int );

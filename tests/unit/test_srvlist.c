@@ -40,7 +40,7 @@ static void report (void *ctx, int line, const char *msg)
 	rep.count++;
 }
 
-static int said (int i, int line, const char *part)
+static int reported (int i, int line, const char *part)
 {
 	return i < rep.count && rep.line[i] == line && strstr (rep.msg[i], part) != NULL;
 }
@@ -71,9 +71,9 @@ static void test_list_start (void)
 	int				total = 7, final = 7;
 
 	TEST_CHECK (parse ("", e, 2, &total, &final) == 0 && total == 0 && final == 0);
-	TEST_CHECK (said (0, 0, "does not start with a backslash"));
-	TEST_CHECK (parse ("ip\\1.2.3.4:5\\final\\", e, 2, &total, &final) == 0 && said (0, 0, "does not start with a backslash"));
-	TEST_CHECK (parse ("\\", e, 2, &total, &final) == 0 && said (0, 0, "does not start with a backslash"));
+	TEST_CHECK (reported (0, 0, "does not start with a backslash"));
+	TEST_CHECK (parse ("ip\\1.2.3.4:5\\final\\", e, 2, &total, &final) == 0 && reported (0, 0, "does not start with a backslash"));
+	TEST_CHECK (parse ("\\", e, 2, &total, &final) == 0 && reported (0, 0, "does not start with a backslash"));
 	TEST_CHECK (SRVL_MasterParseList (NULL, 5, e, 2, &total, &final, NULL, NULL) == 0);
 	TEST_CHECK (SRVL_MasterParseList ("\\ip\\1.2.3.4:5", 13, e, 2, NULL, NULL, NULL, NULL) == 1);	// no counters wanted, no reports wanted
 }
@@ -120,7 +120,7 @@ static void test_list_repeat (void)
 
 	n = parse ("\\ip\\1.2.3.4:5\\ip\\1.2.3.4:5\\ip\\1.2.3.4:6\\final\\", e, 4, &total, NULL);
 	TEST_CHECK (n == 2 && total == 2 && rep.count == 1);
-	TEST_CHECK (said (0, 2, "repeated address"));
+	TEST_CHECK (reported (0, 2, "repeated address"));
 }
 
 static void test_list_empty_value (void)
@@ -129,9 +129,9 @@ static void test_list_empty_value (void)
 	int				n;
 
 	n = parse ("\\ip\\\\ip\\1.2.3.4:5\\final\\", e, 4, NULL, NULL);
-	TEST_CHECK (n == 1 && rep.count == 1 && said (0, 1, "address missing or too long"));
+	TEST_CHECK (n == 1 && rep.count == 1 && reported (0, 1, "address missing or too long"));
 	n = parse ("\\ip", e, 4, NULL, NULL);
-	TEST_CHECK (n == 0 && said (0, 1, "address missing or too long"));
+	TEST_CHECK (n == 0 && reported (0, 1, "address missing or too long"));
 }
 
 static void test_list_long_value (void)
@@ -145,11 +145,11 @@ static void test_list_long_value (void)
 	big[100] = 0;
 	snprintf (reply, sizeof(reply), "\\ip\\%s\\ip\\1.2.3.4:5\\final\\", big);
 	n = parse (reply, e, 2, NULL, NULL);
-	TEST_CHECK (n == 1 && rep.count == 1 && said (0, 1, "address missing or too long"));
+	TEST_CHECK (n == 1 && rep.count == 1 && reported (0, 1, "address missing or too long"));
 	TEST_CHECK (!strcmp (e[0].text, "1.2.3.4:5"));
 	big[72] = 0;
 	snprintf (reply, sizeof(reply), "\\ip\\%s\\final\\", big);
-	TEST_CHECK (parse (reply, e, 2, NULL, NULL) == 0 && said (0, 1, "address missing or too long"));
+	TEST_CHECK (parse (reply, e, 2, NULL, NULL) == 0 && reported (0, 1, "address missing or too long"));
 }
 
 // an address that does not fit an entry is refused, and nothing is written past the entry (the canary after it is the proof)
@@ -174,7 +174,7 @@ static void test_list_long_address (void)
 		TEST_CHECK ((int)strlen (addr) == sizes[i]);
 		snprintf (reply, sizeof(reply), "\\ip\\%s\\final\\", addr);
 		n = parse (reply, out.e, 1, NULL, NULL);
-		TEST_CHECK (n == 0 && rep.count == 1 && said (0, 1, "address missing or too long"));
+		TEST_CHECK (n == 0 && rep.count == 1 && reported (0, 1, "address missing or too long"));
 		for (j = 0 ; j < (int)sizeof(out.after) ; j++)
 			TEST_CHECK (out.after[j] == 0x5A);
 		TEST_MSG ("%d characters", sizes[i]);
@@ -192,9 +192,9 @@ static void test_list_ipv4_only (void)
 	n = parse (reply, e, 4, NULL, NULL);
 	TEST_CHECK (n == 1 && !strcmp (e[0].text, "1.2.3.4:31500") && e[0].line == 2);
 	TEST_CHECK (rep.count == 3);
-	TEST_CHECK (said (0, 1, "a host name, not an IPv4 address"));
-	TEST_CHECK (said (1, 3, "a host name, not an IPv4 address"));
-	TEST_CHECK (said (2, 4, "a host name, not an IPv4 address"));
+	TEST_CHECK (reported (0, 1, "a host name, not an IPv4 address"));
+	TEST_CHECK (reported (1, 3, "a host name, not an IPv4 address"));
+	TEST_CHECK (reported (2, 4, "a host name, not an IPv4 address"));
 }
 
 static void test_list_key_too_long (void)
@@ -203,7 +203,7 @@ static void test_list_key_too_long (void)
 	int				n;
 
 	n = parse ("\\ip\\1.2.3.4:5\\abcdefghijklmnopqrstuvwx\\1\\ip\\5.6.7.8:9\\final\\", e, 2, NULL, NULL);
-	TEST_CHECK (n == 1 && rep.count == 1 && said (0, 2, "key too long"));
+	TEST_CHECK (n == 1 && rep.count == 1 && reported (0, 2, "key too long"));
 }
 
 // the shapes of an IPv4 address and a port, one entry each
@@ -249,7 +249,7 @@ static void test_list_ipv4_shapes (void)
 		if (!t[i].why)
 			TEST_CHECK (n == 1 && rep.count == 0 && !strcmp (e[0].text, t[i].addr));
 		else
-			TEST_CHECK (n == 0 && rep.count == 1 && said (0, 1, t[i].why));
+			TEST_CHECK (n == 0 && rep.count == 1 && reported (0, 1, t[i].why));
 		TEST_MSG ("%s", t[i].addr);
 	}
 }
@@ -263,7 +263,7 @@ static void test_list_zero_byte (void)
 	// the length is the reply's, not the text's: a zero byte ends the address it is in
 	memset (&rep, 0, sizeof(rep));
 	n = SRVL_MasterParseList (reply, (int)sizeof(reply) - 1, e, 4, NULL, NULL, report, NULL);
-	TEST_CHECK (n == 2 && rep.count == 1 && said (0, 2, "empty part in the host name"));
+	TEST_CHECK (n == 2 && rep.count == 1 && reported (0, 2, "empty part in the host name"));
 	TEST_CHECK (!strcmp (e[1].text, "9.9.9.9:9"));
 }
 
@@ -273,7 +273,7 @@ static void test_list_line_numbers (void)
 	int				n;
 
 	n = parse ("\\ip\\1.1.1.1:1\\queryid\\1.1\\ip\\bad\\ip\\2.2.2.2:2\\final\\", e, 4, NULL, NULL);
-	TEST_CHECK (n == 2 && e[0].line == 1 && e[1].line == 4 && said (0, 3, "no port"));
+	TEST_CHECK (n == 2 && e[0].line == 1 && e[1].line == 4 && reported (0, 3, "no port"));
 }
 
 // ---- SRVL_MasterChallenge ----
