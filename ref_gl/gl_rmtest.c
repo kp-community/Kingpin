@@ -789,15 +789,12 @@ static void PxSetup3D (int fog)
 	qglClear (GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 	if (fog)
 	{
-		static const float	fc[4] = { 0.45f, 0.50f, 0.60f, 1 };
+		static const float	fc[3] = { 0.45f, 0.50f, 0.60f };
 
-		qglEnable (GL_FOG);
-		qglFogi (GL_FOG_MODE, GL_EXP);
-		qglFogfv (GL_FOG_COLOR, fc);
-		qglFogf (GL_FOG_DENSITY, 0.011f);
+		GLF_SetFog (true, fc, 0.011f);
 	}
 	else
-		qglDisable (GL_FOG);
+		GLF_SetFog (false, NULL, 0);
 }
 
 static void PxCase (const tcfg_t *c, model_t *tm, int nframes, dlight_t *testdl, int fog, byte *tile)
@@ -1041,7 +1038,7 @@ static void Px_f (const char *listfile, const char *prefix, int fog, int use_glt
 
 	rm_sprite_hook = NULL;
 	qglDisable (GL_SCISSOR_TEST);
-	qglDisable (GL_FOG);
+	GLF_SetFog (false, NULL, 0);
 	PxFreeSkins ();
 	*r_directional_lighting = saved_dir; *r_lefthand = saved_left; *r_showbbox = saved_bbox; *gl_shadows = saved_shadows;
 	gl_shadowstyle->value = saved_style;
@@ -1522,7 +1519,7 @@ static void PtTile (model_t *mod, const ptile_t *t, int size, float dist, float 
 	qglDepthMask (1);
 	qglClearColor (0, 0, 0, 1);
 	qglClear (GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-	qglDisable (GL_FOG);
+	GLF_SetFog (false, NULL, 0);
 	qglEnable (GL_TEXTURE_2D);
 	currententity = &e;
 	currentmodel = mod;
