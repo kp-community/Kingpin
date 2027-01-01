@@ -285,6 +285,26 @@ def entity_parts() -> Scene:
 
 
 @scene
+def entity_part_lerp() -> Scene:
+    """Two animated figures change a model part while they step through their frames and move: the first changes its
+    second part's skin, as a damage skin does, then changes it back, and keeps blending from its last frame and
+    position over those snapshots; the second changes its second part's model, whose frames may not be the old
+    model's, and starts again from its new frame."""
+    s = new(entity_part_lerp)
+    for n, y in ((FIRST, 96), (FIRST + 1, 160)):
+        s.sv(0, "spawn", n, ANIM, 180, y, 0)
+        s.sv(0, "set", n, "part", 0, ANIM, 0)
+        s.sv(0, "set", n, "part", 1, TWOBOX, 0)
+        s.sv(ENTER, "glide", n, 2, 0, 0, 0, 5, 0, 16)
+        for f in range(16):
+            s.sv(ENTER + f, "set", n, "frame", f % 8)
+    s.sv(ENTER + 5, "set", FIRST, "part", 1, TWOBOX, 1)
+    s.sv(ENTER + 9, "set", FIRST, "part", 1, TWOBOX, 0)
+    s.sv(ENTER + 7, "set", FIRST + 1, "part", 1, BALL, 0)
+    return s
+
+
+@scene
 def entity_many() -> Scene:
     """Sixty entities in a grid: thirty with the map (in the baselines), thirty more spawned ten at a time, then all
     sixty move at once, then half leave."""

@@ -657,6 +657,7 @@ void CL_AnimBeginScene (void);			// the animation requests of the last scene go 
 void CL_AnimSend (void);				// the animation requests that go with the entities (also when the last refdef is re-rendered)
 void CL_AnimObserveFrame (void);		// the animation tracker watches the frame stream
 void CL_AnimEventsFrame (void);			// the view weapon's predicted events
+int CL_EntityIdentity (const entity_state_t *s1);	// changes when the entity becomes another model: resets its trackers
 int CL_AnimEntityHandle (const entity_state_t *s1);
 int CL_AnimPartHandle (int handle, struct model_s *model);
 int CL_AnimViewWeaponHandle (void);		// the animation layer's request of the view weapon

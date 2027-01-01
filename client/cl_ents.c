@@ -474,25 +474,6 @@ void CL_LiftGrenadeFromSolid (entity_state_t *from, entity_state_t *to)
 
 /*
 ==================
-CL_ModelPartsDiffer
-
-Compares the fields of the model parts that the server sends
-==================
-*/
-static qboolean CL_ModelPartsDiffer (const model_part_t *a, const model_part_t *b)
-{
-	int		i;
-
-	for (i=0 ; i<MAX_MODEL_PARTS ; i++)
-	{
-		if (MSG_ModelPartChanges (&a[i], &b[i]))
-			return true;
-	}
-	return false;
-}
-
-/*
-==================
 CL_FrameChange, CL_FrameReset, CL_FrameBlend
 
 A change of a model's frame is blended over CLA_StepMsec (cl_animcore.h), from where the snapshot that brings it starts
@@ -549,11 +530,23 @@ static entity_state_t *CL_FrameState (frame_t *frame, const cmentshape_t *shape)
 	return state;
 }
 
-// whether the entity's new state cannot be lerped to from the one it has: another model, a jump, a teleport
+// whether any of the two states' model parts has a different model (their skins and hidden objects are not compared)
+static qboolean CL_PartModelsDiffer (const entity_state_t *a, const entity_state_t *b)
+{
+	int		i;
+
+	for (i = 0; i < MAX_MODEL_PARTS; i++)
+		if (a->model_parts[i].modelindex != b->model_parts[i].modelindex)
+			return true;
+	return false;
+}
+
+// whether the entity cannot lerp to its new state: it became another model (CL_EntityIdentity), a part changed model
+// (its frames may not be the old model's), it moved more than 512 units along an axis in one snapshot, or it teleported
 static qboolean CL_LerpBroken (const centity_t *ent, const entity_state_t *state)
 {
-	return state->modelindex != ent->current.modelindex
-		|| (state->num_parts > 0 && CL_ModelPartsDiffer (state->model_parts, ent->current.model_parts))
+	return CL_EntityIdentity (state) != CL_EntityIdentity (&ent->current)
+		|| CL_PartModelsDiffer (state, &ent->current)
 		|| abs((int)(state->origin[0] - ent->current.origin[0])) > 512
 		|| abs((int)(state->origin[1] - ent->current.origin[1])) > 512
 		|| abs((int)(state->origin[2] - ent->current.origin[2])) > 512
