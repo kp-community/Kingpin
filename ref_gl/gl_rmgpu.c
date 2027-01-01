@@ -24,15 +24,15 @@ See the GNU General Public License for more details.
  *         (directional lighting, reflection, shell); a model never drawn that way never pays for it
  * The frame and the old frame are the same buffer bound twice at two offsets (GLA_POSITION / GLA_POSITION_OLD).
  *
- * One vertex shader source, variants by #define (no run-time branching on the entity, no dynamic loops; the only non-constant
- * indexing is of uniform arrays): lighting BASE (shadedots row), CONST (one colour), DIR (12 lights); SHELL; REFL (reflection
- * texcoords, per-entity or per-vertex line of sight); SHADOW_MD2 / SHADOW_MDX / SHADOW_MDX_DIR. Every variant computes the
- * posed position with the same expression and declares gl_Position invariant: the reflection pass and the skin pass of a
- * reflective model draw at equal depth (GL_LEQUAL) and must agree to the bit.
- * Fog (GL_EXP) and texenv MODULATE are done in the fragment shader (fixed-function fog and texturing do not apply to a
- * program); alpha test, blending and depth state stay fixed-function.
+ * Programs: a variant's stages are put together from the part files shaders/model_*.glsl, one alternative of one feature per file,
+ * chosen by the variant key (no run-time branching on the entity, no dynamic loops; the only non-constant indexing is of uniform arrays).
+ * A stage ends with the main of its program kind: a lit model, a shell, a planar shadow, or the pbr program. Every kind poses with the
+ * same expressions, computes the position as written ("precise", where the driver has GL_ARB_gpu_shader5) and declares gl_Position
+ * invariant, so the reflection pass and the skin pass of a reflective model draw at equal depth (GL_LEQUAL) and agree to the bit. Fog is done in the fragment shader; alpha test, blending and depth state stay fixed-function.
+ * The draw sets a program's uniforms from an rmg_draw_t, one function per feature.
  */
 #define R_LOG_AREA	LA_MODEL		// this file's prints are in this log area (R_Printf, gl_local.h)
+#include <stddef.h>
 #include "gl_local.h"
 #include "gl_glstate.h"
 #include "gl_core.h"
@@ -79,25 +79,63 @@ void RMG_LateReset (void)
 static int		rmg_total_bytes, rmg_total_nrm_bytes, rmg_models, rmg_total_tan_bytes;
 
 //=============================================================================
-// the model program (shaders/model.vert.glsl, model.frag.glsl)
+// the model programs: each variant is put together from part files (shaders/model_*.glsl) chosen by its key
+
+typedef struct
+{
+	int			frame_scale, old_frame_scale, third_frame_scale, frame_offset, backlerp, normal_weights, joints;
+} rmg_pose_handles_t;
+
+// a handle field of a struct and the uniform it holds: "u_" and the field's name
+typedef struct
+{
+	const char	*name;
+	size_t		offset;
+} rmg_handle_name_t;
+#define RMG_HANDLE(type, field)		{ "u_" #field, offsetof (type, field) }
+
+static const rmg_handle_name_t rmg_pose_names[] =
+{
+	RMG_HANDLE (rmg_pose_handles_t, frame_scale), RMG_HANDLE (rmg_pose_handles_t, old_frame_scale),
+	RMG_HANDLE (rmg_pose_handles_t, third_frame_scale), RMG_HANDLE (rmg_pose_handles_t, frame_offset),
+	RMG_HANDLE (rmg_pose_handles_t, backlerp), RMG_HANDLE (rmg_pose_handles_t, normal_weights),
+	RMG_HANDLE (rmg_pose_handles_t, joints)
+};
 
 typedef struct
 {
 	glprog_t	prog;
 	int			built, failed;
-	int			thirdv, nw;
-	int			pfloor, pdl, popt;
-	int			frontv, backv, move, shade, alpha, dots, lvec, lcol, frac, rot, trans, vieworg, los, shadevec, lheight, height;
-	int			fogon, tex, usetex;
-	int			ldir, sdir, scol, eye, mat, env, mrtex, rf, bones;
-	int			props, penv, dlpos, dlcol;
-	int			bxf, mxf, exf, emis, emuse, emtex, ffront, shadeb;
+	rmg_pose_handles_t	pose;
+	int			fogon;
+	int			shade, alpha, use_texture, shadedots, light_vectors, light_colors, post_floor, post_dlight, post_options;
+	int			smooth_light_direction, back_shade;
+	int			shadow_vector, height_above_floor, floor_z;
+	int			rotation, origin, view_origin, sight;
+	int			highlight_direction, highlight_color, eye, material, roughness_factor;
+	int			props, env_gain, dlight_position, dlight_color;
+	int			base_transform, metal_transform, emission_transform, emission, use_emission_map, front_face;
 	const float	*dots_loaded;		// the shadedots row last uploaded (rows are static arrays)
 } rmg_prog_t;
 
+#define RMG_PROG_HANDLE(field)	RMG_HANDLE (rmg_prog_t, field)
+static const rmg_handle_name_t rmg_prog_names[] =
+{
+	RMG_PROG_HANDLE (fogon), RMG_PROG_HANDLE (shade), RMG_PROG_HANDLE (alpha), RMG_PROG_HANDLE (use_texture),
+	RMG_PROG_HANDLE (shadedots), RMG_PROG_HANDLE (light_vectors), RMG_PROG_HANDLE (light_colors),
+	RMG_PROG_HANDLE (post_floor), RMG_PROG_HANDLE (post_dlight), RMG_PROG_HANDLE (post_options),
+	RMG_PROG_HANDLE (smooth_light_direction), RMG_PROG_HANDLE (back_shade),
+	RMG_PROG_HANDLE (shadow_vector), RMG_PROG_HANDLE (height_above_floor), RMG_PROG_HANDLE (floor_z),
+	RMG_PROG_HANDLE (rotation), RMG_PROG_HANDLE (origin), RMG_PROG_HANDLE (view_origin), RMG_PROG_HANDLE (sight),
+	RMG_PROG_HANDLE (highlight_direction), RMG_PROG_HANDLE (highlight_color), RMG_PROG_HANDLE (eye),
+	RMG_PROG_HANDLE (material), RMG_PROG_HANDLE (roughness_factor),
+	RMG_PROG_HANDLE (props), RMG_PROG_HANDLE (env_gain), RMG_PROG_HANDLE (dlight_position), RMG_PROG_HANDLE (dlight_color),
+	RMG_PROG_HANDLE (base_transform), RMG_PROG_HANDLE (metal_transform), RMG_PROG_HANDLE (emission_transform),
+	RMG_PROG_HANDLE (emission), RMG_PROG_HANDLE (use_emission_map), RMG_PROG_HANDLE (front_face)
+};
+
 #define RMG_NUM_VARIANTS	32768
 static rmg_prog_t	*rmg_progs[RMG_NUM_VARIANTS];
-static char			*rmg_vs, *rmg_fs;
 
 // variant key: bits 0-1 light, 2 shell, 3 refl, 4 refl_vlos, 5-6 shadow, 7 spec, 8 env, 9 metallicRoughness texture, 10 skin, 11 blend3 (third frame stream),
 // 12 props (property values that differ from the compiled-in literals, as uniforms), 13 per-vertex dynamic lights (with props),
@@ -108,13 +146,234 @@ static int RMG_Key (const rmg_draw_t *d)
 		| ((d->props && !d->shadow) ? 4096 : 0) | ((d->props && d->dlights && !d->shadow && !d->shell) ? 8192 : 0) | ((d->matx && !d->shadow && !d->shell && !d->refl) ? 16384 : 0);
 }
 
+// a part file's name (for the log) and its source
+typedef struct
+{
+	const char	*name, *text;
+} rmg_part_t;
+#define RMG_PART(stem, stage)	{ #stem "." #stage ".glsl", glsl_##stem##_##stage }
+
+// the parts of one stage in the order they are put together
+typedef struct
+{
+	const char	*text[GLP_MAX_PARTS + 1];		// ends with NULL
+	const char	*name[GLP_MAX_PARTS];
+	int			count;
+} rmg_partlist_t;
+
+static void RMG_AddPart (rmg_partlist_t *list, const rmg_part_t *part)
+{
+	if (list->count == GLP_MAX_PARTS)
+		return;
+	list->text[list->count] = part->text;
+	list->name[list->count] = part->name;
+	list->text[++list->count] = NULL;
+}
+
+// The tables below are in the order a stage needs its parts: a part calls only the ones before it.
+static const rmg_part_t rmg_inputs_vs = RMG_PART (model_inputs, vert);
+static const rmg_part_t rmg_pose_vs[] = { RMG_PART (model_pose_frames, vert), RMG_PART (model_pose_three_frames, vert), RMG_PART (model_pose_skin, vert) };
+static const rmg_part_t rmg_props_vs[] = { RMG_PART (model_props_default, vert), RMG_PART (model_props_uniform, vert) };
+static const rmg_part_t rmg_place_vs[] = { RMG_PART (model_place_posed, vert), RMG_PART (model_place_shell, vert) };
+static const rmg_part_t rmg_smooth_term_vs = RMG_PART (model_light_smooth_term, vert);
+static const rmg_part_t rmg_light_vs[] = { RMG_PART (model_light_shadedots, vert), RMG_PART (model_light_constant, vert), RMG_PART (model_light_directional, vert), RMG_PART (model_light_smooth, vert) };
+static const rmg_part_t rmg_dlights_vs[] = { RMG_PART (model_dlights_none, vert), RMG_PART (model_dlights_vertex, vert) };
+static const rmg_part_t rmg_sight_vs[] = { RMG_PART (model_sight_entity, vert), RMG_PART (model_sight_vertex, vert) };
+static const rmg_part_t rmg_texcoords_vs[] = { RMG_PART (model_texcoords_skin, vert), RMG_PART (model_texcoords_reflection, vert) };
+static const rmg_part_t rmg_highlight_vs = RMG_PART (model_highlight, vert);
+static const rmg_part_t rmg_shadow_vs[] = { RMG_PART (model_shadow_md2, vert), RMG_PART (model_shadow_mdx, vert), RMG_PART (model_shadow_mdx_directional, vert) };
+
+static const rmg_part_t rmg_texture_transform_fs = RMG_PART (model_texture_transform, frag);
+static const rmg_part_t rmg_material_fs[] = { RMG_PART (model_material_plain, frag), RMG_PART (model_material_gltf, frag) };
+static const rmg_part_t rmg_props_fs[] = { RMG_PART (model_props_default, frag), RMG_PART (model_props_uniform, frag) };
+static const rmg_part_t rmg_metal_fs[] = { RMG_PART (model_metal_constant, frag), RMG_PART (model_metal_texture, frag) };
+static const rmg_part_t rmg_highlight_fs = RMG_PART (model_highlight, frag);
+
+// the part of a pose table for a skeletal, three-frame or ordinary pose
+static const rmg_part_t *RMG_PosePart (int skin, int three_frames)
+{
+	return &rmg_pose_vs[skin ? 2 : three_frames ? 1 : 0];
+}
+
+// inputs, pose, property values and placement: the start of every model vertex stage
+static void RMG_PoseParts (int key, int props, rmg_partlist_t *vs)
+{
+	RMG_AddPart (vs, &rmg_inputs_vs);
+	RMG_AddPart (vs, RMG_PosePart (key & 1024, key & 2048));
+	RMG_AddPart (vs, &rmg_props_vs[props]);
+	RMG_AddPart (vs, &rmg_place_vs[(key >> 2) & 1]);
+}
+
+static void RMG_SurfaceVertexParts (int key, rmg_partlist_t *vs)
+{
+	int		light = key & 3;
+
+	RMG_PoseParts (key, (key >> 12) & 1, vs);
+	if (light == RMG_LIGHT_BASE || light == RMG_LIGHT_SMOOTH)
+		RMG_AddPart (vs, &rmg_smooth_term_vs);
+	RMG_AddPart (vs, &rmg_light_vs[light]);
+	RMG_AddPart (vs, &rmg_dlights_vs[(key >> 13) & 1]);
+	if (key & 8)
+		RMG_AddPart (vs, &rmg_sight_vs[(key >> 4) & 1]);
+	RMG_AddPart (vs, &rmg_texcoords_vs[(key >> 3) & 1]);
+	if (key & 128)
+		RMG_AddPart (vs, &rmg_highlight_vs);
+}
+
+// a planar shadow takes the default property values, whatever the key says
+static void RMG_ShadowVertexParts (int key, rmg_partlist_t *vs)
+{
+	RMG_PoseParts (key, 0, vs);
+	RMG_AddPart (vs, &rmg_shadow_vs[((key >> 5) & 3) - 1]);
+}
+
+static void RMG_SurfaceFragmentParts (int key, rmg_partlist_t *fs)
+{
+	if (key & 16384)
+		RMG_AddPart (fs, &rmg_texture_transform_fs);
+	RMG_AddPart (fs, &rmg_material_fs[(key >> 14) & 1]);
+	if (key & 256)
+		RMG_AddPart (fs, &rmg_props_fs[(key >> 12) & 1]);
+	if (key & 128)
+	{
+		RMG_AddPart (fs, &rmg_metal_fs[(key >> 9) & 1]);
+		RMG_AddPart (fs, &rmg_highlight_fs);
+	}
+}
+
+// The program kinds: each kind's stage mains and the features it puts before them. Key bits 5-6 make a shadow
+// whatever bit 2 says (a shell entity's shadow is its shell's); otherwise bit 2 is a shell.
+typedef enum { RMG_KIND_SHADOW, RMG_KIND_SHELL, RMG_KIND_SURFACE } rmg_kind_t;
+
+static const struct
+{
+	rmg_part_t	vertex_main, fragment_main;
+	void		(*vertex_parts) (int key, rmg_partlist_t *vs);
+	void		(*fragment_parts) (int key, rmg_partlist_t *fs);		// NULL: the main only
+} rmg_kinds[] =
+{
+	{ RMG_PART (model_shadow, vert), RMG_PART (model_shadow, frag), RMG_ShadowVertexParts, NULL },
+	{ RMG_PART (model_surface, vert), RMG_PART (model_shell, frag), RMG_SurfaceVertexParts, NULL },
+	{ RMG_PART (model_surface, vert), RMG_PART (model_surface, frag), RMG_SurfaceVertexParts, RMG_SurfaceFragmentParts }
+};
+
+static rmg_kind_t RMG_KindOf (int key)
+{
+	return (key & 0x60) ? RMG_KIND_SHADOW : (key & 4) ? RMG_KIND_SHELL : RMG_KIND_SURFACE;
+}
+
+static void RMG_ProgramParts (int key, rmg_partlist_t *vs, rmg_partlist_t *fs)
+{
+	const rmg_kind_t	kind = RMG_KindOf (key);
+
+	memset (vs, 0, sizeof (*vs));
+	memset (fs, 0, sizeof (*fs));
+	rmg_kinds[kind].vertex_parts (key, vs);
+	RMG_AddPart (vs, &rmg_kinds[kind].vertex_main);
+	if (rmg_kinds[kind].fragment_parts)
+		rmg_kinds[kind].fragment_parts (key, fs);
+	RMG_AddPart (fs, &rmg_kinds[kind].fragment_main);
+}
+
+static void RMG_AddPaletteDefine (char *defs, size_t size)
+{
+	size_t	n = strlen (defs);
+
+	Com_sprintf (defs + n, (int)(size - n), "#define PALETTE_SIZE %d\n", RM_PaletteSize ());
+}
+
+// the driver's fma lines, then the defines that change a stage's interface or an array's size
+static void RMG_ProgramDefines (int key, char *defs, size_t size)
+{
+	Com_sprintf (defs, (int)size, "%s", GLP_FmaDefines ());
+	if (key & 128)
+		strcat (defs, "#define HIGHLIGHT\n");
+	if (key & 256)
+		strcat (defs, "#define ENVIRONMENT\n");
+	if (key & 16384)
+		strcat (defs, "#define GLTF_MATERIAL\n");
+	if (key & 1024)
+		RMG_AddPaletteDefine (defs, size);
+}
+
+// joins a stage's parts after its prefix into one string
+static char *RMG_JoinParts (const char *prefix, const rmg_partlist_t *list)
+{
+	size_t	size = strlen (prefix) + 1;
+	char	*text, *at;
+	int		i;
+
+	for (i = 0; i < list->count; i++)
+		size += strlen (list->text[i]);
+	text = (char *)R_Malloc (size, "RMG_JoinParts");
+	at = text + sprintf (text, "%s", prefix);
+	for (i = 0; i < list->count; i++)
+		at += sprintf (at, "%s", list->text[i]);
+	return text;
+}
+
+static void RMG_PrintParts (const char *name, const char *stage, const rmg_partlist_t *list)
+{
+	char	line[1024];
+	int		i;
+
+	Com_sprintf (line, sizeof (line), "model shader %s, %s parts:", name, stage);
+	for (i = 0; i < list->count; i++)
+		Com_sprintf (line + strlen (line), (int)(sizeof (line) - strlen (line)), " %s", list->name[i]);
+	R_Printf (PRINT_ALL, "%s\n", line);
+}
+
+// builds a program from its stages' parts; on failure the log names the parts in order
+static qboolean RMG_BuildProgram (glprog_t *gp, const char *name, const rmg_partlist_t *vs, const rmg_partlist_t *fs, const char *defs)
+{
+	char		*vtext = RMG_JoinParts (glsl_fog_vertex, vs), *ftext = RMG_JoinParts (glsl_fog_fragment, fs);
+	qboolean	ok = GLP_Build (gp, name, vtext, ftext, defs, glp_attrib_names, GLA_COUNT);
+
+	free (vtext);
+	free (ftext);
+	if (!ok)
+	{
+		RMG_PrintParts (name, "vertex", vs);
+		RMG_PrintParts (name, "fragment", fs);
+	}
+	return ok;
+}
+
+// the handles of the uniforms the table names (-1: this variant has none by that name)
+static void RMG_FillHandles (glprog_t *gp, void *handles, const rmg_handle_name_t *names, int count)
+{
+	int		i;
+
+	for (i = 0; i < count; i++)
+		*(int *)((byte *)handles + names[i].offset) = GLP_Uniform (gp, names[i].name);
+}
+
+// the samplers s_tex0 .. s_tex5 on units 0 .. 5
+static void RMG_SetSamplers (glprog_t *gp)
+{
+	char	name[16];
+	int		i;
+
+	for (i = 0; i < 6; i++)
+	{
+		Com_sprintf (name, sizeof (name), "s_tex%d", i);
+		GLP_Set1i (gp, GLP_Uniform (gp, name), i);
+	}
+}
+
+static void RMG_ProgramHandles (rmg_prog_t *p)
+{
+	RMG_FillHandles (&p->prog, &p->pose, rmg_pose_names, (int)(sizeof (rmg_pose_names) / sizeof (rmg_pose_names[0])));
+	RMG_FillHandles (&p->prog, p, rmg_prog_names, (int)(sizeof (rmg_prog_names) / sizeof (rmg_prog_names[0])));
+	RMG_SetSamplers (&p->prog);
+}
+
 static rmg_prog_t *RMG_Program (int key)
 {
-	rmg_prog_t	*p = rmg_progs[key];
-	char		defs[512], name[48];
-	unsigned	prev_prog = GLP_Current ();
-	static const char *lightname[] = { "LIGHT_BASE", "LIGHT_CONST", "LIGHT_DIR", "LIGHT_SMOOTH" };
-	static const char *shadowname[] = { NULL, "SHADOW_MD2", "SHADOW_MDX", "SHADOW_MDX_DIR" };
+	rmg_prog_t		*p = rmg_progs[key];
+	rmg_partlist_t	vs, fs;
+	char			defs[256], name[48];
+	unsigned		prev_prog = GLP_Current ();
 
 	if (!p)
 		p = rmg_progs[key] = (rmg_prog_t *)R_Calloc (1, sizeof (*p), "RMG_Program");
@@ -122,99 +381,17 @@ static rmg_prog_t *RMG_Program (int key)
 		return p;
 	if (p->failed)
 		return NULL;
-	if (!rmg_vs)
-	{
-		size_t	nv = strlen (glsl_fog_vertex) + strlen (glsl_model_vert) + 1, nf = strlen (glsl_fog_fragment) + strlen (glsl_model_frag) + 1;
-
-		rmg_vs = (char *)R_Malloc (nv, "RMG_Program");
-		rmg_fs = (char *)R_Malloc (nf, "RMG_Program");
-		sprintf (rmg_vs, "%s%s", glsl_fog_vertex, glsl_model_vert);
-		sprintf (rmg_fs, "%s%s", glsl_fog_fragment, glsl_model_frag);
-	}
-	defs[0] = 0;
-	if (((key >> 5) & 3))
-		sprintf (defs + strlen (defs), "#define %s\n", shadowname[(key >> 5) & 3]);
-	else
-		sprintf (defs + strlen (defs), "#define %s\n", lightname[key & 3]);
-	if (key & 4)
-		strcat (defs, "#define SHELL\n");
-	if (key & 8)
-		strcat (defs, "#define REFL\n");
-	if (key & 16)
-		strcat (defs, "#define REFL_VLOS\n");
-	if (key & 128)
-		strcat (defs, "#define SPEC\n");
-	if (key & 256)
-		strcat (defs, "#define ENV\n");
-	if (key & 512)
-		strcat (defs, "#define MR\n");
-	if (key & 1024)
-		sprintf (defs + strlen (defs), "#define SKIN\n#define PAL %d\n", RM_PaletteSize ());
-	if (key & 2048)
-		strcat (defs, "#define BLEND3\n");
-	if (key & 4096)
-		strcat (defs, "#define PROPS\n");
-	if (key & 8192)
-		strcat (defs, "#define DLIGHTS\n");
-	if (key & 16384)
-		strcat (defs, "#define MATX\n");
+	RMG_ProgramParts (key, &vs, &fs);
+	RMG_ProgramDefines (key, defs, sizeof (defs));
 	sprintf (name, "rm_%02x", key);
 	RMG_Late ("program", name);
-	if (!GLP_Build (&p->prog, name, rmg_vs, rmg_fs, defs, glp_attrib_names, GLA_COUNT))
+	if (!RMG_BuildProgram (&p->prog, name, &vs, &fs, defs))
 	{
 		p->failed = 1;
 		ri.Sys_Error (ERR_FATAL, "model shader variant %s failed to build (see the log above)", name);
 		return NULL;
 	}
-	p->frontv = GLP_Uniform (&p->prog, "u_frontv");
-	p->backv = GLP_Uniform (&p->prog, "u_backv");
-	p->thirdv = GLP_Uniform (&p->prog, "u_thirdv");
-	p->nw = GLP_Uniform (&p->prog, "u_nw");
-	p->move = GLP_Uniform (&p->prog, "u_move");
-	p->shade = GLP_Uniform (&p->prog, "u_shade");
-	p->alpha = GLP_Uniform (&p->prog, "u_alpha");
-	p->dots = GLP_Uniform (&p->prog, "u_dots");
-	p->lvec = GLP_Uniform (&p->prog, "u_lvec");
-	p->lcol = GLP_Uniform (&p->prog, "u_lcol");
-	p->pfloor = GLP_Uniform (&p->prog, "u_pfloor");
-	p->pdl = GLP_Uniform (&p->prog, "u_pdl");
-	p->popt = GLP_Uniform (&p->prog, "u_popt");
-	p->frac = GLP_Uniform (&p->prog, "u_frac");
-	p->rot = GLP_Uniform (&p->prog, "u_rot");
-	p->trans = GLP_Uniform (&p->prog, "u_trans");
-	p->vieworg = GLP_Uniform (&p->prog, "u_vieworg");
-	p->los = GLP_Uniform (&p->prog, "u_los");
-	p->shadevec = GLP_Uniform (&p->prog, "u_shadevec");
-	p->lheight = GLP_Uniform (&p->prog, "u_lheight");
-	p->height = GLP_Uniform (&p->prog, "u_height");
-	p->fogon = GLP_Uniform (&p->prog, "u_fogon");
-	p->tex = GLP_Uniform (&p->prog, "u_tex");
-	p->usetex = GLP_Uniform (&p->prog, "u_usetex");
-	p->ldir = GLP_Uniform (&p->prog, "u_ldir");
-	p->sdir = GLP_Uniform (&p->prog, "u_sdir");
-	p->scol = GLP_Uniform (&p->prog, "u_scol");
-	p->eye = GLP_Uniform (&p->prog, "u_eye");
-	p->mat = GLP_Uniform (&p->prog, "u_mat");
-	p->env = GLP_Uniform (&p->prog, "u_env");
-	GLP_Set1i (&p->prog, p->tex, 0);
-	p->mrtex = GLP_Uniform (&p->prog, "u_mr");
-	p->rf = GLP_Uniform (&p->prog, "u_rf");
-	p->bones = GLP_Uniform (&p->prog, "u_bones");
-	p->props = GLP_Uniform (&p->prog, "u_props");
-	p->penv = GLP_Uniform (&p->prog, "u_penv");
-	p->dlpos = GLP_Uniform (&p->prog, "u_dlpos");
-	p->dlcol = GLP_Uniform (&p->prog, "u_dlcol");
-	p->bxf = GLP_Uniform (&p->prog, "u_bxf");
-	p->mxf = GLP_Uniform (&p->prog, "u_mxf");
-	p->exf = GLP_Uniform (&p->prog, "u_exf");
-	p->emis = GLP_Uniform (&p->prog, "u_emis");
-	p->emuse = GLP_Uniform (&p->prog, "u_emuse");
-	p->emtex = GLP_Uniform (&p->prog, "u_emtex");
-	p->ffront = GLP_Uniform (&p->prog, "u_ffront");
-	p->shadeb = GLP_Uniform (&p->prog, "u_shadeb");
-	GLP_Set1i (&p->prog, p->env, 1);
-	GLP_Set1i (&p->prog, p->mrtex, 2);
-	GLP_Set1i (&p->prog, p->emtex, 3);
+	RMG_ProgramHandles (p);
 	GLP_UseId (prev_prog);		// the sampler setup bound it; a build at load must not leave it bound for the loading screen
 	p->dots_loaded = NULL;
 	p->built = 1;
@@ -471,7 +648,7 @@ void RMG_PrintTotals (void)
 }
 
 //=============================================================================
-// the draw
+// the draw: streams, the uniforms of a program from an rmg_draw_t, and the runs
 
 static const glvattr_t rmg_a_stat[] = { { GLA_TEXCOORD0, 2, GL_FLOAT, 0, 0 }, { GLA_MISC, 1, GL_FLOAT, 0, 8 } };
 static const glvformat_t rmg_f_stat = { rmg_a_stat, 2, 12 };
@@ -671,25 +848,40 @@ static void RMG_SetStreams (void)
 }
 
 //=============================================================================
-// the pbr program (materials with shading = pbr; shaders/model_pbr.vert.glsl, model_pbr.frag.glsl). Its lights arrive as
-// uniforms from RM_PbrLights (gl_rmdraw.c). It shades per pixel in linear light, encodes the result to sRGB and applies
-// the shared fog; blending stays fixed-function.
+// the pbr programs (materials with shading = pbr): their own table of part lists, since the model key's 15 bits are all used. Their lights
+// arrive as uniforms from RM_PbrLights (gl_rmdraw.c). They shade per pixel in linear light, encode the result to sRGB and apply the
+// shared fog; blending stays fixed-function.
 
 typedef struct rmg_pbrprog_s
 {
 	glprog_t	prog;
 	int			built, failed;
-	int			frontv, backv, move, frac, thirdv, nw, bones, fogon;
-	int			tex, mr, nrm, emtex, basef, mrf, emis, emuse, bxf, mxf, nxf, exf, alpha, ffront, eye;
-	int			lmode, peak, amb, ldir0, ld, lr;
-	int			dlpos, dlcol, dldiv;
-	int			env, occ, envp, aside, rot, oxf;
+	rmg_pose_handles_t	pose;
+	int			fogon;
+	int			alpha, front_face, eye, base_factor, pbr_factors, emission, use_emission_map;
+	int			base_transform, metal_transform, normal_transform, emission_transform, occlusion_transform;
+	int			light_mode, peak, ambient, table_light_direction, light_directions, light_radiances;
+	int			dlight_position, dlight_color, dlight_divisor;
+	int			env_params, terminator_ambient, rotation;
+	int			occlusion_sampler;		// s_tex5: the occlusion image's unit
 } rmg_pbrprog_t;
 
-// the pbr variants: a table of its own (the retail table's 15 key bits are full): bit 0 SKIN, 1 BLEND3, 2 NMAP, 3 OCC
+#define RMG_PBR_HANDLE(field)	RMG_HANDLE (rmg_pbrprog_t, field)
+static const rmg_handle_name_t rmg_pbr_names[] =
+{
+	RMG_PBR_HANDLE (fogon), RMG_PBR_HANDLE (alpha), RMG_PBR_HANDLE (front_face), RMG_PBR_HANDLE (eye),
+	RMG_PBR_HANDLE (base_factor), RMG_PBR_HANDLE (pbr_factors), RMG_PBR_HANDLE (emission), RMG_PBR_HANDLE (use_emission_map),
+	RMG_PBR_HANDLE (base_transform), RMG_PBR_HANDLE (metal_transform), RMG_PBR_HANDLE (normal_transform),
+	RMG_PBR_HANDLE (emission_transform), RMG_PBR_HANDLE (occlusion_transform),
+	RMG_PBR_HANDLE (light_mode), RMG_PBR_HANDLE (peak), RMG_PBR_HANDLE (ambient), RMG_PBR_HANDLE (table_light_direction),
+	RMG_PBR_HANDLE (light_directions), RMG_PBR_HANDLE (light_radiances),
+	RMG_PBR_HANDLE (dlight_position), RMG_PBR_HANDLE (dlight_color), RMG_PBR_HANDLE (dlight_divisor),
+	RMG_PBR_HANDLE (env_params), RMG_PBR_HANDLE (terminator_ambient), RMG_PBR_HANDLE (rotation)
+};
+
+// the pbr variants: bit 0 skin, 1 three frames, 2 normal map, 3 occlusion map
 #define RMG_PBR_VARIANTS	16
 static rmg_pbrprog_t	rmg_pbr_progs[RMG_PBR_VARIANTS];
-static char				*rmg_pbr_vs, *rmg_pbr_fs;
 int						rmg_pbr_builds;			// pbr programs built (r_profile, the model buffers line)
 
 static int RMG_PbrKey (const rmg_draw_t *d)
@@ -697,9 +889,52 @@ static int RMG_PbrKey (const rmg_draw_t *d)
 	return (d->skin ? 1 : 0) | ((d->blend3 && !d->skin) ? 2 : 0) | (d->pbr_nmap ? 4 : 0) | (d->pbr_occ ? 8 : 0);
 }
 
+static const rmg_part_t rmg_pbr_tangent_vs = RMG_PART (model_pbr_tangent, vert);
+static const rmg_part_t rmg_pbr_main_vs = RMG_PART (model_pbr, vert);
+static const rmg_part_t rmg_color_space_fs = RMG_PART (model_color_space, frag);
+static const rmg_part_t rmg_pbr_surface_fs = RMG_PART (model_pbr_surface, frag);
+static const rmg_part_t rmg_pbr_normal_fs[] = { RMG_PART (model_pbr_normal_vertex, frag), RMG_PART (model_pbr_normal_map, frag) };
+static const rmg_part_t rmg_pbr_brdf_fs = RMG_PART (model_pbr_brdf, frag);
+static const rmg_part_t rmg_pbr_lights_fs = RMG_PART (model_pbr_lights, frag);
+static const rmg_part_t rmg_pbr_finish_fs = RMG_PART (model_pbr_finish, frag);
+static const rmg_part_t rmg_pbr_occlusion_fs[] = { RMG_PART (model_pbr_occlusion_none, frag), RMG_PART (model_pbr_occlusion_map, frag) };
+static const rmg_part_t rmg_pbr_main_fs = RMG_PART (model_pbr, frag);
+
+static void RMG_PbrProgramParts (int key, rmg_partlist_t *vs, rmg_partlist_t *fs)
+{
+	memset (vs, 0, sizeof (*vs));
+	memset (fs, 0, sizeof (*fs));
+	RMG_AddPart (vs, &rmg_inputs_vs);
+	RMG_AddPart (vs, RMG_PosePart (key & 1, key & 2));
+	if (key & 4)
+		RMG_AddPart (vs, &rmg_pbr_tangent_vs);
+	RMG_AddPart (vs, &rmg_pbr_main_vs);
+
+	RMG_AddPart (fs, &rmg_texture_transform_fs);
+	RMG_AddPart (fs, &rmg_color_space_fs);
+	RMG_AddPart (fs, &rmg_material_fs[1]);
+	RMG_AddPart (fs, &rmg_pbr_surface_fs);
+	RMG_AddPart (fs, &rmg_pbr_normal_fs[(key >> 2) & 1]);
+	RMG_AddPart (fs, &rmg_pbr_brdf_fs);
+	RMG_AddPart (fs, &rmg_pbr_lights_fs);
+	RMG_AddPart (fs, &rmg_pbr_finish_fs);
+	RMG_AddPart (fs, &rmg_pbr_occlusion_fs[(key >> 3) & 1]);
+	RMG_AddPart (fs, &rmg_pbr_main_fs);
+}
+
+static void RMG_PbrProgramDefines (int key, char *defs, size_t size)
+{
+	Com_sprintf (defs, (int)size, "%s", GLP_FmaDefines ());
+	if (key & 4)
+		strcat (defs, "#define NORMAL_MAP\n");
+	if (key & 1)
+		RMG_AddPaletteDefine (defs, size);
+}
+
 static rmg_pbrprog_t *RMG_PbrProgram (int key)
 {
 	rmg_pbrprog_t	*p = &rmg_pbr_progs[key & (RMG_PBR_VARIANTS - 1)];
+	rmg_partlist_t	vs, fs;
 	char			defs[256], name[48];
 	unsigned		prev_prog = GLP_Current ();
 
@@ -707,76 +942,20 @@ static rmg_pbrprog_t *RMG_PbrProgram (int key)
 		return p;
 	if (p->failed)
 		return NULL;
-	if (!rmg_pbr_vs)
-	{
-		size_t	nv = strlen (glsl_fog_vertex) + strlen (glsl_model_pbr_vert) + 1, nf = strlen (glsl_fog_fragment) + strlen (glsl_model_pbr_frag) + 1;
-
-		rmg_pbr_vs = (char *)R_Malloc (nv, "RMG_PbrProgram");
-		rmg_pbr_fs = (char *)R_Malloc (nf, "RMG_PbrProgram");
-		sprintf (rmg_pbr_vs, "%s%s", glsl_fog_vertex, glsl_model_pbr_vert);
-		sprintf (rmg_pbr_fs, "%s%s", glsl_fog_fragment, glsl_model_pbr_frag);
-	}
-	defs[0] = 0;
-	if (key & 1)
-		sprintf (defs + strlen (defs), "#define SKIN\n#define PAL %d\n", RM_PaletteSize ());
-	if (key & 2)
-		strcat (defs, "#define BLEND3\n");
-	if (key & 4)
-		strcat (defs, "#define NMAP\n");
-	if (key & 8)
-		strcat (defs, "#define OCC\n");
+	RMG_PbrProgramParts (key, &vs, &fs);
+	RMG_PbrProgramDefines (key, defs, sizeof (defs));
 	sprintf (name, "rm_pbr_%x", key);
 	RMG_Late ("program", name);
-	if (!GLP_Build (&p->prog, name, rmg_pbr_vs, rmg_pbr_fs, defs, glp_attrib_names, GLA_COUNT))
+	if (!RMG_BuildProgram (&p->prog, name, &vs, &fs, defs))
 	{
 		p->failed = 1;
 		ri.Sys_Error (ERR_FATAL, "model shader variant %s failed to build (see the log above)", name);
 		return NULL;
 	}
-	p->frontv = GLP_Uniform (&p->prog, "u_frontv");
-	p->backv = GLP_Uniform (&p->prog, "u_backv");
-	p->move = GLP_Uniform (&p->prog, "u_move");
-	p->frac = GLP_Uniform (&p->prog, "u_frac");
-	p->thirdv = GLP_Uniform (&p->prog, "u_thirdv");
-	p->nw = GLP_Uniform (&p->prog, "u_nw");
-	p->bones = GLP_Uniform (&p->prog, "u_bones");
-	p->fogon = GLP_Uniform (&p->prog, "u_fogon");
-	p->tex = GLP_Uniform (&p->prog, "u_tex");
-	p->mr = GLP_Uniform (&p->prog, "u_mr");
-	p->nrm = GLP_Uniform (&p->prog, "u_nrm");
-	p->emtex = GLP_Uniform (&p->prog, "u_emtex");
-	p->basef = GLP_Uniform (&p->prog, "u_basef");
-	p->mrf = GLP_Uniform (&p->prog, "u_mrf");
-	p->emis = GLP_Uniform (&p->prog, "u_emis");
-	p->emuse = GLP_Uniform (&p->prog, "u_emuse");
-	p->bxf = GLP_Uniform (&p->prog, "u_bxf");
-	p->mxf = GLP_Uniform (&p->prog, "u_mxf");
-	p->nxf = GLP_Uniform (&p->prog, "u_nxf");
-	p->exf = GLP_Uniform (&p->prog, "u_exf");
-	p->alpha = GLP_Uniform (&p->prog, "u_alpha");
-	p->ffront = GLP_Uniform (&p->prog, "u_ffront");
-	p->eye = GLP_Uniform (&p->prog, "u_eye");
-	p->lmode = GLP_Uniform (&p->prog, "u_lmode");
-	p->peak = GLP_Uniform (&p->prog, "u_peak");
-	p->amb = GLP_Uniform (&p->prog, "u_amb");
-	p->ldir0 = GLP_Uniform (&p->prog, "u_ldir0");
-	p->ld = GLP_Uniform (&p->prog, "u_ld");
-	p->lr = GLP_Uniform (&p->prog, "u_lr");
-	p->dlpos = GLP_Uniform (&p->prog, "u_dlpos");
-	p->dlcol = GLP_Uniform (&p->prog, "u_dlcol");
-	p->dldiv = GLP_Uniform (&p->prog, "u_dldiv");
-	p->env = GLP_Uniform (&p->prog, "u_env");
-	p->occ = GLP_Uniform (&p->prog, "u_occ");
-	p->envp = GLP_Uniform (&p->prog, "u_envp");
-	p->aside = GLP_Uniform (&p->prog, "u_aside");
-	p->rot = GLP_Uniform (&p->prog, "u_rot");
-	p->oxf = GLP_Uniform (&p->prog, "u_oxf");
-	GLP_Set1i (&p->prog, p->env, 1);
-	GLP_Set1i (&p->prog, p->occ, 5);
-	GLP_Set1i (&p->prog, p->tex, 0);
-	GLP_Set1i (&p->prog, p->mr, 2);
-	GLP_Set1i (&p->prog, p->emtex, 3);
-	GLP_Set1i (&p->prog, p->nrm, 4);
+	RMG_FillHandles (&p->prog, &p->pose, rmg_pose_names, (int)(sizeof (rmg_pose_names) / sizeof (rmg_pose_names[0])));
+	RMG_FillHandles (&p->prog, p, rmg_pbr_names, (int)(sizeof (rmg_pbr_names) / sizeof (rmg_pbr_names[0])));
+	p->occlusion_sampler = GLP_Uniform (&p->prog, "s_tex5");
+	RMG_SetSamplers (&p->prog);
 	GLP_UseId (prev_prog);		// as RMG_Program
 	p->built = 1;
 	rmg_pbr_builds++;
@@ -803,70 +982,193 @@ void RMG_SetAlphaMask (float cutoff)
 		RMG_ApplyAlphaMask ();
 }
 
-static int RMG_BeginPbr (const rmg_draw_t *d)
+// the pose, for every model program
+static void RMG_PoseUniforms (glprog_t *gp, const rmg_pose_handles_t *h, const rmg_draw_t *d)
 {
-	rmodel_t		*rm = d->rm;
-	rm_gpu_t		*g = rm->gpu;
-	rmg_pbrprog_t	*p = RMG_PbrProgram (RMG_PbrKey (d));
-	float			lmode[4] = { 0, 0, 0, 0 };
-
-	if (!p)
-		return 0;
-	GLP_Use (&p->prog);
-	GLP_Set3fv (&p->prog, p->frontv, d->frontv);
-	GLP_Set3fv (&p->prog, p->backv, d->backv);
-	GLP_Set3fv (&p->prog, p->move, d->move);
-	GLP_Set1f (&p->prog, p->frac, d->backlerp);
+	GLP_Set3fv (gp, h->frame_scale, d->frontv);
+	GLP_Set3fv (gp, h->old_frame_scale, d->backv);
+	GLP_Set3fv (gp, h->frame_offset, d->move);
+	GLP_Set1f (gp, h->backlerp, d->backlerp);
 	if (d->blend3 && !d->skin)
 	{
-		GLP_Set3fv (&p->prog, p->thirdv, d->thirdv);
-		GLP_Set3fv (&p->prog, p->nw, d->nw);
+		GLP_Set3fv (gp, h->third_frame_scale, d->thirdv);
+		GLP_Set3fv (gp, h->normal_weights, d->nw);
 	}
-	GLP_Set1f (&p->prog, p->fogon, GLS_FogOn () ? 1.0f : 0.0f);
-	GLP_Set4fv (&p->prog, p->basef, d->pbr_basef);
-	GLP_Set3fv (&p->prog, p->mrf, d->pbr_mrf);
-	GLP_Set3fv (&p->prog, p->emis, d->pbr_emisf);
-	GLP_Set1f (&p->prog, p->emuse, d->pbr_emis ? 1.0f : 0.0f);
-	GLP_Set3fvN (&p->prog, p->bxf, 2, d->pbr_xf[0]);
-	GLP_Set3fvN (&p->prog, p->mxf, 2, d->pbr_xf[1]);
-	GLP_Set3fvN (&p->prog, p->nxf, 2, d->pbr_xf[2]);
-	GLP_Set3fvN (&p->prog, p->exf, 2, d->pbr_xf[3]);
-	GLP_Set1f (&p->prog, p->alpha, d->alpha);
-	GLP_Set1f (&p->prog, p->ffront, (float)d->ffront);
-	GLP_Set3fv (&p->prog, p->eye, d->eye);
-	lmode[0] = d->pbr_lmode == 0 ? 1.0f : 0.0f;
-	lmode[1] = d->pbr_noceil ? 1.0f : 0.0f;
-	GLP_Set4fv (&p->prog, p->lmode, lmode);
-	GLP_Set3fv (&p->prog, p->peak, d->pbr_peak);
-	GLP_Set3fv (&p->prog, p->amb, d->pbr_amb);
-	GLP_Set3fv (&p->prog, p->ldir0, d->pbr_ldir0);
-	GLP_Set3fvN (&p->prog, p->ld, RMG_NUM_LIGHTS, &d->pbr_ld[0][0]);
-	GLP_Set3fvN (&p->prog, p->lr, RMG_NUM_LIGHTS, &d->pbr_lr[0][0]);
-	{
-		// the dynamic lights (RM_PropsDraw: model space, w the intensity / the formula); none: zero intensity
-		static const float	zero[8][4] = { { 0 } };
+}
 
-		GLP_Set4fvN (&p->prog, p->dlpos, 8, d->dlights ? &d->dlpos[0][0] : &zero[0][0]);
-		GLP_Set4fvN (&p->prog, p->dlcol, 8, d->dlights ? &d->dlcol[0][0] : &zero[0][0]);
-		GLP_Set1f (&p->prog, p->dldiv, d->pvec[6] > 0 ? d->pvec[6] : 256.0f);
+static void RMG_LightUniforms (rmg_prog_t *p, const rmg_draw_t *d)
+{
+	glprog_t	*gp = &p->prog;
+
+	GLP_Set3fv (gp, p->shade, d->shade);
+	if (d->light == RMG_LIGHT_BASE && p->shadedots >= 0 && p->dots_loaded != d->dots)
+	{
+		GLP_Set4fvN (gp, p->shadedots, 64, d->dots);
+		p->dots_loaded = d->dots;
 	}
-	// the ambient terms
-	GLP_Set4fv (&p->prog, p->envp, d->pbr_envp);
-	GLP_Set3fv (&p->prog, p->aside, d->pbr_aside);
-	GLP_Set3fvN (&p->prog, p->rot, 3, d->rot);
+	if (d->light == RMG_LIGHT_DIR)
+	{
+		GLP_Set3fvN (gp, p->light_vectors, RMG_NUM_LIGHTS, &d->lightvec[0][0]);
+		GLP_Set3fvN (gp, p->light_colors, RMG_NUM_LIGHTS, &d->lightcol[0][0]);
+		GLP_Set4fv (gp, p->post_floor, d->post_floor);
+		GLP_Set3fv (gp, p->post_dlight, d->post_dlight);
+		GLP_Set4fv (gp, p->post_options, d->post_opt);
+	}
+	if (d->light == RMG_LIGHT_SMOOTH || (p->smooth_light_direction >= 0 && d->matx))
+		GLP_Set3fv (gp, p->smooth_light_direction, d->ldir);
+	if (d->matx && p->back_shade >= 0)
+		GLP_Set3fv (gp, p->back_shade, d->shade_b);
+}
+
+static void RMG_ShadowUniforms (rmg_prog_t *p, const rmg_draw_t *d)
+{
+	glprog_t	*gp = &p->prog;
+
+	GLP_Set3fv (gp, p->shadow_vector, d->shadevec);
+	GLP_Set1f (gp, p->height_above_floor, d->lheight);
+	GLP_Set1f (gp, p->floor_z, d->height);
+	GLP_Set1f (gp, p->alpha, d->alpha);
+	if (d->shadow == 3)
+	{
+		GLP_Set3fvN (gp, p->rotation, 3, d->rot);
+		GLP_Set3fv (gp, p->origin, d->trans);
+	}
+}
+
+static void RMG_ReflectionUniforms (rmg_prog_t *p, const rmg_draw_t *d)
+{
+	GLP_Set3fvN (&p->prog, p->rotation, 3, d->rot);
+	GLP_Set3fv (&p->prog, p->origin, d->trans);
+	GLP_Set3fv (&p->prog, p->view_origin, d->vieworg);
+	GLP_Set3fv (&p->prog, p->sight, d->los);
+}
+
+// the highlight, its metal-roughness image and its environment image
+static void RMG_HighlightUniforms (rmg_prog_t *p, const rmg_draw_t *d)
+{
+	glprog_t	*gp = &p->prog;
+
+	GLP_Set3fv (gp, p->highlight_direction, d->sdir);
+	GLP_Set3fv (gp, p->highlight_color, d->scol);
+	GLP_Set3fv (gp, p->eye, d->eye);
+	GLP_Set4fv (gp, p->material, d->spec_mat);
+	if (d->mr)
+	{
+		GLP_Set1f (gp, p->roughness_factor, d->mr_rough);
+		GL_BindUnit (2, d->mr->texnum);
+	}
+	if (d->spec == 2 && d->env)
+	{
+		GL_SelectTexture (GL_TEXTURE1_SGIS);
+		GL_Bind (d->env->texnum);
+		GL_SelectTexture (GL_TEXTURE0_SGIS);
+	}
+}
+
+// the skin texture, and a glTF material's texture transforms and emission
+static void RMG_MaterialUniforms (rmg_prog_t *p, const rmg_draw_t *d)
+{
+	glprog_t	*gp = &p->prog;
+
+	GLP_Set1f (gp, p->alpha, d->alpha);
+	GLP_Set1f (gp, p->use_texture, (d->notex || d->shell) ? 0.0f : 1.0f);
+	if (!d->matx || p->base_transform < 0)
+		return;
+	GLP_Set3fvN (gp, p->base_transform, 2, d->xf[0]);
+	GLP_Set3fvN (gp, p->metal_transform, 2, d->xf[1]);
+	GLP_Set3fvN (gp, p->emission_transform, 2, d->xf[2]);
+	GLP_Set3fv (gp, p->emission, d->emis);
+	GLP_Set1f (gp, p->use_emission_map, d->emis_tex ? 1.0f : 0.0f);
+	GLP_Set1f (gp, p->front_face, (float)d->ffront);
+	if (d->emis_tex)
+		GL_BindUnit (3, d->emis_tex->texnum);
+}
+
+// the model's property values (the programs that read them are the ones with key bit 12)
+static void RMG_PropsUniforms (rmg_prog_t *p, const rmg_draw_t *d)
+{
+	glprog_t	*gp = &p->prog;
+
+	if (!d->props)
+		return;
+	GLP_Set4fvN (gp, p->props, 2, d->pvec);
+	if (p->env_gain >= 0)
+		GLP_Set1f (gp, p->env_gain, d->penv);
+	if (d->dlights && p->dlight_position >= 0)
+	{
+		GLP_Set4fvN (gp, p->dlight_position, 8, &d->dlpos[0][0]);
+		GLP_Set4fvN (gp, p->dlight_color, 8, &d->dlcol[0][0]);
+	}
+}
+
+// the glTF material of a pbr run: factors, texture transforms, emission, the images of units 2 to 4
+static void RMG_PbrMaterialUniforms (rmg_pbrprog_t *p, const rmg_draw_t *d)
+{
+	glprog_t	*gp = &p->prog;
+
+	GLP_Set1f (gp, p->alpha, d->alpha);
+	GLP_Set1f (gp, p->front_face, (float)d->ffront);
+	GLP_Set3fv (gp, p->eye, d->eye);
+	GLP_Set4fv (gp, p->base_factor, d->pbr_basef);
+	GLP_Set3fv (gp, p->pbr_factors, d->pbr_mrf);
+	GLP_Set3fv (gp, p->emission, d->pbr_emisf);
+	GLP_Set1f (gp, p->use_emission_map, d->pbr_emis ? 1.0f : 0.0f);
+	GLP_Set3fvN (gp, p->base_transform, 2, d->pbr_xf[0]);
+	GLP_Set3fvN (gp, p->metal_transform, 2, d->pbr_xf[1]);
+	GLP_Set3fvN (gp, p->normal_transform, 2, d->pbr_xf[2]);
+	GLP_Set3fvN (gp, p->emission_transform, 2, d->pbr_xf[3]);
 	GL_BindUnit (2, d->pbr_mr->texnum);
 	if (d->pbr_emis)
 		GL_BindUnit (3, d->pbr_emis->texnum);
 	if (d->pbr_nmap)
 		GL_BindUnit (4, d->pbr_nrm->texnum);
+}
+
+// the light mapping of the draw, the dynamic lights, and the ambient terms with the environment and the occlusion image
+static void RMG_PbrLightUniforms (rmg_pbrprog_t *p, const rmg_draw_t *d)
+{
+	glprog_t		*gp = &p->prog;
+	float			light_mode[4] = { 0, 0, 0, 0 };
+	static const float	zero[8][4] = { { 0 } };
+
+	light_mode[0] = d->pbr_lmode == 0 ? 1.0f : 0.0f;
+	light_mode[1] = d->pbr_noceil ? 1.0f : 0.0f;
+	GLP_Set4fv (gp, p->light_mode, light_mode);
+	GLP_Set3fv (gp, p->peak, d->pbr_peak);
+	GLP_Set3fv (gp, p->ambient, d->pbr_amb);
+	GLP_Set3fv (gp, p->table_light_direction, d->pbr_ldir0);
+	GLP_Set3fvN (gp, p->light_directions, RMG_NUM_LIGHTS, &d->pbr_ld[0][0]);
+	GLP_Set3fvN (gp, p->light_radiances, RMG_NUM_LIGHTS, &d->pbr_lr[0][0]);
+	// the dynamic lights (RM_PropsDraw: model space, w the intensity / the formula); none: zero intensity
+	GLP_Set4fvN (gp, p->dlight_position, 8, d->dlights ? &d->dlpos[0][0] : &zero[0][0]);
+	GLP_Set4fvN (gp, p->dlight_color, 8, d->dlights ? &d->dlcol[0][0] : &zero[0][0]);
+	GLP_Set1f (gp, p->dlight_divisor, d->pvec[6] > 0 ? d->pvec[6] : 256.0f);
+	GLP_Set4fv (gp, p->env_params, d->pbr_envp);
+	GLP_Set3fv (gp, p->terminator_ambient, d->pbr_aside);
+	GLP_Set3fvN (gp, p->rotation, 3, d->rot);
 	GL_BindUnit (1, d->pbr_env->texnum);
 	if (d->pbr_occ)
 	{
-		GLP_Set3fvN (&p->prog, p->oxf, 2, d->pbr_xf[4]);
-		GLP_Set1i (&p->prog, p->occ, d->pbr_occ == d->pbr_mr ? 2 : 5);		// the same image as the metallic-roughness texture: its unit
+		GLP_Set3fvN (gp, p->occlusion_transform, 2, d->pbr_xf[4]);
+		GLP_Set1i (gp, p->occlusion_sampler, d->pbr_occ == d->pbr_mr ? 2 : 5);		// the same image as the metallic-roughness texture: its unit
 		if (d->pbr_occ != d->pbr_mr)
 			GL_BindUnit (5, d->pbr_occ->texnum);
 	}
+}
+
+static int RMG_BeginPbr (const rmg_draw_t *d)
+{
+	rmodel_t		*rm = d->rm;
+	rm_gpu_t		*g = rm->gpu;
+	rmg_pbrprog_t	*p = RMG_PbrProgram (RMG_PbrKey (d));
+
+	if (!p)
+		return 0;
+	GLP_Use (&p->prog);
+	RMG_PoseUniforms (&p->prog, &p->pose, d);
+	GLP_Set1f (&p->prog, p->fogon, GLS_FogOn () ? 1.0f : 0.0f);
+	RMG_PbrMaterialUniforms (p, d);
+	RMG_PbrLightUniforms (p, d);
 
 	rmg_cur.g = g;
 	rmg_cur.prog = NULL;
@@ -901,12 +1203,44 @@ void RMG_Warm (const rmg_draw_t *d)
 		RMG_Program (RMG_Key (d) | 2048);
 }
 
+// retail's same-frame shell offset (U6): normals of other vertices than the drawn one, supplied per render vertex
+static void RMG_UseShellNormals (const rmg_draw_t *d, const rm_gpu_t *g)
+{
+	int		off, n = g->verts * 12;
+	float	*dst;
+
+	if (!rmg_shellstream.id)
+	{
+		RMG_Late ("buffer", "shell stream");
+		GLB_CreateStream (&rmg_shellstream, GLC_ARRAY_BUFFER, 1 << 20);
+	}
+	dst = (float *)GLB_StreamAlloc (&rmg_shellstream, n, 4, &off);
+	if (dst)
+	{
+		memcpy (dst, d->shell_normals, n);
+		GLB_StreamCommit (&rmg_shellstream);
+		rmg_cur.use_snrm = 1;
+		rmg_cur.snrm_off = off;
+	}
+}
+
+// the normals the draw reads: the model's, the skin's own, or a shell's
+static void RMG_SelectNormals (const rmg_draw_t *d, const rm_gpu_t *g)
+{
+	if (g->skin)
+		return;		// normals come from the skin stream
+	if (!d->shadow && (d->light == RMG_LIGHT_DIR || d->light == RMG_LIGHT_SMOOTH || d->refl || d->spec || (d->props && d->dlights && !d->shell) || (d->matx && !d->shell)))
+		RMG_UseNormals (d);
+	else if (d->shell && d->shell_normals)
+		RMG_UseShellNormals (d, g);
+	else if (d->shell)
+		RMG_UseNormals (d);
+}
+
 int RMG_Begin (const rmg_draw_t *d)
 {
-	rmodel_t	*rm = d->rm;
-	rm_gpu_t	*g = rm->gpu;
+	rm_gpu_t	*g = d->rm->gpu;
 	rmg_prog_t	*p;
-	int			shadow = d->shadow != 0;
 
 	if (!g)
 		return 0;
@@ -917,102 +1251,19 @@ int RMG_Begin (const rmg_draw_t *d)
 		return 0;
 
 	GLP_Use (&p->prog);
-	GLP_Set3fv (&p->prog, p->frontv, d->frontv);
-	GLP_Set3fv (&p->prog, p->backv, d->backv);
-	if (d->blend3 && !d->skin)
-	{
-		GLP_Set3fv (&p->prog, p->thirdv, d->thirdv);
-		GLP_Set3fv (&p->prog, p->nw, d->nw);
-	}
-	GLP_Set3fv (&p->prog, p->move, d->move);
+	RMG_PoseUniforms (&p->prog, &p->pose, d);
 	GLP_Set1f (&p->prog, p->fogon, GLS_FogOn () ? 1.0f : 0.0f);
-
-	if (shadow)
-	{
-		GLP_Set3fv (&p->prog, p->shadevec, d->shadevec);
-		GLP_Set1f (&p->prog, p->lheight, d->lheight);
-		GLP_Set1f (&p->prog, p->height, d->height);
-		GLP_Set1f (&p->prog, p->alpha, d->alpha);
-		if (d->shadow == 3)
-		{
-			GLP_Set3fvN (&p->prog, p->rot, 3, d->rot);
-			GLP_Set3fv (&p->prog, p->trans, d->trans);
-		}
-	}
+	if (d->shadow)
+		RMG_ShadowUniforms (p, d);
 	else
 	{
-		GLP_Set3fv (&p->prog, p->shade, d->shade);
-		GLP_Set1f (&p->prog, p->alpha, d->alpha);
-		GLP_Set1f (&p->prog, p->usetex, (d->notex || d->shell) ? 0.0f : 1.0f);
-		if (d->light == RMG_LIGHT_BASE && p->dots >= 0 && p->dots_loaded != d->dots)
-		{
-			GLP_Set4fvN (&p->prog, p->dots, 64, d->dots);
-			p->dots_loaded = d->dots;
-		}
-		if (d->light == RMG_LIGHT_DIR)
-		{
-			GLP_Set3fvN (&p->prog, p->lvec, RMG_NUM_LIGHTS, &d->lightvec[0][0]);
-			GLP_Set3fvN (&p->prog, p->lcol, RMG_NUM_LIGHTS, &d->lightcol[0][0]);
-			GLP_Set4fv (&p->prog, p->pfloor, d->post_floor);
-			GLP_Set3fv (&p->prog, p->pdl, d->post_dlight);
-			GLP_Set4fv (&p->prog, p->popt, d->post_opt);
-		}
-		if (d->light == RMG_LIGHT_SMOOTH || (p->ldir >= 0 && d->matx))
-			GLP_Set3fv (&p->prog, p->ldir, d->ldir);
-		if (d->matx && p->bxf >= 0)
-		{
-			// glTF material extras: texture transforms (rows of 3), emission, which GL facing is the model's front
-			GLP_Set3fvN (&p->prog, p->bxf, 2, d->xf[0]);
-			GLP_Set3fvN (&p->prog, p->mxf, 2, d->xf[1]);
-			GLP_Set3fvN (&p->prog, p->exf, 2, d->xf[2]);
-			GLP_Set3fv (&p->prog, p->emis, d->emis);
-			GLP_Set1f (&p->prog, p->emuse, d->emis_tex ? 1.0f : 0.0f);
-			GLP_Set1f (&p->prog, p->ffront, (float)d->ffront);
-			if (p->shadeb >= 0)
-				GLP_Set3fv (&p->prog, p->shadeb, d->shade_b);
-			if (d->emis_tex)
-			{
-				GL_BindUnit (3, d->emis_tex->texnum);
-			}
-		}
-		if (d->light == RMG_LIGHT_DIR || d->light == RMG_LIGHT_SMOOTH || d->refl || d->spec || (d->props && d->dlights) || d->matx)
-			GLP_Set1f (&p->prog, p->frac, d->backlerp);
-		if (d->props)
-		{
-			GLP_Set4fvN (&p->prog, p->props, 2, d->pvec);
-			if (p->penv >= 0)
-				GLP_Set1f (&p->prog, p->penv, d->penv);
-			if (d->dlights && p->dlpos >= 0)
-			{
-				GLP_Set4fvN (&p->prog, p->dlpos, 8, &d->dlpos[0][0]);
-				GLP_Set4fvN (&p->prog, p->dlcol, 8, &d->dlcol[0][0]);
-			}
-		}
+		RMG_LightUniforms (p, d);
+		RMG_MaterialUniforms (p, d);
+		RMG_PropsUniforms (p, d);
 		if (d->spec)
-		{
-			GLP_Set3fv (&p->prog, p->sdir, d->sdir);
-			GLP_Set3fv (&p->prog, p->scol, d->scol);
-			GLP_Set3fv (&p->prog, p->eye, d->eye);
-			GLP_Set4fv (&p->prog, p->mat, d->spec_mat);
-			if (d->mr)
-			{
-				GLP_Set1f (&p->prog, p->rf, d->mr_rough);
-				GL_BindUnit (2, d->mr->texnum);
-			}
-			if (d->spec == 2 && d->env)
-			{
-				GL_SelectTexture (GL_TEXTURE1_SGIS);
-				GL_Bind (d->env->texnum);
-				GL_SelectTexture (GL_TEXTURE0_SGIS);
-			}
-		}
+			RMG_HighlightUniforms (p, d);
 		if (d->refl)
-		{
-			GLP_Set3fvN (&p->prog, p->rot, 3, d->rot);
-			GLP_Set3fv (&p->prog, p->trans, d->trans);
-			GLP_Set3fv (&p->prog, p->vieworg, d->vieworg);
-			GLP_Set3fv (&p->prog, p->los, d->los);
-		}
+			RMG_ReflectionUniforms (p, d);
 	}
 
 	rmg_cur.g = g;
@@ -1025,37 +1276,7 @@ int RMG_Begin (const rmg_draw_t *d)
 	rmg_cur.blend3 = d->blend3 && !d->skin;
 	rmg_cur.use_nrm = rmg_cur.use_snrm = 0;
 	RMG_ApplyAlphaMask ();
-	if (g->skin)
-	{
-		// normals come from the skin stream
-	}
-	else if (!shadow && (d->light == RMG_LIGHT_DIR || d->light == RMG_LIGHT_SMOOTH || d->refl || d->spec || (d->props && d->dlights && !d->shell) || (d->matx && !d->shell)))
-		RMG_UseNormals (d);
-	else if (d->shell)
-	{
-		if (d->shell_normals)
-		{
-			// retail's same-frame shell offset (U6): normals of other vertices than the drawn one, supplied per render vertex
-			int		off, n = g->verts * 12;
-			float	*dst;
-
-			if (!rmg_shellstream.id)
-			{
-				RMG_Late ("buffer", "shell stream");
-				GLB_CreateStream (&rmg_shellstream, GLC_ARRAY_BUFFER, 1 << 20);
-			}
-			dst = (float *)GLB_StreamAlloc (&rmg_shellstream, n, 4, &off);
-			if (dst)
-			{
-				memcpy (dst, d->shell_normals, n);
-				GLB_StreamCommit (&rmg_shellstream);
-				rmg_cur.use_snrm = 1;
-				rmg_cur.snrm_off = off;
-			}
-		}
-		else
-			RMG_UseNormals (d);
-	}
+	RMG_SelectNormals (d, g);
 	return RMG_BeginPosed (d);
 }
 
@@ -1067,12 +1288,12 @@ void RMG_SetPalette (const rmg_draw_t *d, int palette)
 	int				i, n;
 
 	glprog_t		*gp = rmg_cur.pbrprog ? &rmg_cur.pbrprog->prog : rmg_cur.prog ? &rmg_cur.prog->prog : NULL;
-	int				bones = rmg_cur.pbrprog ? rmg_cur.pbrprog->bones : rmg_cur.prog ? rmg_cur.prog->bones : -1;
+	int				bones = rmg_cur.pbrprog ? rmg_cur.pbrprog->pose.joints : rmg_cur.prog ? rmg_cur.prog->pose.joints : -1;
 
 	if (!sk || !gp || bones < 0 || palette < 0 || palette >= sk->num_palettes)
 		return;
 	n = sk->pal_count[palette];
-	if (n > RM_PaletteSize ())			// the size u_bones was built with
+	if (n > RM_PaletteSize ())			// the size u_joints was built with
 		n = RM_PaletteSize ();
 	for (i = 0; i < n; i++)
 		memcpy (rows + i * 12, d->mats + sk->pal_joints[sk->pal_first[palette] + i] * 12, 12 * sizeof(float));
@@ -1116,16 +1337,12 @@ void RMG_Shutdown (void)
 		free (rmg_progs[i]);
 		rmg_progs[i] = NULL;
 	}
-	free (rmg_vs); rmg_vs = NULL;
-	free (rmg_fs); rmg_fs = NULL;
 	for (i = 0; i < RMG_PBR_VARIANTS; i++)
 	{
 		if (rmg_pbr_progs[i].built)
 			GLP_Free (&rmg_pbr_progs[i].prog);
 		memset (&rmg_pbr_progs[i], 0, sizeof(rmg_pbr_progs[i]));
 	}
-	free (rmg_pbr_vs); rmg_pbr_vs = NULL;
-	free (rmg_pbr_fs); rmg_pbr_fs = NULL;
 	GLB_Free (&rmg_shellstream);
 	memset (&rmg_shellstream, 0, sizeof (rmg_shellstream));
 	GLB_Free (&rmg_posedstream);

@@ -2582,7 +2582,9 @@ it. The tests are registered only in a build with libkpnp.
 
 The renderer's GLSL sources are files in `ref_gl/shaders/`: `NAME.vert.glsl` and `NAME.frag.glsl` for a program's
 stages, and the parts the renderer puts in front of them (`prelude_*.glsl` for the GLSL 3.30 programs, `fog_*.glsl` for
-the GLSL 1.20 ones that use the fixed-function fog). The build makes them C strings in
+the GLSL 1.20 ones that use the fixed-function fog). A model program's stage is a list of part files instead
+(`model_*.glsl`, one alternative of one feature each), which `ref_gl/gl_rmgpu.c` chooses by the variant's key and joins
+in order; the check builds the same lists. The build makes them C strings in
 `build/<preset>/ref_gl/gen/ref_shaders.h` (`cmake/shaders.cmake`), without their `//` comments, so the renderer reads
 no file at run time.
 

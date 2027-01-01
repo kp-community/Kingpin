@@ -52,11 +52,15 @@ FMA = "#define KP_FMA 1\n#define fma(a, b, c) ((a) * (b) + (c))\n"
 MODULE_FRAGMENT = "void main ()\n{\n\tkp_FragColor = kp_Sample (kp_UV);\n}\n"
 
 
+Parts = tuple[tuple[str, ...], tuple[str, ...]]  # the part files of a variant's vertex and fragment stages, in order
+
+
 @dataclass(frozen=True)
 class Program:
     """A program as its builder makes it: GLSL 1.20 (GLP_Build) or 3.30 (GLP_Build330), its two sources, whether the
     builder puts the fog part in front of them, whether it puts the fixed function's position in front of the GLSL 1.20
-    vertex source, and the define lines of each variant. A GLSL 3.30 program is built with and without the fma lines."""
+    vertex source, and the define lines of each variant. A GLSL 3.30 program is built with and without the fma lines.
+    A program whose stages are lists of part files gives each variant's lists in parts instead of vert and frag."""
 
     name: str
     dialect: int
@@ -66,6 +70,7 @@ class Program:
     variants: tuple[str, ...]
     fixed: bool = False
     text: str = ""
+    parts: tuple[Parts, ...] = ()
 
 
 def defines(*names: str) -> str:
@@ -91,31 +96,130 @@ def world_variants(*extra: str) -> tuple[str, ...]:
     return tuple(defines(f"MAX_DLIGHTS {MAX_DLIGHTS}") + e for e in extra)
 
 
-# the model program's options (gl_rmgpu.c, RMG_Key and RMG_Program): the light or the shadow, then the flags
-MODEL_LIGHTS = ("LIGHT_BASE", "LIGHT_CONST", "LIGHT_DIR", "LIGHT_SMOOTH", "SHADOW_MD2", "SHADOW_MDX", "SHADOW_MDX_DIR")
-MODEL_FLAGS = ("SHELL", "REFL", "REFL_VLOS", "SPEC", "ENV", "MR", "SKIN", "BLEND3", "PROPS", "DLIGHTS", "MATX")
+# the model program's options (gl_rmgpu.c, RMG_Key): the light or the shadow, then the flags, each with its key bit
+MODEL_LIGHTS = {
+    "LIGHT_BASE": 0,
+    "LIGHT_CONST": 1,
+    "LIGHT_DIR": 2,
+    "LIGHT_SMOOTH": 3,
+    "SHADOW_MD2": 1 << 5,
+    "SHADOW_MDX": 2 << 5,
+    "SHADOW_MDX_DIR": 3 << 5,
+}
+MODEL_FLAGS = {
+    "SHELL": 4,
+    "REFL": 8,
+    "REFL_VLOS": 16,
+    "HIGHLIGHT": 128,
+    "ENVIRONMENT": 256,
+    "METAL_TEXTURE": 512,
+    "SKIN": 1024,
+    "THREE_FRAMES": 2048,
+    "PROPS": 4096,
+    "DLIGHTS": 8192,
+    "GLTF_MATERIAL": 16384,
+    "FMA": 1 << 15,  # not a key bit: the driver has fma, so the fma lines come first (GLP_FmaDefines)
+}
+# What GLP_FmaDefines gives in front of a GLSL 1.20 model program's defines; glslang takes the extension line there,
+# and the model parts need it for "precise".
+MODEL_FMA = "#extension GL_ARB_gpu_shader5 : enable\n#define KP_FMA 1\n"
 
 
 def model_valid(light: str, on: frozenset[str]) -> bool:
     """The combinations RMG_Key can give."""
     shadow = light.startswith("SHADOW")
     rules = (
-        (on & {"SPEC", "ENV", "MR", "PROPS", "DLIGHTS", "MATX"} and shadow),
-        ("ENV" in on and "SPEC" not in on),
-        ("MR" in on and "SPEC" not in on),
-        ("BLEND3" in on and "SKIN" in on),
+        (on & {"HIGHLIGHT", "ENVIRONMENT", "METAL_TEXTURE", "PROPS", "DLIGHTS", "GLTF_MATERIAL"} and shadow),
+        ("ENVIRONMENT" in on and "HIGHLIGHT" not in on),
+        ("METAL_TEXTURE" in on and "HIGHLIGHT" not in on),
+        ("THREE_FRAMES" in on and "SKIN" in on),
         ("DLIGHTS" in on and ("PROPS" not in on or "SHELL" in on)),
-        ("MATX" in on and on & {"SHELL", "REFL"}),
+        ("GLTF_MATERIAL" in on and on & {"SHELL", "REFL"}),
     )
     return not any(rules)
 
 
-def model_variant(light: str, on: frozenset[str]) -> str:
-    names = [light] + [f for f in MODEL_FLAGS if f in on]
-    return defines(*(f"SKIN\n#define PAL {PALETTE}" if n == "SKIN" else n for n in names))
+def model_key(light: str, on: frozenset[str]) -> int:
+    return MODEL_LIGHTS[light] | sum(MODEL_FLAGS[f] for f in on)
 
 
-def model_variants() -> tuple[str, ...]:
+def palette_define(key: int, bit: int) -> str:
+    return f"#define PALETTE_SIZE {PALETTE}\n" if key & bit else ""
+
+
+def model_defines(key: int) -> str:
+    """gl_rmgpu.c's RMG_ProgramDefines."""
+    return (
+        (MODEL_FMA if key & MODEL_FLAGS["FMA"] else "")
+        + ("#define HIGHLIGHT\n" if key & 128 else "")
+        + ("#define ENVIRONMENT\n" if key & 256 else "")
+        + ("#define GLTF_MATERIAL\n" if key & 16384 else "")
+        + palette_define(key, 1024)
+    )
+
+
+POSE_PARTS = ("model_pose_frames.vert", "model_pose_three_frames.vert", "model_pose_skin.vert")
+LIGHT_PARTS = (
+    "model_light_shadedots.vert",
+    "model_light_constant.vert",
+    "model_light_directional.vert",
+    "model_light_smooth.vert",
+)
+
+
+def pose_part(skin: int, three_frames: int) -> str:
+    return POSE_PARTS[2 if skin else 1 if three_frames else 0]
+
+
+def pose_parts(key: int, props: int) -> list[str]:
+    """gl_rmgpu.c's RMG_PoseParts."""
+    return [
+        "model_inputs.vert",
+        pose_part(key & 1024, key & 2048),
+        ("model_props_default.vert", "model_props_uniform.vert")[props],
+        ("model_place_posed.vert", "model_place_shell.vert")[(key >> 2) & 1],
+    ]
+
+
+def surface_vertex_parts(key: int) -> list[str]:
+    """RMG_SurfaceVertexParts."""
+    light = key & 3
+    parts = pose_parts(key, (key >> 12) & 1)
+    if light in (0, 3):
+        parts.append("model_light_smooth_term.vert")
+    parts.append(LIGHT_PARTS[light])
+    parts.append(("model_dlights_none.vert", "model_dlights_vertex.vert")[(key >> 13) & 1])
+    if key & 8:
+        parts.append(("model_sight_entity.vert", "model_sight_vertex.vert")[(key >> 4) & 1])
+    parts.append(("model_texcoords_skin.vert", "model_texcoords_reflection.vert")[(key >> 3) & 1])
+    if key & 128:
+        parts.append("model_highlight.vert")
+    return parts
+
+
+def surface_fragment_parts(key: int) -> list[str]:
+    """RMG_SurfaceFragmentParts."""
+    parts = ["model_texture_transform.frag"] if key & 16384 else []
+    parts.append(("model_material_plain.frag", "model_material_gltf.frag")[(key >> 14) & 1])
+    if key & 256:
+        parts.append(("model_props_default.frag", "model_props_uniform.frag")[(key >> 12) & 1])
+    if key & 128:
+        parts += [("model_metal_constant.frag", "model_metal_texture.frag")[(key >> 9) & 1], "model_highlight.frag"]
+    return parts
+
+
+def model_parts(key: int) -> Parts:
+    """gl_rmgpu.c's RMG_ProgramParts: bits 5-6 make the shadow kind whatever bit 2 says (a shell's shadow is its
+    shell's), else bit 2 the shell kind."""
+    if key & 0x60:
+        shadow = ("model_shadow_md2", "model_shadow_mdx", "model_shadow_mdx_directional")[((key >> 5) & 3) - 1]
+        return (*pose_parts(key, 0), shadow + ".vert", "model_shadow.vert"), ("model_shadow.frag",)
+    if key & 4:
+        return (*surface_vertex_parts(key), "model_surface.vert"), ("model_shell.frag",)
+    return (*surface_vertex_parts(key), "model_surface.vert"), (*surface_fragment_parts(key), "model_surface.frag")
+
+
+def model_variants() -> tuple[tuple[str, Parts], ...]:
     """A set of the program's combinations in which every two options that can go together do at least once: each light
     with every flag it can take, then greedy picks from the valid combinations. All of them would be a sweep."""
     combos = [
@@ -141,20 +245,43 @@ def model_variants() -> tuple[str, ...]:
         best = max(combos, key=lambda c: len(pairs(c) & wanted))
         chosen.append(best)
         wanted -= pairs(best)
-    return tuple(model_variant(light, on) for light, on in chosen)
+    keys = [model_key(light, on) for light, on in chosen]
+    return tuple((model_defines(key), model_parts(key)) for key in keys)
 
 
-def pbr_variants() -> tuple[str, ...]:
-    """gl_rmgpu.c's RMG_PbrProgram: every combination RMG_PbrKey can give (BLEND3 only without SKIN)."""
-    out: list[str] = []
-    for key in range(16):
-        if key & 1 and key & 2:
-            continue
-        names = [
-            n for bit, n in ((1, f"SKIN\n#define PAL {PALETTE}"), (2, "BLEND3"), (4, "NMAP"), (8, "OCC")) if key & bit
-        ]
-        out.append(defines(*names))
-    return tuple(out)
+def pbr_parts(key: int) -> Parts:
+    """gl_rmgpu.c's RMG_PbrProgramParts."""
+    vert = ["model_inputs.vert", pose_part(key & 1, key & 2)] + (["model_pbr_tangent.vert"] if key & 4 else [])
+    frag = [
+        "model_texture_transform.frag",
+        "model_color_space.frag",
+        "model_material_gltf.frag",
+        "model_pbr_surface.frag",
+        ("model_pbr_normal_vertex.frag", "model_pbr_normal_map.frag")[(key >> 2) & 1],
+        "model_pbr_brdf.frag",
+        "model_pbr_lights.frag",
+        "model_pbr_finish.frag",
+        ("model_pbr_occlusion_none.frag", "model_pbr_occlusion_map.frag")[(key >> 3) & 1],
+        "model_pbr.frag",
+    ]
+    return (*vert, "model_pbr.vert"), tuple(frag)
+
+
+def pbr_variants() -> tuple[tuple[str, Parts], ...]:
+    """gl_rmgpu.c's RMG_PbrProgram: every combination RMG_PbrKey can give (three frames only without skin), with and
+    without the fma lines."""
+    return tuple(
+        (lead + ("#define NORMAL_MAP\n" if key & 4 else "") + palette_define(key, 1), pbr_parts(key))
+        for key in range(16)
+        if not key & 1 or not key & 2
+        for lead in ("", MODEL_FMA)
+    )
+
+
+def parts_program(name: str, variants: tuple[tuple[str, Parts], ...]) -> Program:
+    """A GLSL 1.20 program with the fog part, each of whose variants gives its defines and its part files."""
+    defines, parts = zip(*variants, strict=True)
+    return Program(name, 120, "", "", fog=True, variants=defines, parts=parts)
 
 
 PROGRAMS = (
@@ -181,8 +308,8 @@ PROGRAMS = (
     Program(
         "post_bloom_emissive", 330, "post_bloom_emissive.vert", "post_bloom_emissive.frag", fog=False, variants=("",)
     ),
-    Program("model", 120, "model.vert", "model.frag", fog=True, variants=model_variants()),
-    Program("model_pbr", 120, "model_pbr.vert", "model_pbr.frag", fog=True, variants=pbr_variants()),
+    parts_program("model", model_variants()),
+    parts_program("model_pbr", pbr_variants()),
     Program("overlay_water", 120, "overlay_water.vert", "overlay_water.frag", fog=True, variants=("",)),
     Program("overlay_ripples", 120, "overlay_ripples.vert", "overlay_ripples.frag", fog=True, variants=("",)),
     Program(
@@ -241,10 +368,14 @@ def read(name: str) -> str:
     return (SHADERS / f"{name}.glsl").read_text(encoding="utf-8")
 
 
-def stage_text(program: Program, stage: str, profile: str, variant: str) -> str:
+def stage_text(program: Program, stage: str, profile: str, index: int) -> str:
     """One stage's text as gl_program.c puts it together (Prog_Compile, Prog_Compile330); a GLSL 3.30 profile is compat
     or core, with "+fma" when the driver has fma."""
-    source = read(program.vert if stage == "vert" else program.frag)
+    variant = program.variants[index]
+    if program.parts:
+        source = "".join(read(part) for part in program.parts[index][0 if stage == "vert" else 1])
+    else:
+        source = read(program.vert if stage == "vert" else program.frag)
     if stage != "vert":
         source += program.text
     if program.fixed and stage == "vert":
@@ -331,8 +462,8 @@ def run(glslang: str, folder: Path, job: Job) -> str:
     stem = folder / f"{job.program.name}.{job.profile}.{job.index}"
     files = write_stages(
         stem,
-        stage_text(job.program, "vert", job.profile, job.variant),
-        stage_text(job.program, "frag", job.profile, job.variant),
+        stage_text(job.program, "vert", job.profile, job.index),
+        stage_text(job.program, "frag", job.profile, job.index),
     )
     messages = glslang_messages(glslang, files) or interface_messages(glslang, files)
     if messages:
@@ -358,23 +489,24 @@ def self_test(glslang: str, folder: Path) -> str:
     return "" if len(found) == 2 else "self-test: the interface comparison missed a mismatch"  # noqa: PLR2004
 
 
-def parts_of(program: Program) -> list[str]:
-    """The source files a program is put together from."""
-    parts = [program.vert, program.frag] + (["fog_vertex", "fog_fragment"] if program.fog else [])
+def parts_of(program: Program, index: int) -> list[str]:
+    """The source files one variant of a program is put together from."""
+    parts = [*program.parts[index][0], *program.parts[index][1]] if program.parts else [program.vert, program.frag]
+    parts += ["fog_vertex", "fog_fragment"] if program.fog else []
     if program.dialect == 330:  # noqa: PLR2004
         parts += ["prelude_common", "prelude_compat", "prelude_core", "fixed_transform"]
     return parts + (["fixed_transform"] if program.fixed else [])
 
 
 def table_problems() -> list[str]:
-    """The source files no program uses, and the names a source file tests that no variant of the programs using it
-    defines, or that every one does (a GLSL 3.30 program's variants counted with and without the fma lines)."""
+    """The source files no program uses, and the names a source file tests that no variant using it defines, or that
+    every one does (a GLSL 3.30 program's variants counted with and without the fma lines)."""
     variants_of: dict[str, list[str]] = {}
     for program in PROGRAMS:
         leads = ("", FMA) if program.dialect == 330 else ("",)  # noqa: PLR2004
-        variants = [v + lead for v in program.variants for lead in leads]
-        for part in parts_of(program):
-            variants_of.setdefault(part, []).extend(variants)
+        for index, variant in enumerate(program.variants):
+            for part in parts_of(program, index):
+                variants_of.setdefault(part, []).extend(variant + lead for lead in leads)
     problems = [
         f"{path.name}: no program uses it" for path in sorted(SHADERS.glob("*.glsl")) if path.stem not in variants_of
     ]
