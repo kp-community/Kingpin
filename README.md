@@ -184,9 +184,10 @@ engine with the same tag. The option is empty by default, and the engine is then
 single-player game and a listen server's own player then play over protocol 32. With the library they play over KPNP
 through an in-memory loopback, whatever `sv_kpnp` and `maxclients` say; `cl_kpnp 0` keeps them on protocol 32. The
 library takes the engine's code generation flags, and builds with the compiler's default warnings.
-The engine is built and tested with that release (`KPNP_API_VERSION` 1, `KPNP_API_REVISION` 3). At start-up it
-checks that the library has the same interface version and the same revision or a later one, and leaves KPNP off
-with a console line when it has not.
+The engine is built and tested with that release (`KPNP_API_VERSION` 1, `KPNP_API_REVISION` 3), and refuses to
+compile against a library before 0.4.1, the first to send an entity that comes back into a client's view whole when
+its class has a fresh field, as kp.entity's old origin is. At start-up it checks that the library has the same
+interface version and the same revision or a later one, and leaves KPNP off with a console line when it has not.
 
 ## Release
 

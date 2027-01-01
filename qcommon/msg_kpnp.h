@@ -212,6 +212,10 @@ qboolean MSG_KpnpRowEntity (const msgk_entity_t *row, entity_state_t *s, unsigne
 // whether each of the MAX_MODEL_PARTS parts names a model the level has: index 0 (none), or one below models, the
 // entries the level declared for kp.models
 qboolean MSG_KpnpPartsHeld (const model_part_t *parts, int models);
+// whether the server must mark the entity's row afresh, so that every client is sent its old origin again: true for a
+// beam (its far end is its old origin) that had no row at the tick before (before is NULL), was no beam then, or whose
+// far end moved. libkpnp itself sends the old origin of an entity that is new to a client.
+qboolean MSG_KpnpEntityAfresh (const entity_state_t *before, const entity_state_t *now);
 // an entity row's direction ([PITCH] and [YAW], degrees), which MSG_KpnpEntityRow leaves unset. The reader is true,
 // with both angles taken to -180 to 180, when bit 0 of the set field is on and both angles are finite and within -360
 // to 360; otherwise false with angles 0

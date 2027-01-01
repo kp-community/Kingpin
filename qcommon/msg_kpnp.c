@@ -17,7 +17,8 @@ msg_kpnp.c: the engine's state as KPNP (KP-RFC 0003) sends it (msg_kpnp.h). The 
 game library of Kingpin 1.21's interface, with the tables of its configuration strings (14.3, 16), and the two of the
 HUD elements a game sets (game/kp_hud.h). The rows: an entity and the player with their model parts and lights, a HUD
 element and a slot of one. One list per class gives the server's declaration of each field and where both sides keep
-it; the first four classes list their fields in the order section 16 recommends. Compiled only in a build with libkpnp.
+it; the first four classes list their fields in the order section 16 recommends, except kp.entity, whose fields are in
+the order a busy server changes them (7.2). Compiled only in a build with libkpnp.
 */
 #include "qcommon.h"
 #include "msg_kpnp.h"
@@ -285,25 +286,22 @@ enum
 	MSGK_STATE (X, R, 63)
 
 // kp.entity: each field at the step protocol 32 sends it, except the angles, which have 16 bits instead of 8. The
-// origins are sent as differences from the record's start. alpha is not sent, as in protocol 32. The entity
-// extension's groups of fields (game/kp_entity.h: direction, shape, part layout, light) come last, each declared only
-// on a level whose game library looked the extension up, so every other field keeps its number whichever groups a
-// level declares.
+// origins and the frame are sent as differences from the record's start. alpha is not sent, as in protocol 32. The
+// fields a busy server changes most often come first, since a record's head is as long as its highest changed field
+// needs (7.2). The entity extension's groups (game/kp_entity.h) follow, each declared only on a level whose game
+// library looked the extension up. old_origin is last and fresh (8.2): only a record that starts afresh carries it.
 #define MSGK_ENTITY_FIELDS(X, R) \
-	X (R, frame, "frame", KPNP_CT_I32, s.frame, MSGK_SINT, 0, 0) \
+	X (R, frame, "frame", KPNP_CT_I32, s.frame, MSGK_DELTA, 0, 0) \
 	X (R, angles_y, "angles.y", KPNP_CT_F32_DEG, s.angles[1], MSGK_ANGLE, 16, 0) \
 	X (R, origin_y, "origin.y", KPNP_CT_F32, s.origin[1], MSGK_DELTA, 8, 0) \
 	X (R, origin_x, "origin.x", KPNP_CT_F32, s.origin[0], MSGK_DELTA, 8, 0) \
-	X (R, effects, "effects", KPNP_CT_U32, s.effects, MSGK_UINT, 0, 0) \
 	X (R, origin_z, "origin.z", KPNP_CT_F32, s.origin[2], MSGK_DELTA, 8, 0) \
-	X (R, renderfx2, "renderfx2", KPNP_CT_U32, s.renderfx2, MSGK_UINT, 0, 0) \
-	X (R, old_origin_x, "old_origin.x", KPNP_CT_F32, s.old_origin[0], MSGK_DELTA, 8, 0) \
-	X (R, old_origin_y, "old_origin.y", KPNP_CT_F32, s.old_origin[1], MSGK_DELTA, 8, 0) \
-	X (R, old_origin_z, "old_origin.z", KPNP_CT_F32, s.old_origin[2], MSGK_DELTA, 8, 0) \
+	X (R, event, "event", KPNP_CT_I32, s.event, MSGK_SINT, 0, 0) \
 	X (R, angles_z, "angles.z", KPNP_CT_F32_DEG, s.angles[2], MSGK_ANGLE, 16, 0) \
 	X (R, lighting, "lighting", KPNP_CT_BYTES, lighting, MSGK_BYTES, MSGK_LIGHTING_MAX, 0) \
 	X (R, angles_x, "angles.x", KPNP_CT_F32_DEG, s.angles[0], MSGK_ANGLE, 16, 0) \
-	X (R, event, "event", KPNP_CT_I32, s.event, MSGK_SINT, 0, 0) \
+	X (R, effects, "effects", KPNP_CT_U32, s.effects, MSGK_UINT, 0, 0) \
+	X (R, renderfx2, "renderfx2", KPNP_CT_U32, s.renderfx2, MSGK_UINT, 0, 0) \
 	X (R, modelindex, "modelindex", KPNP_CT_I32, s.modelindex, MSGK_INDEX, MSGK_T_MODELS, 0) \
 	X (R, parts, "parts", KPNP_CT_BYTES, parts, MSGK_BYTES, MSGK_PARTS_MAX, 0) \
 	X (R, wparts, "parts.wide", KPNP_CT_BYTES, wparts, MSGK_BYTES, MSGK_PARTS_WIDE_MAX, 0) \
@@ -323,7 +321,10 @@ enum
 	X (R, shape_maxs_y, "KP_shape.maxs.y", KPNP_CT_F32, shape_maxs[1], MSGK_SINT, 8, 0) \
 	X (R, shape_maxs_z, "KP_shape.maxs.z", KPNP_CT_F32, shape_maxs[2], MSGK_SINT, 8, 0) \
 	X (R, part_layout, "KP_part_layout", KPNP_CT_U8, part_layout, MSGK_UINT, 0, 0) \
-	X (R, light, "KP_light", KPNP_CT_U8, light, MSGK_UINT, 0, 0)
+	X (R, light, "KP_light", KPNP_CT_U8, light, MSGK_UINT, 0, 0) \
+	X (R, old_origin_x, "old_origin.x", KPNP_CT_F32, s.old_origin[0], MSGK_DELTA, 8, KPNP_FIELD_FRESH) \
+	X (R, old_origin_y, "old_origin.y", KPNP_CT_F32, s.old_origin[1], MSGK_DELTA, 8, KPNP_FIELD_FRESH) \
+	X (R, old_origin_z, "old_origin.z", KPNP_CT_F32, s.old_origin[2], MSGK_DELTA, 8, KPNP_FIELD_FRESH)
 
 // kp.sound: protocol 32's sound message, its delays as one offset (16): the volume and the attenuation at protocol 32's
 // steps, the offset in 64000ths of a second (both its thousandths and Kingpin's sixty-fourths), all signed, since the
@@ -466,9 +467,10 @@ _Static_assert (MSGK_F_player_wparts == MSGK_F_player_parts + 1 && MSGK_F_entity
 #define	MSGK_SHAPE_FIELDS		7		// KP_shape.kind, .mins.x to .z, .maxs.x to .z
 #define	MSGK_LAYOUT_FIELDS		1		// KP_part_layout
 #define	MSGK_LIGHT_FIELDS		1		// KP_light
+#define	MSGK_FRESH_FIELDS		3		// old_origin.x, .y and .z
 _Static_assert (MSGK_F_entity_direction_y
 	== MSGK_COUNT (msgk_entity_descs) - MSGK_DIRECTION_FIELDS - MSGK_SHAPE_FIELDS - MSGK_LAYOUT_FIELDS
-		- MSGK_LIGHT_FIELDS
+		- MSGK_LIGHT_FIELDS - MSGK_FRESH_FIELDS
 	&& MSGK_F_entity_direction_x == MSGK_F_entity_direction_y + 1
 	&& MSGK_F_entity_direction_set == MSGK_F_entity_direction_x + 1
 	&& MSGK_F_entity_shape_kind == MSGK_F_entity_direction_set + 1
@@ -479,10 +481,14 @@ _Static_assert (MSGK_F_entity_direction_y
 	&& MSGK_F_entity_shape_maxs_y == MSGK_F_entity_shape_kind + 5
 	&& MSGK_F_entity_shape_maxs_z == MSGK_F_entity_shape_kind + 6
 	&& MSGK_F_entity_part_layout == MSGK_F_entity_shape_maxs_z + 1
-	&& MSGK_F_entity_light == MSGK_F_entity_part_layout + 1,
-	"the direction's three fields, the shape's seven, the layout's one, then the light's one, are the entity's last");
+	&& MSGK_F_entity_light == MSGK_F_entity_part_layout + 1
+	&& MSGK_F_entity_old_origin_x == MSGK_F_entity_light + 1
+	&& MSGK_F_entity_old_origin_y == MSGK_F_entity_old_origin_x + 1
+	&& MSGK_F_entity_old_origin_z == MSGK_F_entity_old_origin_y + 1,
+	"the direction's three fields, the shape's seven, the layout's one, the light's one, then the old origin's three, "
+	"are the entity's last");
 
-// the entity's groups a level may declare, each whole and after the other fields, in this order
+// the entity's groups a level may declare, each whole, between the other fields and the fresh fields, in this order
 static const struct
 {
 	int		flag;			// MSGK_DECLARE_*
@@ -517,7 +523,7 @@ static size_t MSGK_PartsField (kpnp_field_desc *out, const kpnp_field_desc *list
 }
 
 // builds msgk_entity_declared, the entity's fields a level declares: the fields before the groups, with one of parts
-// and parts.wide, then each group whose flag is in declare. Returns how many
+// and parts.wide, then each group whose flag is in declare, then the fresh fields. Returns how many
 static size_t MSGK_EntityDeclared (int declare)
 {
 	size_t	n, g;
@@ -532,7 +538,9 @@ static size_t MSGK_EntityDeclared (int declare)
 			msgk_entity_groups[g].count * sizeof(msgk_entity_declared[0]));
 		n += msgk_entity_groups[g].count;
 	}
-	return n;
+	memcpy (&msgk_entity_declared[n], &msgk_entity_descs[MSGK_F_entity_old_origin_x],
+		MSGK_FRESH_FIELDS * sizeof(msgk_entity_declared[0]));
+	return n + MSGK_FRESH_FIELDS;
 }
 
 // the greatest record of an event class by 9.1's rule: 3 bytes of class number, 37 of head, 10 of "cmd", 10 for each
@@ -633,8 +641,8 @@ int MSG_KpnpClassNumber (const char *name)
 	return 0;
 }
 
-// "name:form.encoding.param" for each field, ":exact" after an exact one, joined by commas; a text longer than size
-// ends after the last field that fits whole, with "..." when that fits
+// "name:form.encoding.param" for each field, ":exact" after an exact one and ":fresh" after a fresh one, joined by
+// commas; a text longer than size ends after the last field that fits whole, with "..." when that fits
 void MSG_KpnpClassText (const struct kpnp_class_desc *c, char *text, size_t size)
 {
 	const kpnp_field_desc	*f;
@@ -647,9 +655,9 @@ void MSG_KpnpClassText (const struct kpnp_class_desc *c, char *text, size_t size
 	for (i = 0; i < c->field_count; i++)
 	{
 		f = &c->fields[i];
-		n = snprintf (text + len, size - len, "%s%s:%llu.%llu.%llu%s", i ? "," : "", f->bind->name,
+		n = snprintf (text + len, size - len, "%s%s:%llu.%llu.%llu%s%s", i ? "," : "", f->bind->name,
 			(unsigned long long)f->form, (unsigned long long)f->enc, (unsigned long long)f->param,
-			(f->flags & KPNP_FIELD_EXACT) ? ":exact" : "");
+			(f->flags & KPNP_FIELD_EXACT) ? ":exact" : "", (f->flags & KPNP_FIELD_FRESH) ? ":fresh" : "");
 		if (n < 0 || (size_t)n >= size - len)
 		{
 			text[len] = 0;
@@ -954,6 +962,16 @@ qboolean MSG_KpnpEntityRow (msgk_entity_t *row, const entity_state_t *s, const i
 	row->part_layout = 0;
 	row->light = 0;
 	return changed;
+}
+
+qboolean MSG_KpnpEntityAfresh (const entity_state_t *before, const entity_state_t *now)
+{
+	if (!(now->renderfx & RF_BEAM))
+		return false;
+	if (!before || !(before->renderfx & RF_BEAM))
+		return true;
+	return before->old_origin[0] != now->old_origin[0] || before->old_origin[1] != now->old_origin[1]
+		|| before->old_origin[2] != now->old_origin[2];
 }
 
 void MSG_KpnpDirectionRow (msgk_entity_t *row, qboolean set, const float angles[2])
