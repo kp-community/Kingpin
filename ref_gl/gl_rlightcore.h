@@ -165,7 +165,7 @@ typedef struct
 	int					num_keys;
 	const rlbox_t		*boxes;				// one for each entry of the frame's entity list
 	int					num_entities;
-	const struct model_s	*world;			// the map: its leaves, planes and vertices are read, nothing else
+	const struct model_s	*world;			// the map: its leaves, planes and vertices are read, and its walk stack is used
 	int					atlas_across, atlas_down;	// the cells the atlas already made holds (0: none); the frame's grid is no smaller
 	rlsettings_t		settings;
 } rlprepare_t;

@@ -6,7 +6,7 @@ vec3 world_eye ()
 {
 	return -(transpose (mat3 (kp_View)) * kp_View[3].xyz);
 }
-// the face's normal from the slope of its place, turned to the side the eye is on
+// the face's normal from how its world position changes across the screen, turned to the side the eye is on
 vec3 face_normal_to (vec3 to_eye)
 {
 	vec3 n = cross (dFdx (v_world), dFdy (v_world));

@@ -1212,13 +1212,11 @@ static void R_Clear (void)
 		{
 			gldepthmin = 0;
 			gldepthmax = 0.49999;
-			qglDepthFunc (R_FrameDepthFunc ());
 		}
 		else
 		{
 			gldepthmin = 1;
 			gldepthmax = 0.5;
-			qglDepthFunc (R_FrameDepthFunc ());
 		}
 	}
 	else
@@ -1229,9 +1227,9 @@ static void R_Clear (void)
 			qglClear (GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
 		gldepthmin = 0;
 		gldepthmax = 1;
-		qglDepthFunc (R_FrameDepthFunc ());
 	}
 
+	qglDepthFunc (R_FrameDepthFunc ());
 	GLV_SetTarget (NULL);
 }
 
@@ -1284,7 +1282,7 @@ static void R_CopyRefdef (const refdef_t *refdef)
 		r_newrefdef.areabytes = 0;
 }
 
-// the sprites, beams, particles and muzzle flash, and the scene's beams and flares, inside R_DrawViewEffects' bracket
+// the sprites, beams, particles and muzzle flash, with the scene lights' beams and flares, inside R_DrawViewEffects' bracket
 static void R_DrawSceneEffects (void)
 {
 	PROF_BEGIN (PROF_SFXSPRITES);

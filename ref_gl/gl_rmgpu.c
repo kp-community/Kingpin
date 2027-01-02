@@ -27,7 +27,8 @@ See the GNU General Public License for more details.
  * Programs: each stage of a variant is a list of part files (shaders/model_*.glsl), one alternative of one feature per file, chosen by
  * the variant key and ending with the main of its program kind. The kinds: a lit model, a shell, a planar shadow, the pbr
  * program; the scene lights' pass over a lit model and over a pbr one; a model's depth in a shadow cell. The draw record's
- * pass chooses between a base kind, a light kind and the depth kind. The programs are GLSL 3.30 and take the position, the fog and the alpha test from the prelude's kp_ functions. Every kind poses with
+ * pass chooses between a base kind, a light kind and the depth kind. The programs are GLSL 3.30 and take the position,
+ * the fog and the alpha test from the prelude's kp_ functions. Every kind poses with
  * the same part, so a pass drawn over a model at equal depth (the reflection pass, GL_LEQUAL) gets the position of the draw under
  * it; model_inputs.vert.glsl says how that is kept exact. Blending and depth state are GL state the caller sets (gl_rmdraw.c).
  * The draw sets a program's uniforms from an rmg_draw_t, one function per feature.
@@ -427,7 +428,8 @@ static void RMG_BuildProgram (glprog_t *gp, const char *name, const rmg_partlist
 	ri.Sys_Error (ERR_FATAL, "model shader variant %s failed to build (see the log above)", name);
 }
 
-// builds a program, or one the draw can go without (a scene lights' or depth pass); 0 when that one fails to build
+// builds a program. A failed build is fatal, unless the draw can go without the program (optional: a scene lights'
+// or depth pass): then the answer is 0
 static int RMG_BuildPassProgram (glprog_t *gp, int optional, const char *name, const rmg_partlist_t *vs, const rmg_partlist_t *fs, const char *defs)
 {
 	if (!optional)

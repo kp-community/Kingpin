@@ -14,7 +14,7 @@ See the GNU General Public License for more details.
 */
 
 /*
- * gl_rlightcore.c: the scene's lights as pure functions (gl_rlightcore.h). The map is read, never written.
+ * gl_rlightcore.c: the scene's lights as pure functions (gl_rlightcore.h). Of the map, only its walk stack is written.
  */
 #include <float.h>
 #include <limits.h>

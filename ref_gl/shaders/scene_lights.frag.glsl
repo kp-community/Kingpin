@@ -118,7 +118,7 @@ float kp_LightCone (KpLight light, vec3 from_light)
 }
 
 // the colour of a spot's cookie in the direction from the light: its middle on forward, its top towards up, the cone's
-// circle touching its sides. level 0 is read because this runs in a loop and a branch.
+// circle touching its sides. Level 0 is read: inside a loop and a branch a lookup has no slope to pick a level from.
 vec3 kp_LightCookie (KpLight light, vec3 from_light)
 {
 	float outer = light.forward_cone.w;

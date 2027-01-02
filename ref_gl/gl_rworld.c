@@ -1529,8 +1529,8 @@ static qboolean RW_BuildLightRows (void)
 	return true;
 }
 
-// whether the light and depth programs are built, all together at the first lit frame. A driver that cannot build
-// them leaves the world unlit for the session
+// whether the light and depth programs are built, all together at the first lit frame; false from then on when the
+// driver cannot build one
 static qboolean RW_LightPrograms (void)
 {
 	int		i;

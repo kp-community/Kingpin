@@ -45,7 +45,6 @@ static void Effect_Scaled (const float *in, float scale, float *out)
 
 /* ---- state the two draws change, and put back ------------------------------------------------------------------- */
 
-// what the two draws change
 typedef struct
 {
 	GLboolean	blend, depth_test, cull, depth_mask;
@@ -145,7 +144,7 @@ static qboolean Beam_Shown (const rlight_t *light)
 	return light->kind == RLIGHT_SPOT && light->beam > 0;
 }
 
-// binds the block and pictures of the pass and tells the program which of its lights is drawn, and where it is
+// binds the pass's block and pictures, and sets which of its lights the program draws and where it is
 static void Beam_SetLight (const rlframe_t *frame, int pass, int slot, const rlight_t *light)
 {
 	vec3_t	right;
@@ -277,8 +276,8 @@ static float Flare_FogShare (const rlight_t *light)
 	return (float)exp (-view->fog_density * fabs (DotProduct (offset, vpn)));
 }
 
-// queues the glow of one light: a quad across the view, flare_size wide, in the light's colour times strength; a
-// colour above 1 a channel is drawn as that many layers, since a vertex colour stops at 1
+// queues the glow of one light: a quad across the view, flare_size wide, in the light's colour times strength. A
+// colour with a channel above 1 is drawn as that many layers, since a vertex colour stops at 1
 static void Flare_Queue (const glqstate_t *state, const rlight_t *light, float strength)
 {
 	// wound so that the quad's front is towards the eye
@@ -323,7 +322,7 @@ void RL_DrawFlares (const rlframe_t *frame)
 		if (fade <= 0)
 			continue;
 		if (!queued++)
-			Effect_SaveState (&saved);		// before the first GLQ_Quads: a full ring draws, and a draw changes the state
+			Effect_SaveState (&saved);		// before the first GLQ_Quads: it draws the queue when the queue is full, and a draw changes the state
 		Flare_Queue (&state, &frame->lights[i], frame->lights[i].flare * fade);
 	}
 	if (!queued)
@@ -332,7 +331,7 @@ void RL_DrawFlares (const rlframe_t *frame)
 	Effect_RestoreState (&saved);
 }
 
-// frees the beam's program and cone
+// frees the beam's program and cone, and forgets the flare's picture (the images' shutdown frees it)
 void RL_FreeEffects (void)
 {
 	GLP_Free (&rlfx_beam.prog);

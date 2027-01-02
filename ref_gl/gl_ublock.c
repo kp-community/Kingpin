@@ -177,7 +177,7 @@ unsigned GLF_Buffer (void)
 }
 
 // Copies count blocks of stride bytes into the blocks' ring, each at an offset a range can be bound at. False, with no
-// block to use, without memory for them.
+// set held, when there is no memory for them.
 qboolean GLF_SetBlocks (int binding, const void *data, int stride, int count)
 {
 	const byte	*in = (const byte *) data;

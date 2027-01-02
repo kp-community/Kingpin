@@ -664,6 +664,10 @@ void R_GunPerspective (double *f, float zNear);	// f = the view weapon's frustum
 void GL_ScreenShot_f (void);
 void GL_Strings_f (void);
 void R_DrawBrushModel (entity_t *e);
+// which draw of a mesh model: the base one, a reflecting model's reflection (drawn before its base), or a shadow
+// cell's depth draw
+typedef enum { RM_PASS_BASE, RM_PASS_REFLECTION, RM_PASS_DEPTH } rm_pass_t;
+void R_DrawMeshModel (entity_t *e, rm_pass_t pass);
 void R_DrawSpriteModel (entity_t *e);
 void R_DrawBeam( entity_t *e );
 void R_DrawWorld (void);
@@ -748,13 +752,8 @@ qboolean	RM_EntityShadowBox (entity_t *ent, float *mins, float *maxs);		// a mod
 void	RL_DrawBeams (const rlframe_t *frame);		// the spot lights' cones in the air, inside R_DrawSceneEffects' legacy bracket
 void	RL_DrawFlares (const rlframe_t *frame);		// the glow of each light with a flare, the same
 void	RL_InitImages (void);						// R_Init: the flare's picture
-void	RL_BuildEffects (void);						// the first lit frame: the beam's program and cone
-void	RL_FreeEffects (void);						// R_Shutdown: the beam's program and cone
-
-// which draw of a mesh model: the base one, a reflecting model's reflection (drawn before its base), or a shadow
-// cell's depth draw
-typedef enum { RM_PASS_BASE, RM_PASS_REFLECTION, RM_PASS_DEPTH } rm_pass_t;
-void	R_DrawMeshModel (entity_t *e, rm_pass_t pass);
+void	RL_BuildEffects (void);						// a lit frame: the beam's program and cone, built once
+void	RL_FreeEffects (void);						// R_Shutdown: frees the beam's program and cone, forgets the flare's picture
 
 void	R_BeginFrame( float camera_separation );
 void	R_SwapBuffers( int );

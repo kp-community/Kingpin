@@ -285,9 +285,9 @@ SceneAssembled the hidden ones are taken out and the rest sorted nearest the vie
 recorded; and a light a module leaves with a value outside `rlights.h`'s rules is left out by the renderer, with one line
 at the developer level for each reason, while the scene's other lights are drawn. The player's own entity is not in the
 entries in first person, but the lights it carries are in the lights. A light's `light` and `index` came from a server,
-and every value of a light the client added came from a server, a demo or the map. `KP_SceneLightsDrawn`, at any time,
-says whether the renderer said of the last scene the client sent that it draws the scene's lights: this release's
-renderer says so while the player's `r_lights` is on, and not with `r_lights 0`.
+and every value of a light the client added came from a server, a demo or the map. `KP_SceneLightsDrawn`, at any time, gives whether the renderer answered `RLIGHTS_DRAWN` for the last scene the client
+sent. This release's renderer answers it while the player's `r_lights` is on, and not with `r_lights 0` or after the
+driver could not build the light programs.
 
 The extended renderer table gains `SetLights` (`ref_gl/ref_ex.h`, appended after `RegisterImageRGBA`, frozen from the
 release that carries it), with the types of `ref_gl/rlights.h` (`rlight_t`, `rlights_t` and the `RLIGHT_` values), whose

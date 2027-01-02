@@ -66,10 +66,10 @@ static rlsettings_t	rl_settings;		// as last checked
 static int			rl_settings_checked;
 static rlscratch_t	rl_scratch;
 static rlframe_t	rl_frame;			// the frame's prepared lights; all zero when there are none
-static int			*s_in_view;			// per light of the set: its box meets the view
-static int			s_in_view_room;
-static rlbox_t		*s_boxes;			// per entry of the entity list
-static int			s_boxes_room;
+static int			*rl_in_view;			// per light of the set: its box meets the view
+static int			rl_in_view_room;
+static rlbox_t		*rl_boxes;			// per entry of the entity list
+static int			rl_boxes_room;
 static gltarget_t	rl_atlas;			// the shadow cells' depth
 static int			rl_atlas_cell_size;	// the side of a cell rl_atlas was made for
 static int			rl_refused_width, rl_refused_height;	// an atlas size GL refused
@@ -188,12 +188,12 @@ void RL_Shutdown (void)
 	free (rl_scratch.surfaces);
 	free (rl_scratch.entities);
 	memset (&rl_scratch, 0, sizeof (rl_scratch));
-	free (s_in_view);
-	s_in_view = NULL;
-	s_in_view_room = 0;
-	free (s_boxes);
-	s_boxes = NULL;
-	s_boxes_room = 0;
+	free (rl_in_view);
+	rl_in_view = NULL;
+	rl_in_view_room = 0;
+	free (rl_boxes);
+	rl_boxes = NULL;
+	rl_boxes_room = 0;
 	GLT_Free (&rl_atlas);
 	RL_FreeEffects ();
 	rl_refused_width = rl_refused_height = 0;
@@ -264,7 +264,7 @@ static int RL_GatherLights (void)
 {
 	int		i, axis;
 
-	if (!RL_Grow (&s_in_view, &s_in_view_room, s_num_lights, sizeof (*s_in_view)))
+	if (!RL_Grow (&rl_in_view, &rl_in_view_room, s_num_lights, sizeof (*rl_in_view)))
 		return 0;
 	for (i = 0; i < s_num_lights; i++)
 	{
@@ -275,7 +275,7 @@ static int RL_GatherLights (void)
 			mins[axis] = s_lights[i].origin[axis] - s_lights[i].range;
 			maxs[axis] = s_lights[i].origin[axis] + s_lights[i].range;
 		}
-		s_in_view[i] = !R_CullBox (mins, maxs);
+		rl_in_view[i] = !R_CullBox (mins, maxs);
 	}
 	return 1;
 }
@@ -288,7 +288,7 @@ static int RL_ShadowsWanted (void)
 	if (!rl_settings.shadows || rl_settings.max_cells < 1)
 		return 0;
 	for (i = 0; i < s_num_lights; i++)
-		if (s_in_view[i] && (s_lights[i].flags & RLIGHT_SHADOWS))
+		if (rl_in_view[i] && (s_lights[i].flags & RLIGHT_SHADOWS))
 			return 1;
 	return 0;
 }
@@ -298,15 +298,15 @@ static int RL_GatherBoxes (int count)
 {
 	int		i;
 
-	if (!RL_Grow (&s_boxes, &s_boxes_room, count, sizeof (*s_boxes)))
+	if (!RL_Grow (&rl_boxes, &rl_boxes_room, count, sizeof (*rl_boxes)))
 		return 0;
 	for (i = 0; i < count; i++)
 	{
 		entity_t	*ent = &r_newrefdef.entities[i];
 
-		memset (&s_boxes[i], 0, sizeof (s_boxes[i]));
-		s_boxes[i].casts = RM_EntityShadowBox (ent, s_boxes[i].mins, s_boxes[i].maxs)
-			|| RW_EntityShadowBox (ent, s_boxes[i].mins, s_boxes[i].maxs);
+		memset (&rl_boxes[i], 0, sizeof (rl_boxes[i]));
+		rl_boxes[i].casts = RM_EntityShadowBox (ent, rl_boxes[i].mins, rl_boxes[i].maxs)
+			|| RW_EntityShadowBox (ent, rl_boxes[i].mins, rl_boxes[i].maxs);
 	}
 	return 1;
 }
@@ -326,16 +326,16 @@ static int RL_Gather (rlprepare_t *in)
 	memset (in, 0, sizeof (*in));
 	in->lights = s_lights;
 	in->num_lights = s_num_lights;
-	in->in_view = s_in_view;
+	in->in_view = rl_in_view;
 	in->keys = s_keys;
 	in->num_keys = s_num_keys;
-	in->boxes = s_boxes;
+	in->boxes = rl_boxes;
 	in->num_entities = entities;
 	in->world = r_worldmodel;
 	return 1;
 }
 
-// The atlas for the frame's cells, made again only when the frame needs a larger one; 0 when GL refuses that size
+// The atlas for the frame's grid: kept when it already has that size, else made again; 0 when GL refuses that size
 // (printed once).
 static int RL_MakeAtlas (const rlframe_t *frame)
 {
@@ -344,7 +344,10 @@ static int RL_MakeAtlas (const rlframe_t *frame)
 	if (width == rl_refused_width && height == rl_refused_height)
 		return 0;
 	if (rl_atlas.fbo && rl_atlas.width == width && rl_atlas.height == height)
+	{
+		rl_atlas_cell_size = frame->settings.cell_size;
 		return 1;
+	}
 	GLT_Free (&rl_atlas);
 	if (GLT_MakeDepth (&rl_atlas, width, height))
 	{
