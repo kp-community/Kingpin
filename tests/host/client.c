@@ -216,10 +216,10 @@ static void Host_NumLock_f (void)
 	host_numlock = atoi (Cmd_Argv (1));
 }
 
-// host_clipboard TEXT...: sets what the clipboard holds, the words joined by spaces with each ' turned into " (a command
-// line cannot hold a " inside a quoted word); with no words, the clipboard is empty
-static char	host_clipboard[MAXCMDLINE];
+static char	host_clipboard[MAXCMDLINE];		// the clipboard's text; empty when it holds nothing
 
+// host_clipboard TEXT...: the clipboard holds the words, joined by spaces, with each ' turned into " (a command
+// line cannot hold a " inside a quoted word); with no words it is empty
 static void Host_Clipboard_f (void)
 {
 	char	*c;
