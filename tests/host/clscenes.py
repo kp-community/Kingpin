@@ -1335,7 +1335,7 @@ def chat_paste_quotes() -> Scene:
     con(
         s,
         130,
-        "host_clipboard \"a 'b; c\"",
+        'host_clipboard "a \'b; c"',
         "messagemode",
         "host_key ctrl+v",
         "host_chatline",
