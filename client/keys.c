@@ -488,7 +488,13 @@ int			chat_bufferpos = 0;		// the cursor
 
 #define	CHAT_MAXLEN	130		// the longest chat line (as the community patch)
 
-// Every " in the chat line becomes ~, so the line cannot end the quoted text of its say early.
+/*
+====================
+Key_ChatQuotes
+
+Turns every " in the chat line into ~. The line is sent as say "<line>", and a " in it would end that text early.
+====================
+*/
 static void Key_ChatQuotes (void)
 {
 	char	*c;

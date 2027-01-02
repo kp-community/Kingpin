@@ -216,8 +216,8 @@ static void Host_NumLock_f (void)
 	host_numlock = atoi (Cmd_Argv (1));
 }
 
-// host_clipboard TEXT...: what the clipboard holds from now on, the arguments joined by spaces and each ' turned into
-// a " (a console line cannot carry a " inside a quoted word); with no argument, nothing
+// host_clipboard TEXT...: sets what the clipboard holds, the words joined by spaces with each ' turned into " (a command
+// line cannot hold a " inside a quoted word); with no words, the clipboard is empty
 static char	host_clipboard[MAXCMDLINE];
 
 static void Host_Clipboard_f (void)
@@ -228,7 +228,7 @@ static void Host_Clipboard_f (void)
 	host_clipboard[0] = 0;
 	for (i = 1; i < Cmd_Argc () && len < (int)sizeof(host_clipboard) - 1; i++)
 	{
-		Com_sprintf (host_clipboard + len, (int)sizeof(host_clipboard) - len, i > 1 ? " %s" : "%s", Cmd_Argv (i));
+		Com_sprintf (host_clipboard + len, (int)sizeof(host_clipboard) - len, "%s%s", i > 1 ? " " : "", Cmd_Argv (i));
 		len = (int)strlen (host_clipboard);
 	}
 	for (c = host_clipboard; *c; c++)
@@ -534,7 +534,8 @@ char *Sys_GetClipboardData (void)
 	if (!host_clipboard[0])
 		return NULL;
 	copy = malloc (strlen (host_clipboard) + 1);
-	strcpy (copy, host_clipboard);
+	if (copy)
+		strcpy (copy, host_clipboard);
 	return copy;
 }
 

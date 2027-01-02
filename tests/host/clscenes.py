@@ -1328,8 +1328,8 @@ def chat_messagemode() -> Scene:
 
 @scene
 def chat_paste_quotes() -> Scene:
-    """Text pasted into the chat line (Ctrl+V, Shift+Insert) has its quotes turned into ~ as typed ones do, so the
-    say is not cut; the console line keeps a pasted quote."""
+    """A quote pasted into the chat line (Ctrl+V, Shift+Insert) becomes ~, as a typed one does, so the say arrives
+    whole; a quote pasted into the console line stays."""
     s = new(chat_paste_quotes, frames=200)
     s.sv(0, "cmdlog", 1)
     con(
@@ -1350,7 +1350,7 @@ def chat_paste_quotes() -> Scene:
         "host_clipboard \"say 'q'\"",
         "host_key ctrl+v",
         "host_conline",
-        "host_key esc",
+        "toggleconsole",
     )
     s.prints += [
         "host_chatline [a ~b; c] 7",
