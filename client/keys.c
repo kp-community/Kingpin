@@ -407,8 +407,8 @@ static qboolean Key_LineWaits (const char *text)
 ====================
 Key_QueueLine
 
-Queues a line typed in the console, skipping one leading / or \. A line Key_LineWaits is true for waits for the game
-instead, or is dropped with a print when the hold is full.
+Queues a line typed in the console, skipping one leading / or \. A line that Key_LineWaits says must wait is kept for
+the game, or dropped with a print when the hold is full.
 ====================
 */
 static void Key_QueueLine (char *text)
