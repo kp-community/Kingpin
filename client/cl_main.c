@@ -3039,7 +3039,7 @@ void CL_SendCommand (void)
 	// process console commands
 	Cbuf_Execute ();
 
-	// a console line typed during the level load goes out in the game
+	// queue one console line held while the level loaded
 	Key_QueueHeldLine ();
 
 	// fix any cheating cvars

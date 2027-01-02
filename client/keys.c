@@ -376,8 +376,8 @@ static int	key_held_count;
 ====================
 Key_HoldLine
 
-Whether a console line typed while a level loads should wait for the game: its first word is not empty, not a comment,
-not a + or - word, fits a token, has no $ or ", and is not something the client handles itself.
+Whether a line typed while the level loads waits for the game: its first word would be refused as unknown now. A word
+the tokenizer could read differently, a comment, or a + or - word goes the normal way.
 ====================
 */
 static qboolean Key_HoldLine (const char *text)
@@ -390,9 +390,9 @@ static qboolean Key_HoldLine (const char *text)
 
 	while (*text && *text <= ' ')
 		text++;
-	for ( ; *text > ' ' && *text != ';' ; text++)
+	for ( ; (unsigned char)*text > ' ' && *text != ';' ; text++)
 	{
-		if (length == (int)sizeof(word) - 1 || *text == '$' || *text == '"')
+		if (length == MAX_TOKEN_CHARS - 1 || *text == '$' || *text == '"')
 			return false;
 		word[length++] = *text;
 	}
@@ -407,7 +407,8 @@ static qboolean Key_HoldLine (const char *text)
 ====================
 Key_QueueLine
 
-Queues a line typed in the console, or keeps it for the game when Key_HoldLine says so. One leading / or \ is skipped.
+Queues a line typed in the console, skipping one leading / or \. A line Key_HoldLine holds waits for the game
+instead, or is dropped with a print when the hold is full.
 ====================
 */
 static void Key_QueueLine (char *text)
@@ -432,7 +433,8 @@ static void Key_QueueLine (char *text)
 ====================
 Key_QueueHeldLine
 
-Once in the game, queues the oldest held line, one per call. Drops them all when the client is no longer connected.
+Once in the game, queues the oldest held line; one per call, so the lines cannot overflow the reliable message. Drops
+them all when the client is no longer connected.
 ====================
 */
 void Key_QueueHeldLine (void)

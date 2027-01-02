@@ -526,8 +526,8 @@ qboolean Cmd_Exists (char *cmd_name);
 // whether a command of that name (case-sensitive) is registered, a forwarded one included
 
 qboolean Cmd_Known (char *name);
-// whether a command line starting with that word is handled by the client: a command (a forwarded one included) or
-// an alias (any case), or a cvar (exact case)
+// whether a command line that starts with that word runs here instead of going to Cmd_ForwardToServer: a command
+// (a forwarded one included) or an alias in any case, or a cvar in exact case
 
 char 	*Cmd_CompleteCommand (char *partial);
 // attempts to match a partial command for automatic command line completion

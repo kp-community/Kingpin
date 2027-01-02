@@ -3880,10 +3880,10 @@ def reassemble_handshake() -> Scene:
 
 @scene
 def console_while_loading() -> Scene:
-    """Lines typed in the console while the level loads wait for the game: up to four, each answered once, in the
-    frames after the client enters, one line per client frame; a fifth prints that it was not sent, and an empty line
-    and a + word take no place. A command line that was not typed (as a bind or a config file gives it) is refused
-    as before. Later typing in the game goes out at once."""
+    """Lines typed in the console while the level loads wait for the game: up to four, each answered once after the
+    client enters; a fifth prints that it was not sent, and an empty line and a + word take no slot. A command line
+    that was not typed (as a bind or a config file gives it) is refused as before. Later typing in the game goes out
+    at once."""
     s = new(console_while_loading, frames=300)
     s.cl(3, "host_state")
     s.cl(3, "host_key enter")
@@ -3910,6 +3910,23 @@ def console_while_loading() -> Scene:
         "check name=[kpcheck] args=[plain word]",
     ]
     s.never += ["args=[held five]", "args=[fromconfig]"]
+    return s
+
+
+@scene
+def console_while_loading_disconnect() -> Scene:
+    """A line typed while the level loads is dropped when the client disconnects: after the client connects again, the
+    game never answers it, and a line typed then is answered."""
+    s = new(console_while_loading_disconnect, frames=300)
+    s.cl(3, 'host_char "kpcheck held gone"')
+    s.cl(3, "host_key enter")
+    s.cl(3, "disconnect")
+    s.cl(20, "reconnect")
+    s.cl(150, "toggleconsole")
+    s.cl(151, 'host_char "kpcheck after"')
+    s.cl(151, "host_key enter")
+    s.once.append("check name=[kpcheck] args=[after]")
+    s.never.append("args=[held gone]")
     return s
 
 

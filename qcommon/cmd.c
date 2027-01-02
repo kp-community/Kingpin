@@ -1048,8 +1048,8 @@ qboolean Cmd_Exists (char *cmd_name)
 ============
 Cmd_Known
 
-Whether a command line starting with name is handled by the client: a command or an alias (any case), or a cvar
-(exact case).
+Whether a command line that starts with name runs here instead of going to Cmd_ForwardToServer: a command (a
+forwarded one included) or an alias in any case, or a cvar in exact case.
 ============
 */
 qboolean Cmd_Known (char *name)
