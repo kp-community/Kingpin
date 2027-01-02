@@ -711,7 +711,6 @@ void SV_InitGame (qboolean nogame)
 	edict_t	*ent;
 	int		i;
 	cvar_t	*ip;
-	char	idmaster[32];
 	cvar_t	*port;
 
 	if (svs.initialized)
@@ -778,14 +777,8 @@ void SV_InitGame (qboolean nogame)
 		port = Cvar_Get ("port", va("%i", 31510), CVAR_NOSET);
 		if (public_server->value)
 		{
-			if (SV_GameSpyInit ((int)port->value - 10, ip->string))
-			{
-
-	// heartbeats will always be sent to the id master
-	svs.last_heartbeat = -99999;		// send immediately
-	Com_sprintf(idmaster, sizeof(idmaster), "master.gamespy.com:%i", PORT_MASTER);
-	NET_StringToAdr (idmaster, &master_adr[0]);
-			}
+			SV_GameSpyInit ((int)port->value - 10, ip->string);
+			svs.last_heartbeat = -99999;		// send immediately to any setmaster entries
 		}
 	}
 

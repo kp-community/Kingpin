@@ -12,8 +12,8 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-// unit tests of the info section of the server's GameSpy query reply (server/sv_gamespy.c): the text for a server's
-// usual values, and a hostname too long for its pair, which is cut. No socket is opened.
+// unit tests of the server's GameSpy helper (server/sv_gamespy.c): the info section's values and truncation, and
+// sv_master host[:port] parsing. No socket is opened.
 //
 // Partitions (what, partition, representative input, case):
 //
@@ -21,6 +21,8 @@ See the GNU General Public License for more details.
 //                 connected, spawned, disconnected       connected and spawned players counted
 //   long value    a hostname of 300 characters           the hostname cut to fit its pair; every     info_long_value
 //                                                        other pair whole
+//   sv_master     host only, host:port, empty, bad       default 27900, explicit port, or false      split_master
+//                 port, missing host, double colon, long
 #include "acutest.h"
 #include "../../server/sv_gamespy.c"		// NOLINT(bugprone-suspicious-include): the unit under test (its sections are static)
 #include "fakes.h"
@@ -81,8 +83,31 @@ static void test_info_long_value (void)
 	TEST_MSG ("log: %s", fake_log);
 }
 
+static void test_split_master (void)
+{
+	char	host[32];
+	int		port = 0;
+
+	TEST_CHECK (SV_GameSpySplitMaster ("master.kingpin.info", host, sizeof(host), &port));
+	TEST_CHECK (!strcmp (host, "master.kingpin.info") && port == GS_MASTER_PORT);
+
+	TEST_CHECK (SV_GameSpySplitMaster ("127.0.0.1:27901", host, sizeof(host), &port));
+	TEST_CHECK (!strcmp (host, "127.0.0.1") && port == 27901);
+
+	TEST_CHECK (!SV_GameSpySplitMaster (NULL, host, sizeof(host), &port));
+	TEST_CHECK (!SV_GameSpySplitMaster ("", host, sizeof(host), &port));
+	TEST_CHECK (!SV_GameSpySplitMaster (":27900", host, sizeof(host), &port));
+	TEST_CHECK (!SV_GameSpySplitMaster ("master.kingpin.info:", host, sizeof(host), &port));
+	TEST_CHECK (!SV_GameSpySplitMaster ("master.kingpin.info:0", host, sizeof(host), &port));
+	TEST_CHECK (!SV_GameSpySplitMaster ("master.kingpin.info:65536", host, sizeof(host), &port));
+	TEST_CHECK (!SV_GameSpySplitMaster ("master.kingpin.info:abc", host, sizeof(host), &port));
+	TEST_CHECK (!SV_GameSpySplitMaster ("a:b:27900", host, sizeof(host), &port));
+	TEST_CHECK (!SV_GameSpySplitMaster ("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", host, sizeof(host), &port));
+}
+
 TEST_LIST = {
 	{ "info_values", test_info_values },
 	{ "info_long_value", test_info_long_value },
+	{ "split_master", test_split_master },
 	{ NULL, NULL }
 };

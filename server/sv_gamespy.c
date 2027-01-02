@@ -17,8 +17,9 @@ See the GNU General Public License for more details.
 // A public dedicated server announces itself to the GameSpy master server and answers GameSpy status queries, so
 // that server browsers can list it. Everything is plain text over UDP, as backslash-separated keys and values:
 //
-//   to the master (UDP port 27900), at start and every five minutes:
+//   to the master (sv_master, default master.kingpin.info:27900), at start, every five minutes, and on shutdown:
 //       \heartbeat\<query port>\gamename\kingpin
+//       \heartbeat\<query port>\gamename\kingpin\statechanged\2
 //   queries arriving on the query port (the game port - 10), and what is sent back:
 //       \basic\              \gamename\ \gamever\ \location\ (keys, each with its value)
 //       \info\               \hostname\ \hostport\ \mapname\ \gametype\ \numplayers\ \maxplayers\ \gamemode\ (likewise)
@@ -34,7 +35,7 @@ See the GNU General Public License for more details.
 #include "../qcommon/q_socket.h"
 #include "server.h"
 
-#define	GS_MASTER			"master.gamespy.com"
+#define	GS_DEFAULT_MASTER	"master.kingpin.info"
 #define	GS_MASTER_PORT		27900
 #define	GS_GAMENAME			"kingpin"
 #define	GS_SECRET			"QFWxY2"		// the game's key for the \secure\ challenge
@@ -106,12 +107,88 @@ static void SV_GameSpyClose (void)
 	gs.active = false;
 }
 
+// parses a decimal TCP/UDP port (1..65535); false on empty or invalid text
+static qboolean SV_GameSpyParsePort (const char *s, int *port)
+{
+	int	val = 0;
+
+	if (!s || !s[0])
+		return false;
+	for ( ; *s; s++)
+	{
+		if (*s < '0' || *s > '9')
+			return false;
+		val = val * 10 + (*s - '0');
+		if (val > 65535)
+			return false;
+	}
+	if (val < 1)
+		return false;
+	*port = val;
+	return true;
+}
+
+// splits "host" or "host:port" for sv_master (default port GS_MASTER_PORT); false when empty or invalid
+static qboolean SV_GameSpySplitMaster (const char *spec, char *host, size_t hostsize, int *port)
+{
+	const char	*colon;
+	size_t		hostlen;
+
+	if (!spec || !spec[0] || hostsize < 2)
+		return false;
+	colon = strchr (spec, ':');
+	if (colon && strchr (colon + 1, ':'))
+		return false;
+	hostlen = colon ? (size_t)(colon - spec) : strlen (spec);
+	if (hostlen == 0 || hostlen >= hostsize)
+		return false;
+	if (colon)
+	{
+		if (!SV_GameSpyParsePort (colon + 1, port))
+			return false;
+	}
+	else
+		*port = GS_MASTER_PORT;
+	memcpy (host, spec, hostlen);
+	host[hostlen] = 0;
+	return true;
+}
+
+// opens the master heartbeat socket for sv_master; empty disables heartbeats while queries stay active
+static void SV_GameSpyOpenMaster (void)
+{
+	struct sockaddr_in	adr;
+	cvar_t				*master = Cvar_Get ("sv_master", GS_DEFAULT_MASTER, CVAR_ARCHIVE);
+	char				host[128];
+	int					mport;
+
+	if (!master->string[0])
+		return;
+	if (!SV_GameSpySplitMaster (master->string, host, sizeof(host), &mport))
+	{
+		Com_Printf ("GameSpy: sv_master \"%s\" is not host or host:port, no heartbeats\n", master->string);
+		return;
+	}
+	gs.master = socket (AF_INET, SOCK_DGRAM, 0);
+	if (gs.master == INVALID_SOCKET
+		|| !SV_GameSpyAddress (host, mport, &adr)
+		|| connect (gs.master, (struct sockaddr *)&adr, sizeof(adr)) == SOCKET_ERROR)
+	{
+		Com_Printf ("GameSpy: cannot reach %s, no heartbeats\n", master->string);
+		if (gs.master != INVALID_SOCKET)
+		{
+			closesocket (gs.master);
+			gs.master = INVALID_SOCKET;
+		}
+	}
+}
+
 /*
 ==================
 SV_GameSpyInit
 
-Opens the query socket on queryport (at the address of the "ip" cvar; "localhost" means every address) and the
-socket to the master. Dedicated servers only. Returns false when GameSpy reporting is not available.
+Opens the query socket on queryport (at the address of the "ip" cvar; "localhost" means every address) and, when
+sv_master is non-empty, the master socket for GameSpy heartbeats. Dedicated servers only.
 ==================
 */
 qboolean SV_GameSpyInit (int queryport, char *ip)
@@ -132,8 +209,7 @@ qboolean SV_GameSpyInit (int queryport, char *ip)
 	gs.active = true;
 
 	gs.query = socket (AF_INET, SOCK_DGRAM, 0);
-	gs.master = socket (AF_INET, SOCK_DGRAM, 0);
-	if (gs.query == INVALID_SOCKET || gs.master == INVALID_SOCKET)
+	if (gs.query == INVALID_SOCKET)
 	{
 		SV_GameSpyClose ();
 		return false;
@@ -151,14 +227,7 @@ qboolean SV_GameSpyInit (int queryport, char *ip)
 		return false;
 	}
 
-	// without the master the server still answers queries (browsers that know its address)
-	if (!SV_GameSpyAddress (GS_MASTER, GS_MASTER_PORT, &adr)
-		|| connect (gs.master, (struct sockaddr *)&adr, sizeof(adr)) == SOCKET_ERROR)
-	{
-		Com_Printf ("GameSpy: cannot reach %s, no heartbeats\n", GS_MASTER);
-		closesocket (gs.master);
-		gs.master = INVALID_SOCKET;
-	}
+	SV_GameSpyOpenMaster ();
 
 	gs.queryport = queryport;
 	gs.beatdue = true;
@@ -167,6 +236,13 @@ qboolean SV_GameSpyInit (int queryport, char *ip)
 
 void SV_GameSpyShutdown (void)
 {
+	char	text[128];
+
+	if (gs.active && gs.master != INVALID_SOCKET && !gs.beatdue)
+	{
+		Com_sprintf (text, sizeof(text), "\\heartbeat\\%i\\gamename\\%s\\statechanged\\2", gs.queryport, GS_GAMENAME);
+		send (gs.master, text, strlen (text), 0);
+	}
 	SV_GameSpyClose ();
 }
 
