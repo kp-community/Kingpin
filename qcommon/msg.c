@@ -416,20 +416,21 @@ void MSG_WriteDir (sizebuf_t *sb, vec3_t dir)
 }
 
 
-void MSG_ReadDir (sizebuf_t *sb, vec3_t dir)
+// Reads a direction index into dir. False for an index out of the table (or a read past the end), with dir cleared
+qboolean MSG_ReadDir (sizebuf_t *sb, vec3_t dir)
 {
 	int		b;
 
 	b = sb->item ? MSG_ItemInt (sb, MI_DIR, 8, false) : MSG_ReadByte (sb);
 	if (b >= 0 && b < NUMVERTEXNORMALS)
+	{
 		VectorCopy (bytedirs[b], dir);
-	else if (sb->item)
-	{	// item mode: one out of the table ends the message as a read past its end does
-		MSG_ItemFail (sb);
-		VectorClear (dir);
+		return true;
 	}
-	else
-		Com_Error (ERR_DROP, "MSG_ReadDir: out of range");
+	if (sb->item)		// item mode: one out of the table ends the message as a read past its end does
+		MSG_ItemFail (sb);
+	VectorClear (dir);
+	return false;
 }
 
 

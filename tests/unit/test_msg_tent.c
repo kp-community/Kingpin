@@ -112,17 +112,6 @@ static void check_types (const int *types, int count, wire_t *w, const tent_t *e
 	}
 }
 
-// decodes one event; 1 if it raised an error (the fake jumped back), 0 if it returned
-static int decode_raises (wire_t *w, tent_t *te)
-{
-	fake_error_armed = 1;
-	if (setjmp (fake_error_jump))
-		return 1;
-	MSG_ReadTEnt (&w->sb, te);
-	fake_error_armed = 0;
-	return 0;
-}
-
 // ---- case 1: every type, by the shape of its message ----
 
 static void test_position_direction (void)
@@ -557,10 +546,9 @@ static void test_direction_index (void)
 	TEST_CHECK (vec_equal (te.dir, dir_first));
 	TEST_CHECK (MSG_ReadTEnt (&w.sb, &te));
 	TEST_CHECK (vec_equal (te.dir, dir_last));
-	// 162 and above is an error of MSG_ReadDir, after the fields before it are read
+	// 162 and above is refused (no error is raised), after the fields before it are read
 	for (i = 0; i < 2; i++)
 	{
-		Fake_Reset ();
 		wire_open (&w);
 		MSG_WriteByte (&w.sb, 12);					// TE_SPLASH: a count, a position, a direction, a kind
 		MSG_WriteByte (&w.sb, 9);
@@ -568,9 +556,7 @@ static void test_direction_index (void)
 		MSG_WriteByte (&w.sb, bad[i]);
 		MSG_WriteByte (&w.sb, 1);
 		wire_read (&w);
-		TEST_CHECK (decode_raises (&w, &te));
-		TEST_CHECK (!fake_error_armed);
-		TEST_CHECK (fake_error_code == ERR_DROP && !strcmp (fake_error_text, "MSG_ReadDir: out of range"));
+		TEST_CHECK (!MSG_ReadTEnt (&w.sb, &te));
 		TEST_CHECK (te.type == 12 && te.arg[0] == 9);
 		TEST_CHECK (te.pos[0][0] == 4 && te.pos[0][1] == 5 && te.pos[0][2] == 6);
 	}
@@ -681,8 +667,7 @@ static void test_cut_message (void)
 			if (dir_at >= 0 && k <= dir_at)
 			{
 				// the direction byte is missing: -1, out of range
-				TEST_CHECK (decode_raises (&w, &te));
-				TEST_CHECK (fake_error_code == ERR_DROP && !strcmp (fake_error_text, "MSG_ReadDir: out of range"));
+				TEST_CHECK (!MSG_ReadTEnt (&w.sb, &te));
 				continue;
 			}
 			TEST_CHECK (MSG_ReadTEnt (&w.sb, &te));

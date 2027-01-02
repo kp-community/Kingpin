@@ -2395,8 +2395,8 @@ static qboolean CL_LegacyMessage (int cmd)
 	}
 }
 
-// the messages whose parse ends the connection with an error for a bad value are read once on a copy first, so that a
-// LEGACY unit's bad value (a server's, or a demo's) refuses the unit instead
+// Reads a message on a copy first when protocol 32's parse of a bad value would end the connection, so that a LEGACY
+// unit with such a value (from a server or a demo) is refused instead
 static qboolean CL_LegacyReadable (int cmd)
 {
 	sizebuf_t	peek = net_message;
