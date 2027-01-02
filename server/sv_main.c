@@ -468,8 +468,8 @@ const char *SV_BeyondWhy (void)
 =================
 SV_CheckChallenge
 
-Whether the address has answered a challenge with this number; says why not when it has not.
-rtt is the time from the challenge to the connect: a first guess of the round trip
+Whether the address has answered a challenge with this number; if not, prints the reason to that address.
+rtt: the time from the challenge to the connect, a first guess of the round trip.
 =================
 */
 static qboolean SV_CheckChallenge (netadr_t adr, int challenge, int *rtt)
