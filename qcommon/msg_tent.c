@@ -37,8 +37,7 @@ static const char *const te_layout[] =
 	[TE_CONCUSSION_EXPLOSION_BIG] = "pdb", [TE_SFXFIRET] = "pbb"
 };
 
-// reads one temporary entity, from its type byte on. false: a type with no row (only the type byte was read), or a
-// direction out of the table (the fields up to it were read)
+// reads one temporary entity (see msg_tent.h)
 qboolean MSG_ReadTEnt (sizebuf_t *msg, tent_t *te)
 {
 	const char	*f;
@@ -53,9 +52,10 @@ qboolean MSG_ReadTEnt (sizebuf_t *msg, tent_t *te)
 		switch (*f)
 		{
 		case 'p':	MSG_ReadPos (msg, te->pos[npos++]);	break;
-		case 'd':	if (!MSG_ReadDir (msg, te->dir))
-					return false;
-				break;
+		case 'd':
+			if (!MSG_ReadDir (msg, te->dir))
+				return false;
+			break;
 		case 'a':	te->angles[nang++] = MSG_ReadAngle (msg);	break;
 		case 'b':	te->arg[narg++] = MSG_ReadByte (msg);	break;
 		case 's':	te->arg[narg++] = MSG_ReadShort (msg);	break;

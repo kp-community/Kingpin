@@ -546,7 +546,7 @@ static void test_direction_index (void)
 	TEST_CHECK (vec_equal (te.dir, dir_first));
 	TEST_CHECK (MSG_ReadTEnt (&w.sb, &te));
 	TEST_CHECK (vec_equal (te.dir, dir_last));
-	// 162 and above is refused (no error is raised), after the fields before it are read
+	// 162 and above are refused after the fields before the direction are read
 	for (i = 0; i < 2; i++)
 	{
 		wire_open (&w);

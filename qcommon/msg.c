@@ -416,7 +416,8 @@ void MSG_WriteDir (sizebuf_t *sb, vec3_t dir)
 }
 
 
-// Reads a direction index into dir. False for an index out of the table (or a read past the end), with dir cleared
+// Reads a direction index and puts its normal in dir. False, with dir cleared, for an index outside the table or past the end
+// of the message
 qboolean MSG_ReadDir (sizebuf_t *sb, vec3_t dir)
 {
 	int		b;
