@@ -1117,32 +1117,36 @@ void R_DrawBrushModel (entity_t *e)
 	PROF_END (PROF_BRUSHMODEL);
 }
 
+// a brush entity's box in the world: its model's, or the cube its radius gives when it is rotated
+void R_BrushEntityBox (const entity_t *ent, float *mins, float *maxs)
+{
+	int		axis;
+
+	if (ent->angles[0] || ent->angles[1] || ent->angles[2])
+	{
+		for (axis = 0; axis < 3; axis++)
+		{
+			mins[axis] = ent->origin[axis] - ent->model->radius;
+			maxs[axis] = ent->origin[axis] + ent->model->radius;
+		}
+	}
+	else
+	{
+		VectorAdd (ent->origin, ent->model->mins, mins);
+		VectorAdd (ent->origin, ent->model->maxs, maxs);
+	}
+}
+
 static void R_DrawBrushModel_ (entity_t *ent)
 {
 	vec3_t		mins, maxs;
-	int			axis;
-	qboolean	rotated;
 
 	if (currentmodel->nummodelsurfaces == 0)
 		return;
 
 	currententity = ent;
 
-	// a rotated model is bounded by its radius around the origin
-	rotated = (ent->angles[0] || ent->angles[1] || ent->angles[2]);
-	if (rotated)
-	{
-		for (axis = 0; axis < 3; axis++)
-		{
-			mins[axis] = ent->origin[axis] - currentmodel->radius;
-			maxs[axis] = ent->origin[axis] + currentmodel->radius;
-		}
-	}
-	else
-	{
-		VectorAdd (ent->origin, currentmodel->mins, mins);
-		VectorAdd (ent->origin, currentmodel->maxs, maxs);
-	}
+	R_BrushEntityBox (ent, mins, maxs);
 
 	if (R_CullBox (mins, maxs))
 		return;

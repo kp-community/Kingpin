@@ -20,6 +20,7 @@ See the GNU General Public License for more details.
  */
 #include "gl_local.h"
 #include "gl_core.h"
+#include "gl_glstate.h"
 #include "gl_prof.h"
 #include "gl_rlightcore.h"
 
@@ -70,6 +71,7 @@ static int			s_in_view_room;
 static rlbox_t		*s_boxes;			// per entry of the entity list
 static int			s_boxes_room;
 static gltarget_t	rl_atlas;			// the shadow cells' depth
+static int			rl_atlas_cell_size;	// the side of a cell rl_atlas was made for
 static int			rl_refused_width, rl_refused_height;	// an atlas size GL refused
 static int			rl_held_asked, rl_held_cells;			// the last cell count line's numbers
 static int			rl_programs_failed;		// a light program did not build: no lights until the renderer restarts
@@ -333,7 +335,8 @@ static int RL_Gather (rlprepare_t *in)
 	return 1;
 }
 
-// The atlas for the frame's cells, made again when its size changes; 0 when GL refuses that size (printed once).
+// The atlas for the frame's cells, made again only when the frame needs a larger one; 0 when GL refuses that size
+// (printed once).
 static int RL_MakeAtlas (const rlframe_t *frame)
 {
 	int		width = frame->cells_across * frame->settings.cell_size, height = frame->cells_down * frame->settings.cell_size;
@@ -344,7 +347,10 @@ static int RL_MakeAtlas (const rlframe_t *frame)
 		return 1;
 	GLT_Free (&rl_atlas);
 	if (GLT_MakeDepth (&rl_atlas, width, height))
+	{
+		rl_atlas_cell_size = frame->settings.cell_size;
 		return 1;
+	}
 	rl_refused_width = width;
 	rl_refused_height = height;
 	Light_Print (LIGHT_LOG_ATLAS, -1, "GL refuses the shadow atlas: no shadows at this size");
@@ -366,7 +372,7 @@ static void RL_DrawShadows (const rlframe_t *frame)
 	target.offset_factor = RL_SHADOW_OFFSET_FACTOR;
 	target.offset_units = RL_SHADOW_OFFSET_UNITS;
 	GLV_SetTarget (&target);
-	GLT_Bind (GLC_FRAMEBUFFER, rl_atlas.fbo);
+	GLT_Bind (GLC_DRAW_FRAMEBUFFER, rl_atlas.fbo);
 	qglEnable (GL_DEPTH_TEST);
 	qglDepthFunc (GL_LEQUAL);
 	qglDepthMask (GL_TRUE);
@@ -394,7 +400,27 @@ static void RL_DrawShadows (const rlframe_t *frame)
 		qglEnable (GL_CULL_FACE);
 	qglDepthFunc (R_FrameDepthFunc ());
 	GLV_SetTarget (NULL);
-	GLT_Bind (GLC_FRAMEBUFFER, scene_target);
+	GLT_Bind (GLC_DRAW_FRAMEBUFFER, scene_target);
+}
+
+void RL_PassStateBegin (rlpassstate_t *saved, qboolean blended, GLenum depth_func)
+{
+	GLS_BlendFunc (&saved->src, &saved->dst);
+	qglGetBooleanv (GL_DEPTH_WRITEMASK, &saved->depth_write);
+	saved->blended = blended;
+	qglDepthFunc (depth_func);
+	qglDepthMask (GL_FALSE);
+	qglBlendFunc (blended ? GL_SRC_ALPHA : GL_ONE, GL_ONE);
+	qglEnable (GL_BLEND);
+}
+
+void RL_PassStateEnd (const rlpassstate_t *saved)
+{
+	if (!saved->blended)
+		qglDisable (GL_BLEND);
+	qglBlendFunc (saved->src, saved->dst);
+	qglDepthMask (saved->depth_write);
+	qglDepthFunc (R_FrameDepthFunc ());
 }
 
 // each pass's texture names: the atlas (or gl's empty depth texture), then its cookies'
@@ -421,6 +447,11 @@ static int RL_PrepareFrame (void)
 	if (!RL_Gather (&in))
 		return 0;
 	in.settings = rl_settings;
+	if (rl_atlas.fbo && rl_atlas_cell_size == rl_settings.cell_size)
+	{
+		in.atlas_across = rl_atlas.width / rl_atlas_cell_size;
+		in.atlas_down = rl_atlas.height / rl_atlas_cell_size;
+	}
 	if (!RL_Prepare (&in, &rl_frame, &rl_scratch))
 		return 0;
 	if (rl_frame.num_cells && !RL_MakeAtlas (&rl_frame))

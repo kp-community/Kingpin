@@ -936,7 +936,10 @@ static void RW_SurfaceBoxes (const model_t *m, int count)
 		return;
 	rw_surface_boxes = (float (*)[6])malloc ((size_t)count * sizeof (*rw_surface_boxes));
 	if (!rw_surface_boxes)
+	{
+		RLOG (LA_MAP, LL_WARN, "world.surfaceboxes.none", "map=%s", KPLOG_RQ (m->name));
 		return;
+	}
 	rw_num_boxes = count;
 	for (i = 0; i < count; i++)
 		RW_SurfaceBox (&m->surfaces[i], rw_surface_boxes[i]);
@@ -1502,19 +1505,6 @@ static qboolean RW_IsBrushEntity (const entity_t *ent)
 	return ent->model && !(ent->flags & RF_BEAM) && ent->model->type == mod_brush;
 }
 
-// a brush entity's box in the world: its model's, or the cube its radius gives when it is rotated
-static void RW_BrushBox (const entity_t *ent, float *mins, float *maxs)
-{
-	qboolean	rotated = ent->angles[0] || ent->angles[1] || ent->angles[2];
-	int			axis;
-
-	for (axis = 0; axis < 3; axis++)
-	{
-		mins[axis] = ent->origin[axis] + (rotated ? -ent->model->radius : ent->model->mins[axis]);
-		maxs[axis] = ent->origin[axis] + (rotated ? ent->model->radius : ent->model->maxs[axis]);
-	}
-}
-
 // the light program that lights what the variant prog draws; RW_PROGS for a variant no light reaches
 static rwprog_t RW_LightRow (rwprog_t prog)
 {
@@ -1528,17 +1518,14 @@ static rwprog_t RW_LightRow (rwprog_t prog)
 	}
 }
 
-// builds the light and depth programs; false, with the first that failed logged, when the driver cannot build one
+// builds the light and depth programs; false when the driver cannot build one (GLP has printed which)
 static qboolean RW_BuildLightRows (void)
 {
 	int		i;
 
 	for (i = RW_BASE_PROGS; i < RW_PROGS; i++)
 		if (!RW_BuildVariant (i))
-		{
-			RLOG (LA_MAP, LL_WARN, "world.lights.program", "program=%s", KPLOG_RQ (rw_progtext[i].name));
 			return false;
-		}
 	return true;
 }
 
@@ -1561,34 +1548,6 @@ static qboolean RW_LightPrograms (void)
 	return rw_light_programs == RW_LIGHTS_READY;
 }
 
-// what a light pass changes and puts back: the blend function it found, and whether the face it lights is blended
-typedef struct
-{
-	GLenum		src, dst;
-	qboolean	blended;
-} rwlightblend_t;
-
-// a light pass's blend and depth test: added one to one where the depth is equal, or for a blended face added by its
-// alpha and tested as the face was. The depth mask stays the face's: a pass writes no depth its face did not
-static void RW_LightBlendBegin (rwlightblend_t *saved, qboolean blended)
-{
-	GLS_BlendFunc (&saved->src, &saved->dst);
-	saved->blended = blended;
-	qglDepthFunc (blended ? R_FrameDepthFunc () : GL_EQUAL);
-	qglBlendFunc (blended ? GL_SRC_ALPHA : GL_ONE, GL_ONE);
-	qglEnable (GL_BLEND);
-}
-
-// after the pass: the frame's depth function, the caller's blend function, and blending off again for an opaque face
-// (its draws are unblended)
-static void RW_LightBlendEnd (const rwlightblend_t *saved)
-{
-	qglDepthFunc (R_FrameDepthFunc ());
-	qglBlendFunc (saved->src, saved->dst);
-	if (!saved->blended)
-		qglDisable (GL_BLEND);
-}
-
 // binds pass index's block, and its atlas and cookies
 static void RW_LightPassBind (int index)
 {
@@ -1605,11 +1564,11 @@ static qboolean RW_EntityReached (const rlpass_t *pass)
 
 	if (!r_dlight_ent)
 		return true;
-	RW_BrushBox (r_dlight_ent, mins, maxs);
+	R_BrushEntityBox (r_dlight_ent, mins, maxs);
 	return RL_BoxLit (pass, mins, maxs);
 }
 
-// whether surf faces one of the pass's lights; a face seen from both sides takes light from either
+// whether surf faces one of the pass's lights; glass takes light from either side
 static qboolean RW_FacesLight (const rlpass_t *pass, const msurface_t *surf)
 {
 	const rlight_t	*light = rw_light_frame->lights + pass->first;
@@ -1627,7 +1586,7 @@ static qboolean RW_FacesLight (const rlpass_t *pass, const msurface_t *surf)
 // surfaces of a brush entity are in its own space: RW_EntityReached has tested the whole entity
 static qboolean RW_SurfaceReached (const rlpass_t *pass, const msurface_t *surf)
 {
-	int		index = (int)(surf - rw_model->surfaces);
+	ptrdiff_t	index = surf - rw_model->surfaces;
 
 	if (r_dlight_ent)
 		return true;
@@ -1686,7 +1645,7 @@ static void RW_DrawSetPass (const rw_set_t *S, rwprog_t prog, rwprog_t row, int 
 static void RW_DrawSetLights (const rw_set_t *S, rwprog_t prog)
 {
 	rwprog_t		row;
-	rwlightblend_t	saved;
+	rlpassstate_t	saved;
 	int				i;
 
 	if (!rw_light_frame)
@@ -1695,11 +1654,11 @@ static void RW_DrawSetLights (const rw_set_t *S, rwprog_t prog)
 	if (row == RW_PROGS)
 		return;
 	RW_UseSetProgram (prog, row);
-	RW_LightBlendBegin (&saved, false);
+	RL_PassStateBegin (&saved, false, GL_EQUAL);
 	for (i = 0; i < rw_light_frame->num_passes; i++)
 		if (RW_EntityReached (&rw_light_frame->passes[i]))
 			RW_DrawSetPass (S, prog, row, i);
-	RW_LightBlendEnd (&saved);
+	RL_PassStateEnd (&saved);
 }
 
 // draws a set's buckets with the variant prog; the page variant's colour is white, so a texture is drawn as it is
@@ -1753,7 +1712,7 @@ static void RW_EndPage (rwvariant_t *v, const rwpagedraw_t *draw)
 static void RW_DrawPageLights (const msurface_t *surf, const rwpagedraw_t *draw)
 {
 	rwpagedraw_t	light;
-	rwlightblend_t	saved;
+	rlpassstate_t	saved;
 	rwvariant_t		*v = NULL;
 	int				i;
 
@@ -1763,20 +1722,21 @@ static void RW_DrawPageLights (const msurface_t *surf, const rwpagedraw_t *draw)
 	light.prog = RW_LightRow (draw->prog);
 	if (light.prog == RW_PROGS)
 		return;
-	RW_LightBlendBegin (&saved, draw->blended);
+	RL_PassStateBegin (&saved, draw->blended, draw->blended ? R_FrameDepthFunc () : GL_EQUAL);
 	for (i = 0; i < rw_light_frame->num_passes; i++)
 	{
 		const rlpass_t	*pass = &rw_light_frame->passes[i];
 
 		if (!RW_EntityReached (pass) || !RW_SurfaceReached (pass, surf))
 			continue;
-		v = RW_BeginPage (&light);
+		if (!v)
+			v = RW_BeginPage (&light);
 		RW_LightPassBind (i);
 		RW_DrawPolys (surf);
 	}
 	if (v && light.alpha.func)
 		GLE_AlphaTest (&v->prog, 0, 0);
-	RW_LightBlendEnd (&saved);
+	RL_PassStateEnd (&saved);
 }
 
 // surf's triangles from the world's buffers as draw says; nothing for a surface they do not hold
@@ -2261,6 +2221,6 @@ qboolean RW_EntityShadowBox (const entity_t *ent, float *mins, float *maxs)
 {
 	if (!RW_IsBrushEntity (ent) || (ent->flags & RF_TRANSLUCENT) || (ent->renderfx2 & (RF2_SURF_ALPHA | RF2_PASSALPHA)))
 		return false;
-	RW_BrushBox (ent, mins, maxs);
+	R_BrushEntityBox (ent, mins, maxs);
 	return true;
 }

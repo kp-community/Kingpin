@@ -50,9 +50,9 @@ rl_reason_t	RL_Check (const rlights_t *set);
 int			RL_LightValid (const rlight_t *light, rl_reason_t *reason);
 // copies record number index of a set RL_Check passed into *light; members the host's record does not have are 0
 void		RL_LightAt (const rlights_t *set, int index, rlight_t *light);
-// makes the array stored at field (NULL at first; *room entries of size bytes) hold at least count entries, doubling
-// as it grows; 0, with the array and *room as they were, when there is no memory
-int			RL_Grow (void *field, int *room, int count, size_t size);
+// grows the array *array_pointer points to (NULL at first; *room entries of size bytes) to hold at least count
+// entries, doubling its room; 0, with the array and *room as they were, when there is no memory
+int			RL_Grow (void *array_pointer, int *room, int count, size_t size);
 
 
 /* ---- the prepared frame: which lights are drawn, in how many passes, with which shadow cells --------------------- */
@@ -166,6 +166,7 @@ typedef struct
 	const rlbox_t		*boxes;				// one for each entry of the frame's entity list
 	int					num_entities;
 	const struct model_s	*world;			// the map: its leaves, planes and vertices are read, nothing else
+	int					atlas_across, atlas_down;	// the cells the atlas already made holds (0: none); the frame's grid is no smaller
 	rlsettings_t		settings;
 } rlprepare_t;
 
@@ -190,7 +191,7 @@ int			RL_BoxLit (const rlpass_t *pass, const float *mins, const float *maxs);
 int			RL_MaxCells (int cell_size, int max_texture_size, int asked);
 // 1 when the surface can cast a shadow: not sky, water, glass or a face the map hides
 int			RL_SurfaceCasts (const struct msurface_s *surf);
-// 1 when the surface faces the point, or is a see-through one, which casts from both sides
+// 1 when the surface faces the point, or is a fence (SURF_ALPHA), which casts from both sides
 int			RL_SurfaceFaces (const struct msurface_s *surf, const float *point);
 
 #endif

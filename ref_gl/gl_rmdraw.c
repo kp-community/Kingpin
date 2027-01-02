@@ -1400,34 +1400,14 @@ static int RM_LightsReach (const rlframe_t *frame, const float *mins, const floa
 	return 0;
 }
 
-// The state of a light pass: its light added where the depth is the base draw's, with no depth written. blended:
-// the base was blended by its skin's alpha (a reflecting model), so its light is scaled by that alpha too.
-static void RM_LightStateBegin (int blended, GLenum *saved_src, GLenum *saved_dst)
-{
-	GLS_BlendFunc (saved_src, saved_dst);
-	qglDepthFunc (GL_EQUAL);
-	qglDepthMask (GL_FALSE);
-	qglBlendFunc (blended ? GL_SRC_ALPHA : GL_ONE, GL_ONE);
-	qglEnable (GL_BLEND);
-}
-
-// puts back the state of the base draw
-static void RM_LightStateEnd (int blended, GLenum src, GLenum dst)
-{
-	if (!blended)
-		qglDisable (GL_BLEND);
-	qglBlendFunc (src, dst);
-	qglDepthMask (GL_TRUE);
-	qglDepthFunc (R_FrameDepthFunc ());
-}
-
 // The scene lights over an opaque model's base draw: for each pass that reaches its box, the base's record again, from the
-// same runs, with the pass's lights, atlas and cookies bound.
+// same runs, with the pass's lights, atlas and cookies bound. Only an opaque entity is lit, so no run needs to be left
+// out for being blended.
 static void RM_SubmitLights (const rmodel_t *rm, entity_t *ent, rmg_draw_t *draw, int has_parts, int has_highlight_light)
 {
 	const rlframe_t	*frame = rm_light_frame;
 	const int		blended = (ent->flags & RF_REFL_MAP) != 0;
-	GLenum			src, dst;
+	rlpassstate_t	state;
 	float			mins[3], maxs[3];
 	int				index;
 
@@ -1437,7 +1417,7 @@ static void RM_SubmitLights (const rmodel_t *rm, entity_t *ent, rmg_draw_t *draw
 	if (!RM_LightsReach (frame, mins, maxs))
 		return;
 	draw->pass = RMG_PASS_LIGHT;
-	RM_LightStateBegin (blended, &src, &dst);
+	RL_PassStateBegin (&state, blended, GL_EQUAL);
 	for (index = 0; index < frame->num_passes; index++)
 	{
 		const rlpass_t	*light_pass = &frame->passes[index];
@@ -1450,7 +1430,7 @@ static void RM_SubmitLights (const rmodel_t *rm, entity_t *ent, rmg_draw_t *draw
 			GL_Bind (rm_base_skin->texnum);		// the entity's skin again: the submission before may have ended on a material's image
 		RM_SubmitRuns (rm, ent, draw, has_parts, rm->has_objects, ent->invisible_objects, 1, has_highlight_light);
 	}
-	RM_LightStateEnd (blended, src, dst);
+	RL_PassStateEnd (&state);
 	draw->pass = RMG_PASS_BASE;
 }
 

@@ -514,8 +514,8 @@ void LM_PageImage (int page, int w, int h, const byte *bgra);	// gl_rsurf.c: a l
 const float *R_ModelOrg (void);					// gl_rsurf.c: the view origin in the space of what is being drawn (the world shader's eye)
 qboolean R_AreaVisible (int area);				// gl_rsurf.c: whether the view's area bits show an area (refdef_t.areabits)
 image_t *R_TextureAnimation (const mtexinfo_t *tex, const entity_t *ent);	// gl_rsurf.c: the texture's picture for ent's frame
-qboolean R_IsFence (const mtexinfo_t *ti);		// gl_rsurf.c
-GLenum	R_AlphaTestFunc (const rm_wmat_t *mat);	// gl_rsurf.c
+qboolean R_IsFence (const mtexinfo_t *ti);		// gl_rsurf.c: a SURF_ALPHA texture whose alpha decides which texels are drawn
+GLenum	R_AlphaTestFunc (const rm_wmat_t *mat);	// gl_rsurf.c: the alpha test function of a masked surface's material
 int LM_NumPages (void);
 int LM_Texture (int page);				// gl_rsurf.c: a lightmap page's texture name, 0 when the page has no texture
 int LM_MonoLightmap (void);				// gl_rsurf.c: gl_monolightmap's first letter, upper-cased, as read when the map's lightmaps were built
@@ -671,6 +671,7 @@ void R_SetWorldEntity (void);	// gl_rsurf.c: r_world_entity for this view (R_Set
 void R_RenderDlights (void);
 void R_DrawAlphaSurfaces (void);
 void R_RotateForBrushEntity (entity_t *e);
+void R_BrushEntityBox (const entity_t *ent, float *mins, float *maxs);	// gl_rsurf.c: a brush entity's box in the world; its radius's cube when it is rotated
 
 // the translucent entities of the view, far to near (R_DrawEntitiesOnList); R_DrawAlphaSurfaces draws them between the translucent faces
 typedef struct
@@ -722,8 +723,15 @@ void	RL_FrameEnd (void);		// the frame the set was given for is drawn: the set i
 void	RL_Shutdown (void);		// frees the set and what the frame's lights hold: their buffers, atlas and effects
 void	RL_Register (void);		// R_Register: the lights' cvars
 void	R_LightsBegin (void);	// R_RenderView, once the view is set up: prepares the frame's lights, draws their shadow cells
-						// and gives the frame to the draws below
+						// and gives the frame to the world and model draws
 const rlframe_t	*RL_Frame (void);	// the frame's prepared lights; an empty frame when there are none
+
+// what a light pass changes and puts back
+typedef struct { GLenum src, dst; GLboolean depth_write; qboolean blended; } rlpassstate_t;
+// a light pass's state: the light added where depth_func passes (times the draw's alpha when blended), no depth written
+void	RL_PassStateBegin (rlpassstate_t *saved, qboolean blended, GLenum depth_func);
+// the caller's blend function and depth mask, the frame's depth function, and blending off after an unblended draw
+void	RL_PassStateEnd (const rlpassstate_t *saved);
 
 // the draws that take the scene's lights: each is given the prepared frame for the draws that follow (NULL: no
 // lights), and answers false when it cannot build a light program it needs (it then draws no light)

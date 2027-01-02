@@ -12,7 +12,7 @@ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 
 See the GNU General Public License for more details.
 */
-// unit tests of the checks of the scene's lights (ref_gl/gl_rlightcore.c)
+// unit tests of the scene's lights' pure functions (ref_gl/gl_rlightcore.c): the checks and the prepared frame
 //
 //   RL_Check        size, light_size, counts, bytes of the records and of the keys, NULL    set_*
 //                   arrays, keys, a valid set
@@ -33,8 +33,9 @@ See the GNU General Public License for more details.
 #include "../../qcommon/qfiles.h"
 #include "../../ref_gl/gl_rlightcore.h"
 
-typedef struct image_s { int id; } image_t;	// the cookies are only pointers to one
 #include "../../ref_gl/gl_model.h"
+
+struct image_s { int id; };		// the cookies are only pointers to one
 
 static volatile float	vnan, vinf;		// a NaN and an infinity that the compiler does not fold
 

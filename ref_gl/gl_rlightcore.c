@@ -26,8 +26,6 @@ See the GNU General Public License for more details.
 #include "../game/q_shared.h"
 #include "../qcommon/qfiles.h"
 #include "gl_rlightcore.h"
-
-typedef struct image_s	image_t;	// gl_model.h's members name it; the core reads no image
 #include "gl_model.h"
 
 #define RL_AXIS_TOLERANCE	0.001f
@@ -124,7 +122,7 @@ void RL_LightAt (const rlights_t *set, int index, rlight_t *light)
 	memcpy (light, (const unsigned char *)set->lights + (size_t)index * (size_t)set->light_size, have);
 }
 
-int RL_Grow (void *field, int *room, int count, size_t size)
+int RL_Grow (void *array_pointer, int *room, int count, size_t size)
 {
 	void	*array, *grown;
 	int		want;
@@ -136,18 +134,18 @@ int RL_Grow (void *field, int *room, int count, size_t size)
 		want = count;
 	if (want < 1 || size == 0 || (size_t)want > SIZE_MAX / size)
 		return 0;
-	memcpy (&array, field, sizeof (array));
+	memcpy (&array, array_pointer, sizeof (array));
 	grown = realloc (array, (size_t)want * size);
 	if (!grown)
 		return 0;
-	memcpy (field, &grown, sizeof (grown));
+	memcpy (array_pointer, &grown, sizeof (grown));
 	*room = want;
 	return 1;
 }
 
 /* ---- the prepared frame ----------------------------------------------------------------------------------------- */
 
-#define RL_RADIANS			0.017453292519943295f
+#define RL_RADIANS			((float)(M_PI / 180.0))
 #define RL_BOX_EMPTY		1.0e30f
 
 // the faces of a point light: the axis it looks along and its up, in the order of gl_rlightcore.h
@@ -210,9 +208,9 @@ static void RL_ViewMatrix (float *m, const float *origin, const float *forward, 
 		m[i * 4 + 1] = up[i];
 		m[i * 4 + 2] = -forward[i];
 	}
-	m[12] = -(right[0] * origin[0] + right[1] * origin[1] + right[2] * origin[2]);
-	m[13] = -(up[0] * origin[0] + up[1] * origin[1] + up[2] * origin[2]);
-	m[14] = forward[0] * origin[0] + forward[1] * origin[1] + forward[2] * origin[2];
+	m[12] = -DotProduct (right, origin);
+	m[13] = -DotProduct (up, origin);
+	m[14] = DotProduct (forward, origin);
 	m[15] = 1.0f;
 }
 
@@ -489,15 +487,23 @@ static int RL_BuildCells (rlframe_t *out, rlscratch_t *scratch)
 	return 1;
 }
 
-// The atlas's grid: as square as it can be, across columns by down rows.
-static void RL_PlaceCells (rlframe_t *out, rlscratch_t *scratch)
+// The atlas's grid, across columns by down rows: as square as it can be, and at least as large as the atlas already
+// made (in->atlas_across by in->atlas_down), so a frame with fewer cells keeps it.
+static void RL_PlaceCells (const rlprepare_t *in, rlframe_t *out, rlscratch_t *scratch)
 {
-	int		n = out->num_cells, across = 0, i;
+	int		n = out->num_cells, across = 0, down = 0, i;
 
-	while (across * across < n)
-		across++;
+	if (n)
+	{
+		across = 1;
+		while (across * across < n)
+			across++;
+		across = across > in->atlas_across ? across : in->atlas_across;
+		down = (n + across - 1) / across;
+		down = down > in->atlas_down ? down : in->atlas_down;
+	}
 	out->cells_across = across;
-	out->cells_down = across ? (n + across - 1) / across : 0;
+	out->cells_down = down;
 	for (i = 0; i < n; i++)
 	{
 		scratch->cells[i].x = (i % across) * scratch->cells[i].size;
@@ -575,8 +581,7 @@ int RL_SurfaceFaces (const msurface_t *surf, const float *point)
 
 	if (surf->texinfo->flags & SURF_ALPHA)
 		return 1;
-	d = point[0] * surf->plane->normal[0] + point[1] * surf->plane->normal[1] + point[2] * surf->plane->normal[2]
-		- surf->plane->dist;
+	d = DotProduct (point, surf->plane->normal) - surf->plane->dist;
 	return (d < 0) == ((surf->flags & SURF_PLANEBACK) != 0);
 }
 
@@ -650,7 +655,7 @@ static int RL_LeafSurfaces (rlwalk_t *walk, const mleaf_t *leaf)
 
 static int RL_ComparePointers (const void *a, const void *b)
 {
-	uintptr_t	x = (uintptr_t)*(msurface_t *const *)a, y = (uintptr_t)*(msurface_t *const *)b;
+	const msurface_t	*x = *(msurface_t *const *)a, *y = *(msurface_t *const *)b;
 
 	return x < y ? -1 : x > y;
 }
@@ -770,7 +775,7 @@ static int RL_PrepareLights (const rlprepare_t *in, rlframe_t *out, rlscratch_t 
 	RL_BuildBlocks (out, scratch);
 	if (!RL_BuildCells (out, scratch))
 		return 0;
-	RL_PlaceCells (out, scratch);
+	RL_PlaceCells (in, out, scratch);
 	return RL_FillCells (in, out, scratch);
 }
 

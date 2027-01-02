@@ -338,6 +338,7 @@ void RL_FreeEffects (void)
 	GLP_Free (&rlfx_beam.prog);
 	GLB_Free (&rlfx_beam.cone);
 	memset (&rlfx_beam, 0, sizeof (rlfx_beam));
+	rlfx_flare_image = NULL;
 }
 
 // makes the flare's picture: a soft round glow, white in the middle and black at its edge
