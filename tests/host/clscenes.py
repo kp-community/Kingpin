@@ -1327,6 +1327,43 @@ def chat_messagemode() -> Scene:
 
 
 @scene
+def chat_paste_quotes() -> Scene:
+    """Text pasted into the chat line (Ctrl+V, Shift+Insert) has its quotes turned into ~ as typed ones do, so the
+    say is not cut; the console line keeps a pasted quote."""
+    s = new(chat_paste_quotes, frames=200)
+    s.sv(0, "cmdlog", 1)
+    con(
+        s,
+        130,
+        "host_clipboard \"a 'b; c\"",
+        "messagemode",
+        "host_key ctrl+v",
+        "host_chatline",
+        "host_key enter",
+        "messagemode",
+        "host_char x",
+        "host_clipboard \"'y' z\"",
+        "host_key shift+ins",
+        "host_chatline",
+        "host_key enter",
+        "toggleconsole",
+        "host_clipboard \"say 'q'\"",
+        "host_key ctrl+v",
+        "host_conline",
+        "host_key esc",
+    )
+    s.prints += [
+        "host_chatline [a ~b; c] 7",
+        'unnamed: "a ~b; c"',
+        "host_chatline [x~y~ z] 6",
+        'unnamed: "x~y~ z"',
+        'host_conline [say "q"] 7',
+    ]
+    s.never += ["unmatched quote", 'unnamed: "a "b']
+    return s
+
+
+@scene
 def chat_key_burst() -> Scene:
     """Key events that a stall delivers at once. The chat key's messagemode runs before the keys after it, so they
     are typed into the chat line instead of running their bindings (s is +back), and the chat key's own letter is not

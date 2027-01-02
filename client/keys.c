@@ -488,6 +488,16 @@ int			chat_bufferpos = 0;		// the cursor
 
 #define	CHAT_MAXLEN	130		// the longest chat line (as the community patch)
 
+// Every " in the chat line becomes ~, so the line cannot end the quoted text of its say early.
+static void Key_ChatQuotes (void)
+{
+	char	*c;
+
+	for (c = chat_buffer; *c; c++)
+		if (*c == '"')
+			*c = '~';
+}
+
 void Key_Message (int key)
 {
 	key = Key_KeypadKey (key);
@@ -516,6 +526,7 @@ void Key_Message (int key)
 	}
 
 	Key_EditLine (chat_buffer, &chat_bufferpos, 0, CHAT_MAXLEN, key);
+	Key_ChatQuotes ();
 }
 
 /*
@@ -524,7 +535,7 @@ Key_Char
 
 A character typed on the keyboard, as the layout makes it; the system layer calls this after the key's Key_Event.
 Printable ASCII goes into the console's line, the chat line or the menu's layer. The text of the console key, and of a
-key that ran a command, is dropped. In chat a " is stored as ~, so it cannot end the say text.
+key that ran a command, is dropped.
 ====================
 */
 void Key_Char (int key)
@@ -534,9 +545,8 @@ void Key_Char (int key)
 
 	if (cls.key_dest == key_message)
 	{
-		if (key == '"')
-			key = '~';
 		Key_InsertChar (chat_buffer, &chat_bufferpos, CHAT_MAXLEN, key);
+		Key_ChatQuotes ();
 	}
 	else if (cls.key_dest == key_console || (cls.key_dest == key_game && cls.state != ca_active))
 		Key_InsertChar (key_lines[edit_line], &key_linepos, MAXCMDLINE-1, key);
