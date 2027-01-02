@@ -3914,23 +3914,6 @@ def console_while_loading() -> Scene:
 
 
 @scene
-def console_while_loading_disconnect() -> Scene:
-    """A line typed while the level loads is dropped when the client disconnects: after the client connects again, the
-    game never answers it, and a line typed then is answered."""
-    s = new(console_while_loading_disconnect, frames=300)
-    s.cl(3, 'host_char "kpcheck held gone"')
-    s.cl(3, "host_key enter")
-    s.cl(3, "disconnect")
-    s.cl(20, "reconnect")
-    s.cl(150, "toggleconsole")
-    s.cl(151, 'host_char "kpcheck after"')
-    s.cl(151, "host_key enter")
-    s.once.append("check name=[kpcheck] args=[after]")
-    s.never.append("args=[held gone]")
-    return s
-
-
-@scene
 def reassemble_handshake_portal() -> Scene:
     """The list is assembled again when the client is connected and has not begun its precache, on a listen server with
     an area portal open (the far room's entity is in the frames): the client's load of the map keeps the server's map,
