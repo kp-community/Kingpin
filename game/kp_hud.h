@@ -25,7 +25,9 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // it until the game changes it, so a panel such as a race's standings stays up while the scoreboard or the help
 // screen shows. The game shows an element to some players by giving it only to them. A client need not draw every
 // kind: this engine's client draws TEXT, TABLE and LAYOUT and reads the value source NUMBER, and the calls answer
-// NOT_SHOWN for the rest, so ask Shown before building a panel.
+// NOT_SHOWN for the rest, so ask Shown before building a panel. A game can also bind one of the player's stats to the
+// player's predicted movement, so that a gauge on the status bar follows the movement with no delay (see "Stat
+// bindings").
 //
 // The file is written to be copied into a game library's sources unchanged, with kp_ext.h beside it. Its comments are
 // the extension's rules. Maturity: draft.
@@ -33,9 +35,11 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // Obtaining it: table = GetExtension (KP_HUD_DRAFT1), asked in SetGameExtensions or Init. The server sends elements
 // on a level only when the library has asked before the server declares that level's classes: at any time since the
 // library was loaded, the level's own SpawnEntities included. A library that first asks later gets NOT_SHOWN until
-// the next level. NULL (a Kingpin 1.21 server, another server without the extension, a game host that does not carry
-// it): show the panel another way, with the layout as before. The table pointer is valid until the server begins to
-// call the library's Shutdown.
+// the next level. Looking the name up reserves the binding table's KP_HUD_BINDINGS entries and their bytes in the
+// level's KPNP table budget (KP-RFC 0003, Section 4.5), whether or not the library calls Bind: kp_tables.h's
+// SizesDeclare and kp_entity.h's LayoutDefine count them. NULL (a Kingpin 1.21 server, another server without the
+// extension, a game host that does not carry it): show the panel another way, with the layout as before. The table
+// pointer is valid until the server begins to call the library's Shutdown.
 //
 // How the table grows (KP-RFC 0002, Section 4.2). The table begins with size, the number of bytes of it the server
 // fills. New calls are added at the end, under the same name; a call is never removed, moved or given other arguments,
@@ -49,10 +53,11 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //  - a server newer than the library gives a longer table: the library does not see the calls it was not built with;
 //  - a call the server does not serve (never did, or no longer) is still in the table and answers UNAVAILABLE: do as
 //    without the call.
-// A call added later changes nothing for a client that does not know it: for such a client the call answers
-// NOT_SHOWN ("The wire" says how a client announces what it knows). Only a change that is not an addition takes a
-// new name (KP_DRAFT_HUD_2). Until a release carries this name, the table and the wire form may still change in any
-// way.
+// A call added later changes nothing for a client that does not know it. A call that names a client answers
+// NOT_SHOWN when that client does not know the call ("The wire" says how a client announces what it knows). Bind
+// names no client: it sets a table of the level, which a client that does not know the table ignores. Only a change
+// that is not an addition takes a new name (KP_DRAFT_HUD_2). Until a release carries this name, the table and the
+// wire form may still change in any way.
 //
 // Every call is made on the main thread, from within a call the server made into the library (between Init and
 // Shutdown), never from SetGameExtensions. None long-jumps, calls the error routine or ends the process: every failure
@@ -76,8 +81,9 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //
 // Kinds, and what each draws in its box. Content lives in numbered slots of the element (0 to KP_HUD_SLOTS - 1), set by
 // Text and Value. Text is drawn in the scoreboard font with the centre print's spacing: at text_scale 16 a character
-// every KP_HUD_CHAR_WIDTH units and a line every KP_HUD_LINE_HEIGHT units, both scaled by text_scale / 16. Which slots
-// of each kind take text and numbers is listed after the calls.
+// every KP_HUD_CHAR_WIDTH units and a line every KP_HUD_LINE_HEIGHT units, both scaled by text_scale / 16 and rounded
+// down to whole units (at text_scale 12, a character every 7 units and a line every 13). Which slots of each kind take
+// text and numbers is listed after the calls.
 //   TEXT     one line a slot, slot n at the box's top plus n lines; each line placed by align within the box's width;
 //            a tab or a newline in it is drawn as a space. A slot's number (Value, source NUMBER) is its line's colour,
 //            its alpha multiplied by the element's; a number of 0 leaves the element's colour.
@@ -107,8 +113,8 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 // Value sources (Value's source): how the client reads a slot's number.
 //   NUMBER   the number given.
 //   STAT     the player's stat of that number (0 to KP_HUD_STATS - 1), read by the client in every frame it draws, so
-//            a meter that follows a stat costs no messages. Where the level's movement module predicts the stat, the
-//            client reads the predicted one, as the status bar does.
+//            a meter that follows a stat costs no messages. Where a binding applies to the stat (see "Stat
+//            bindings"), the client reads the binding's value, as a layout command that names the stat does.
 //   CLOCK    the milliseconds from a server frame to the moment the client draws, below 0 before that frame, so a
 //            NUMBER with KP_HUD_FLAG_CLOCK counts down to the frame and then up from it with no messages. number
 //            names the frame, counted from the frame of the call: 0 for this frame, 10 for ten frames later,
@@ -172,8 +178,69 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //   BAD_CLIENT, BAD_VALUE (id below 0), NOT_SHOWN (as Text), NO_ELEMENT, OK.
 // Clear (client): every element of the client goes.
 //   BAD_CLIENT, NOT_SHOWN (as Text), OK.
+// Bind (binding, record): binding number binding becomes *record; NULL empties it. See "Stat bindings".
+//   BAD_VALUE    binding outside 0 to KP_HUD_BINDINGS - 1, or a record that breaks one of these rules:
+//                  size     KP_HUD_BINDING_SIZE_MIN or more
+//                  stat     0 to KP_HUD_STATS - 1
+//                  mode     0 to 255
+//                  source   a KP_HUD_BIND_SOURCE_* value
+//                  kind     a KP_HUD_BIND_KIND_* value
+//                  index    0 or more; for SPEED, 0 or 1
+//                  factor   finite
+//                  NUMBER   base -32768 to 32767; levels, limit and hold 0
+//                  PICTURE  levels 1 or more; base 1 or more; the top picture (base + levels - 1, or base + levels
+//                           with a limit) at most 32767 and below the size of the level's image table (kp.images);
+//                           limit finite, 0 to levels; hold finite, 0 or more, below 1 and, with a limit, below limit
+//   NOT_SHOWN    no client of this level can be sent bindings: the server has no KPNP, the server declared the
+//                level before the library first asked for the extension, or the level's tables had no room for
+//                them
+//   NO_MODULE    a record source, and the server runs no movement module
+//   BAD_VALUE    a record source whose mode the module does not run, or whose index is past the float words
+//                (RECORD_FLOAT) or the integer words (RECORD_INT) of the module's record; or another binding has the
+//                same stat and mode
+//   OK           done; a change is sent to every KPNP client of the level. Before the level is declared, names
+//                registered after the call can still take the level's tables past the bytes bound; the bindings are
+//                then not sent, and the server prints why
+// The record grows as Set's element does, with KP_HUD_BINDING_SIZE_MIN as its first size. A server's table may lack
+// Bind: call it only when KP_HUD_HAS (table, Bind), and otherwise set the stat yourself.
 // Which slots take what: TEXT and TABLE take text and a NUMBER in slots 0 to KP_HUD_SLOTS - 1; LAYOUT text alone in
 // the same slots; PICTURE nothing; BAR a number of any source in slots 0 to 2; NUMBER a number of any source in slot 0.
+//
+// ---- Stat bindings ----
+//
+// A binding makes one of the player's stats follow that player's predicted movement. Where it applies, every read of
+// the stat by a layout command that names it (pic, num and the like, in the status bar and the layout) or by an
+// element's STAT value takes the binding's value, worked out by the client in each frame it draws, in place of the
+// server's. The engine's own reads always take the server's: the layout commands with a fixed stat (health,
+// armour, cash, ammunition and the like), STAT_LAYOUTS and STAT_HIDE_HUD. Bindings belong to the level and are the
+// same for every player. All are empty when a level starts (a loaded game's too): make them in SpawnEntities. Each
+// applies in one movement type (mode), so two vehicles can bind the same stat. The engine never reads stat 15
+// (STAT_FLASHES) itself, so a game may use that stat for a binding.
+//
+// The source's number x, a float:
+//   RECORD_FLOAT  float word number index of the player's movement state record (game/kp_move.h)
+//   RECORD_INT    integer word number index of the record, counted from its first integer word; read only within
+//                 -16777216 to 16777216
+//   SPEED         the player's speed in units a second, from the velocity (vx, vy, vz) the step leaves, in eighths of
+//                 a unit a second. index 0 is the speed across the ground, sqrt (vx * vx + vy * vy) / 8; index 1 is
+//                 the speed in all three axes, with vz * vz added. It is worked out in double and x is the nearest
+//                 float. It is read only while each component it uses is within -16777216 to 16777216
+// The value, worked out in double from p = x * factor (a double holds the product of two floats exactly):
+//   NUMBER      p rounded to the nearest whole number (a half away from 0), plus base, held to -32768 to 32767.
+//   PICTURE     the image index base + level. level is p rounded down, held to 0 to levels - 1; with a limit above
+//               0, p at or above limit gives level levels, the limit's picture. The level does not drop at once:
+//               while the same binding gave the stat in the frame before, a lower level than that frame's is taken
+//               only when p is below that frame's level (below limit, when it showed the limit's picture) less hold.
+// A binding applies while the client predicts its own player's movement (this engine: cl_predict on, not a demo,
+// PMF_NO_PREDICTION clear) and the movement type its prediction ended in is mode; a record source also needs the
+// client to run mode in the level's module and the predicted record to be mode's. In any other frame, or when x is
+// not finite or outside its range, the stat is the server's.
+//
+// Keep setting the stat yourself: protocol 32 clients, demos and every frame without prediction show your value. Work
+// it out by the same rule from the player's state after the step (kp_move.h's StateGet for a record source, the
+// velocity in pmove_state_t or the wide movement's for SPEED). Where the client predicted the step as the server ran
+// it, its value is the same as yours, except that a drop to a lower level, which hold delays, may show a few frames
+// later on the client.
 //
 // ---- Room, lifetime and what clients see ----
 //
@@ -204,16 +271,18 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //
 // The wire, for another implementer, client or server (KP-RFC 0003). KP_DRAFT_HUD_1 is also the name of a KPNP
 // extension (4.7); it reserves no numbers. The calls and statuses above belong to the game interface, between a
-// server and its game library; the HELLO offer and the classes belong to the connection. The rules of an element and
-// a slot bind both ends: the server refuses a call that breaks them, and a client refuses a record that does. A
-// server closes no connection because a client lacks the extension.
+// server and its game library; the HELLO offer, the classes and the binding table belong to the connection. The rules
+// of an element and a slot bind both ends: the server refuses a call that breaks them, and a client refuses a record
+// that does. So do Bind's rules for a record (those that need no movement module): the server refuses the call, and a
+// client does not use the binding. The rules that need the module are the server's alone. A server closes no
+// connection because a client lacks the extension.
 // - A client that draws elements lists the name in its HELLO, the bytes after the name being five varints (6.1): the
 //   kinds it draws (bit k for kind k), the value sources it reads (bit s for source s), and the elements, slots and
-//   text bytes it holds at once. Bytes after the fifth varint are ignored. A call added later announces what it
-//   needs from a client there (a new kind or source bit, or a varint after the fifth) and sends under class or field
-//   names of its own. A server reads an offer whose varints end early or pass 32 bits, that names no kind of this
-//   header, or that does not read source NUMBER, as one that draws nothing. A server lists the name with no bytes
-//   when it is active; a client ignores bytes after the name in the server's.
+//   text bytes it holds at once. Bytes after the fifth varint are ignored. A call added later that needs something of
+//   a client announces it there (a new kind or source bit, or a varint after the fifth), and sends under class, field
+//   or table names of its own. Bind needs nothing there. A server reads an offer whose varints end early or pass 32
+//   bits, that names no kind of this header, or that does not read source NUMBER, as one that draws nothing. A server
+//   lists the name with no bytes when it is active; a client ignores bytes after the name in the server's.
 // - On a level where the library looked the name up, the server declares two event classes (kind 3), whatever their
 //   numbers: "KP_hud_element", fields KP_hud.id, KP_hud.kind, KP_hud.anchor, KP_hud.x, KP_hud.y, KP_hud.width,
 //   KP_hud.height, KP_hud.depth, KP_hud.colour, KP_hud.align, KP_hud.text_scale, KP_hud.flags, KP_hud.picture (encoding
@@ -226,26 +295,41 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //   The server sends them only on a connection where the extension is active, in stream 0, removals first, then
 //   elements, then slots, within the room the client offered. Every record fits a message of 4096 bytes, the least
 //   max_message 4.5 allows.
+// - On such a level, when its tables leave room for it, the server also declares a table (7.5) named
+//   "KP_hud_binding", whatever its number, of KP_HUD_BINDINGS entries of at most KP_HUD_BINDING_TEXT bytes, and sets
+//   entry n when binding n changes. A value is the record's fields after size, in order, as decimal numbers separated
+//   by one space: factor, limit and hold each as the float's 32 bits read as an unsigned number, the others signed.
+//   A number is one to ten digits, a signed one with a leading minus when below 0, with no plus sign or leading space;
+//   it fits its field's 32 bits. An empty value is no binding. A value may grow at its end: a client ignores
+//   well-formed numbers after those it knows. Of two bindings with the same stat and mode, which Bind refuses, a client
+//   uses the lower-numbered one. A client does not use a binding whose value it cannot read, or whose record breaks
+//   one of Bind's rules for a record: it shows the server's stat and prints one console line a level. It never closes
+//   the connection for a binding, nor for a second table of the name or one with more entries than it holds, which
+//   it does not bind. The server declares the table whatever the client's HELLO offers.
 // - A client keeps a record only when the extension is active and the record obeys the rules above, for the kinds and
 //   sources it offered and within the room it offered; it closes the connection on any other (reason 7, "cannot
 //   hold", 5.6). It ignores flag bits it does not know. It empties the set at each LEVEL.
-// The class and field names identify this wire form: a change to them or to their meaning takes new names.
+// The class, field and table names identify this wire form: a change to them or to their meaning takes new names.
 //
 // ---- Other rules ----
 //
-// A game host can carry the extension: Set's element is the size it states (KP_HUD_ELEMENT_SIZE_MIN bytes or more) and
-// Text's text at most KP_HUD_TEXT_MAX + 1, which the host copies and forwards with the call; the other calls take
-// integers. The game host of 2.0 does not carry it yet: a hosted library gets NULL.
+// A game host can carry the extension: Set's element and Bind's record are the size they state (at least
+// KP_HUD_ELEMENT_SIZE_MIN and KP_HUD_BINDING_SIZE_MIN bytes) and Text's text at most KP_HUD_TEXT_MAX + 1, which the
+// host copies and forwards with the call; the other calls take integers. The game host of 2.0 does not carry it yet:
+// a hosted library gets NULL.
 //
-// Depends on: KP-RFC 0002's entry point (kp_ext.h); KPNP for the elements to reach a client.
+// Depends on: KP-RFC 0002's entry point (kp_ext.h); KPNP for the elements to reach a client; the level's movement
+// module (KP-RFC 0002's movement extensions) for a record source.
 //
-// Conformance: the engine's unit tests unit.hudset (the rules of a record and the room), unit.svhud (the table's size
-// and each call's presence; an element shorter than the first, of the server's size and longer than it; every status of
-// every call, in the order given), unit.svkpnp (the room a HELLO offers, the level's classes, the sending of changes)
-// and unit.msg_kpnp (the HELLO offer, the classes and their records); the probe verbs of tests/game/game.c (hudtable,
-// hudshown, hudset, hudtext, hudvalue, hudremove, hudclear, hudfill) in the client scenes kpnp_hud_text,
-// kpnp_hud_table, kpnp_hud_layout, kpnp_hud_level, kpnp_hud_room, kpnp_hud_scale and hud_p32, and the server scenario
-// kpnp_hud_flow.
+// Conformance: the engine's unit tests unit.hudset (the rules of a record and the room), unit.hudstat (a binding's
+// rules, value and text), unit.svhud (the table's size and each call's presence; an element and a binding shorter than
+// the first, of the server's size and longer than it; every status of every call, in the order given), unit.clhudstat
+// (the client's bound stats in a frame), unit.svkpnp (the room a HELLO offers, the level's classes, the sending of
+// changes) and unit.msg_kpnp (the HELLO offer, the classes, their records and the binding table); the probe verbs of
+// tests/game/game.c (hudtable, hudshown, hudset, hudtext, hudvalue, hudremove, hudclear, hudfill, hudbind) in the
+// client scenes kpnp_hud_text, kpnp_hud_table, kpnp_hud_layout, kpnp_hud_level, kpnp_hud_room, kpnp_hud_scale,
+// hud_p32, kpnp_vehicle_stat, kpnp_vehicle_stat_unpredicted, kpnp_vehicle_stat_demo, kpnp_hud_bind_speed and
+// hud_bind_p32, and the server scenarios kpnp_hud_flow and kpnp_hud_bind.
 
 #ifndef KP_HUD_H
 #define KP_HUD_H
@@ -272,6 +356,11 @@ extern "C" {
 #define KP_HUD_TEXT_SCALE_MIN	4	// text_scale in sixteenths: a quarter of the font's size
 #define KP_HUD_TEXT_SCALE_MAX	64	// four times
 #define KP_HUD_ELEMENT_SIZE_MIN	76	// kp_hud_element_t's first size: Set refuses a smaller one
+// the bindings a level can hold: 32 stats in each of the 26 movement types a level can have (the engine's 10 and the
+// 16 a module declares) come to 832, rounded up to 1024
+#define KP_HUD_BINDINGS			1024
+#define KP_HUD_BINDING_TEXT		255		// the most bytes a binding's value takes on the wire
+#define KP_HUD_BINDING_SIZE_MIN	44		// kp_hud_binding_t's first size: Bind refuses a smaller one
 
 // the statuses the calls answer (each call lists its own)
 #define KP_HUD_OK			0
@@ -281,6 +370,7 @@ extern "C" {
 #define KP_HUD_NO_ELEMENT	4	// no element of that id for the client
 #define KP_HUD_NO_ROOM		5	// the client's room would be used up
 #define KP_HUD_UNAVAILABLE	6	// the server does not serve the call
+#define KP_HUD_NO_MODULE	7	// the server runs no movement module
 
 // kinds; 0 is not a kind (on the wire it removes an element)
 #define KP_HUD_KIND_TEXT	1
@@ -318,6 +408,14 @@ extern "C" {
 #define KP_HUD_SOURCE_STAT		1
 #define KP_HUD_SOURCE_CLOCK		2
 
+// a binding's sources and kinds (see "Stat bindings")
+#define KP_HUD_BIND_SOURCE_RECORD_FLOAT	1	// a float word of the movement state record
+#define KP_HUD_BIND_SOURCE_RECORD_INT	2	// an integer word of it
+#define KP_HUD_BIND_SOURCE_SPEED		3	// the speed, across the ground (index 0) or in all three axes (index 1)
+
+#define KP_HUD_BIND_KIND_NUMBER			1	// the stat is a number
+#define KP_HUD_BIND_KIND_PICTURE		2	// the stat is an image index, one of levels pictures or the limit's
+
 // an element, as Set takes it; colour's alpha is the opacity of everything the element draws
 typedef struct kp_hud_element_s
 {
@@ -336,6 +434,22 @@ typedef struct kp_hud_element_s
 	uint8_t		column_align[KP_HUD_COLUMNS];	// KP_HUD_ALIGN_* of each column
 } kp_hud_element_t;
 
+// a stat binding, as Bind takes it (see "Stat bindings")
+typedef struct kp_hud_binding_s
+{
+	int32_t		size;		// sizeof (kp_hud_binding_t) as the library was built
+	int32_t		stat;		// the stat it gives
+	int32_t		mode;		// the movement type (pm_type) it applies in
+	int32_t		source;		// KP_HUD_BIND_SOURCE_*
+	int32_t		index;		// the record word, or SPEED's 0 or 1
+	int32_t		kind;		// KP_HUD_BIND_KIND_*
+	float		factor;		// the source's number is multiplied by it
+	int32_t		base;		// NUMBER: added to the rounded number; PICTURE: level 0's image index
+	int32_t		levels;		// PICTURE: the levels below the limit; NUMBER: 0
+	float		limit;		// PICTURE: from it up, the limit's picture; 0 none. NUMBER: 0
+	float		hold;		// PICTURE: how far below a level's lower edge before a lower level shows. NUMBER: 0
+} kp_hud_binding_t;
+
 // the table GetExtension (KP_HUD_DRAFT1) returns. New calls are added at the end only
 typedef struct kp_hud_draft1_s
 {
@@ -347,6 +461,7 @@ typedef struct kp_hud_draft1_s
 	int32_t		(KP_EXT_CALL *Value) (int32_t client, int32_t id, int32_t slot, int32_t source, int32_t number);
 	int32_t		(KP_EXT_CALL *Remove) (int32_t client, int32_t id);
 	int32_t		(KP_EXT_CALL *Clear) (int32_t client);
+	int32_t		(KP_EXT_CALL *Bind) (int32_t binding, const kp_hud_binding_t *record);
 } kp_hud_draft1_t;
 
 // whether the server's table has the call (a member's name): its pointer lies within the table's size. Evaluates
@@ -373,12 +488,24 @@ KP_HUD_CHECK (element_flags, offsetof (kp_hud_element_t, flags) == 44);
 KP_HUD_CHECK (element_picture, offsetof (kp_hud_element_t, picture) == 48);
 KP_HUD_CHECK (element_column_x, offsetof (kp_hud_element_t, column_x) == 52);
 KP_HUD_CHECK (element_column_align, offsetof (kp_hud_element_t, column_align) == 68);
+KP_HUD_CHECK (binding_size, sizeof (kp_hud_binding_t) == 44);
+KP_HUD_CHECK (binding_stat, offsetof (kp_hud_binding_t, stat) == 4);
+KP_HUD_CHECK (binding_mode, offsetof (kp_hud_binding_t, mode) == 8);
+KP_HUD_CHECK (binding_source, offsetof (kp_hud_binding_t, source) == 12);
+KP_HUD_CHECK (binding_index, offsetof (kp_hud_binding_t, index) == 16);
+KP_HUD_CHECK (binding_kind, offsetof (kp_hud_binding_t, kind) == 20);
+KP_HUD_CHECK (binding_factor, offsetof (kp_hud_binding_t, factor) == 24);
+KP_HUD_CHECK (binding_base, offsetof (kp_hud_binding_t, base) == 28);
+KP_HUD_CHECK (binding_levels, offsetof (kp_hud_binding_t, levels) == 32);
+KP_HUD_CHECK (binding_limit, offsetof (kp_hud_binding_t, limit) == 36);
+KP_HUD_CHECK (binding_hold, offsetof (kp_hud_binding_t, hold) == 40);
 KP_HUD_CHECK (table_shown, offsetof (kp_hud_draft1_t, Shown) == sizeof (void *));
 KP_HUD_CHECK (table_set, offsetof (kp_hud_draft1_t, Set) == 2 * sizeof (void *));
 KP_HUD_CHECK (table_text, offsetof (kp_hud_draft1_t, Text) == 3 * sizeof (void *));
 KP_HUD_CHECK (table_value, offsetof (kp_hud_draft1_t, Value) == 4 * sizeof (void *));
 KP_HUD_CHECK (table_remove, offsetof (kp_hud_draft1_t, Remove) == 5 * sizeof (void *));
 KP_HUD_CHECK (table_clear, offsetof (kp_hud_draft1_t, Clear) == 6 * sizeof (void *));
+KP_HUD_CHECK (table_bind, offsetof (kp_hud_draft1_t, Bind) == 7 * sizeof (void *));
 
 #ifdef __cplusplus
 }

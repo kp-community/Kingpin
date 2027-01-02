@@ -29,6 +29,13 @@ See the GNU General Public License for more details.
 //   the kept step  commands ran: the last sent one's end, box, velocity, type, mode, ground  kept_step
 //                  and sequence; the pending command's step does not change it
 //                  no command ran (none outstanding, prediction off): left as it was        kept_step_none
+//
+// Partitions of where the run ended (what, partition, case):
+//
+//   the end        commands ran: the last step's type, velocity and record                  end_after_run
+//                  the pending command ran: its step's                                     end_after_pending
+//                  no step ran: the snapshot's                                              end_without_step
+//                  prediction off: left as it was                                          end_kept_when_not_predicting
 #include <limits.h>
 #include "acutest.h"
 #include "fakes.h"
@@ -931,6 +938,87 @@ static void test_no_move_no_state (void)
 	TEST_CHECK_ (srec.count == 0, "%d steps", srec.count);
 }
 
+// ---- where the run ended ----
+
+// the end is the movement type, velocity and record after the last step, the pending command's included
+static void test_end_after_run (void)
+{
+	predin_t		in = state_input (PM_MODE_FIRST);
+	prediction_t	p = pred_default ();
+	int				i;
+
+	in.pending_msec = 0;
+	TEST_CHECK (CL_Predict (&in, &p));
+	TEST_CHECK (srec.count == 3 && p.end.pm_type == PM_MODE_FIRST && p.end.state.mode == PM_MODE_FIRST);
+	for (i = 0; i < PM_STATE_WORDS; i++)
+		TEST_CHECK_ (p.end.state.words[i] == in.state[i] + 3, "word %d: %d", i, p.end.state.words[i]);
+
+	in = in_default ();
+	p = pred_default ();
+	commands (&in, 2, 400, 10);
+	TEST_CHECK (predict (&in, &p));
+	TEST_CHECK (p.end.velocity[0] > 0 && p.end.velocity[1] == 0 && p.end.velocity[2] == 0);
+	TEST_CHECK (p.end.velocity[0] == (int)(p.sent.velocity[0] * 8));
+}
+
+// a step of the pending command moves the end on
+static void test_end_after_pending (void)
+{
+	predin_t		in = state_input (PM_MODE_FIRST);
+	prediction_t	p = pred_default ();
+	int				i;
+
+	TEST_CHECK (CL_Predict (&in, &p));
+	TEST_CHECK (srec.count == 4 && p.end.pm_type == PM_MODE_FIRST && p.end.state.mode == PM_MODE_FIRST);
+	for (i = 0; i < PM_STATE_WORDS; i++)
+		TEST_CHECK_ (p.end.state.words[i] == in.state[i] + 4, "word %d: %d", i, p.end.state.words[i]);
+}
+
+// with no step run, the end is the snapshot's
+static void test_end_without_step (void)
+{
+	predin_t		in = state_input (PM_MODE_FIRST);
+	prediction_t	p = pred_default ();
+	int				i;
+
+	in.current = in.ack + 1;
+	in.pending_msec = 0;
+	in.base.velocity[0] = 1600;
+	in.base.velocity[2] = -24;
+	TEST_CHECK (predict (&in, &p));
+	TEST_CHECK (srec.count == 0);
+	TEST_CHECK (p.end.pm_type == PM_MODE_FIRST && p.end.state.mode == PM_MODE_FIRST);
+	TEST_CHECK (p.end.velocity[0] == 1600 && p.end.velocity[1] == 0 && p.end.velocity[2] == -24);
+	for (i = 0; i < PM_STATE_WORDS; i++)
+		TEST_CHECK_ (p.end.state.words[i] == in.state[i], "word %d: %d", i, p.end.state.words[i]);
+}
+
+// a run that does not predict leaves the end as it was
+static void test_end_kept_when_not_predicting (void)
+{
+	predin_t		in = state_input (PM_MODE_FIRST);
+	prediction_t	p = pred_default ();
+	int				before_type;
+	int				before_velocity[3];
+	pmstate_t		before_state;
+
+	TEST_CHECK (CL_Predict (&in, &p));
+	before_type = p.end.pm_type;
+	memcpy (before_velocity, p.end.velocity, sizeof(before_velocity));
+	before_state = p.end.state;
+
+	in.base.velocity[0] = 800;
+	PM_SetType (&in.base, PM_NORMAL);			// a run that wrongly wrote the snapshot's type is caught
+	in.move = NULL;
+	TEST_CHECK (predict (&in, &p));
+	in.move = State_Step;
+	in.base.pm_flags |= PMF_NO_PREDICTION;
+	TEST_CHECK (predict (&in, &p));
+	TEST_CHECK (p.end.pm_type == before_type && !memcmp (p.end.velocity, before_velocity, sizeof(before_velocity)));
+	TEST_CHECK (p.end.state.mode == before_state.mode
+		&& !memcmp (p.end.state.words, before_state.words, sizeof(before_state.words)));
+}
+
 // ---- the snapshot check ----
 
 static void test_check_exact (void)
@@ -1221,6 +1309,10 @@ TEST_LIST = {
 	{ "pending_ignored_for_vehicles", test_pending_ignored_for_vehicles },
 	{ "kept_step", test_kept_step },
 	{ "kept_step_none", test_kept_step_none },
+	{ "end_after_run", test_end_after_run },
+	{ "end_after_pending", test_end_after_pending },
+	{ "end_without_step", test_end_without_step },
+	{ "end_kept_when_not_predicting", test_end_kept_when_not_predicting },
 	{ "move_frac", test_move_frac },
 	{ "snap_nearest", test_snap_nearest },
 	{ "vehicle_vec", test_vehicle_vec },

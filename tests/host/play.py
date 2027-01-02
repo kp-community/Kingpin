@@ -717,6 +717,37 @@ def state_text_problem(sc: clscenes.Scene, play: Path) -> str:
     return f"the client-state log holds {found[0][:140]!r}" if found else ""
 
 
+HUDSTAT = re.compile(r" hudstat=(\d+),(-?\d+),(-?\d+)(?= |$)")
+
+
+def hudstat_ticks(clrec: Path) -> list[list[tuple[int, int, int]]]:
+    """each tick line of a client-state log: its hudstat=<stat>,<value>,<level> fields, one for each bound stat, as
+    (stat, value, level); empty for a tick without one"""
+    return [
+        [(int(a), int(b), int(c)) for a, b, c in HUDSTAT.findall(x)]
+        for x in clrec.read_text(errors="replace").splitlines()
+        if x.startswith("tick ")
+    ]
+
+
+def hudstat_problem(sc: clscenes.Scene, play: Path) -> str:
+    """the first of the scene's hudstat checks that the tick lines' fields for the scene's stat fail; "" when none (or
+    the scene has none). Levels are counted for a picture, values for a number (whose level is -1)"""
+    if sc.hudstat_runs < 0:
+        return ""
+    ticks = [[f for f in fields if f[0] == sc.hudstat_stat] for fields in hudstat_ticks(play / "clrec.txt")]
+    runs = sum(1 for i, fields in enumerate(ticks) if fields and (i == 0 or not ticks[i - 1]))
+    if runs != sc.hudstat_runs or bool(ticks and ticks[-1]) != sc.hudstat_end:
+        return f"the ticks hold hudstat= in {runs} runs, the last tick {'holds' if ticks and ticks[-1] else 'lacks'} it"
+    seen = [f for fields in ticks for f in fields]
+    if len({value - level for _, value, level in seen if level >= 0}) > 1:
+        return "the pictures of a hudstat= do not all start from the same image"
+    shown = {level if level >= 0 else value for _, value, level in seen}
+    return (
+        f"hudstat= shows {len(shown)} levels, fewer than {sc.hudstat_levels}" if len(shown) < sc.hudstat_levels else ""
+    )
+
+
 def once_problem(sc: clscenes.Scene, play: Path) -> str:
     """the first console line of the scene's once list that does not appear exactly once; "" when none"""
     if not sc.once:
@@ -786,6 +817,7 @@ def scene_checks_problem(sc: clscenes.Scene, play: Path) -> str:
         or frame_ends_problem(sc, play)
         or state_text_problem(sc, play)
         or state_problem(sc, play)
+        or hudstat_problem(sc, play)
     )
 
 

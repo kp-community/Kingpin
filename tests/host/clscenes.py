@@ -40,7 +40,7 @@ RF_SHELL_RED, RF_SHELL_GREEN, RF_SHELL_BLUE = 1024, 2048, 4096
 RF_BEAM = 128
 EV_OTHER_TELEPORT = 23  # entity_event_t (game/q_shared.h)
 RF2_FLAMESHOOTER, RF2_FLAMETHROWER, RF2_PASSLIGHT = 1, 2048, 32768
-PMF_CHASECAM = 128
+PMF_NO_PREDICTION, PMF_CHASECAM = 64, 128
 RDF_UNDERWATER = 1
 STAT_HEALTH, STAT_AMMO_ICON, STAT_AMMO, STAT_LAYOUTS, STAT_FRAGS, STAT_CASH = 1, 2, 3, 13, 14, 16
 PRINT_LOW, PRINT_MEDIUM, PRINT_HIGH, PRINT_CHAT = 0, 1, 2, 3
@@ -109,6 +109,11 @@ class Scene:
     # regular expression -> the number of the client-state log's lines that match it
     state_count: dict[str, int] = field(default_factory=dict)
     every_frame: bool = False  # the client-state log has a frame line for every server frame from its first on
+    # the stat a binding gives (the tick lines' hudstat=<stat>,<value>,<level>; play.py hudstat_problem):
+    hudstat_runs: int = -1  # the number of runs of consecutive ticks that hold it (-1: not checked)
+    hudstat_end: bool = True  # the last tick holds it (False: it does not)
+    hudstat_levels: int = 0  # the number of different levels it shows at least (for a number: different values)
+    hudstat_stat: int = 0  # the stat these checks look at
 
     def sv(self, frame: int, *words: object) -> None:
         self.sv_lines.append((self.maps, frame, " ".join(["sv", str(frame), *(quoted(str(w)) for w in words)])))
@@ -6651,4 +6656,153 @@ def hud_p32() -> Scene:
     hud(s, ENTER, "hudset", PLAYER, 1, *element(HUD_TEXT, HUD_TOP_RIGHT, (-8, 8, 200, 18)), status=HUD_NOT_SHOWN)
     hud(s, ENTER, "hudtext", PLAYER, 1, 0, "never drawn", status=HUD_NOT_SHOWN)
     hud(s, ENTER, "hudclear", PLAYER, status=HUD_NOT_SHOWN)
+    return s
+
+
+# ---- a game's stat bindings (game/kp_hud.h, Bind) ----
+# A binding makes a status-bar stat follow the player's predicted movement. The stub game binds with hudbind (its line
+# prints the words and the status, as the other hud verbs do); the status bar reads the stat with `pic` or `num`.
+
+HUD_BIND_SOURCE_RECORD_FLOAT, HUD_BIND_SOURCE_RECORD_INT, HUD_BIND_SOURCE_SPEED = 1, 2, 3  # a binding's sources
+HUD_BIND_KIND_NUMBER, HUD_BIND_KIND_PICTURE = 1, 2  # and its kinds
+STAT_BOUND = 15  # the stat the scenes bind: the engine never reads it
+# the example bike's grip meter: its record's float word 12 (the lean in radians, a stand-in for a game's own word) as
+# 64 pictures over 0 to 1 (factor 64), the limit's picture from a lean of 0.1 (limit 6.4) and a hold of 0.01 (0.64);
+# its 65 pictures are images 2 to 66 (image 1 is the game's icon): levels 0 to 63, then the limit's
+METER_WORD, METER_LEVELS, METER_BASE = 12, 64, 2
+METER_FACTOR, METER_LIMIT, METER_HOLD = 64, 6.4, 0.64
+METER_PICTURES = METER_LEVELS + 1  # the pictures of the levels and the limit's
+SERVER_PICTURE = 1  # the server's stat 15: the game's icon, which no level of the meter shows
+CL_PREDICT_OFF = 270  # the host frame at which cl_predict is turned off
+SPEED_VALUES = 10  # the least number of different speeds the walk shows, on its way up to the walking speed and down
+
+
+def bind(s: Scene, frame: int, binding: int, *fields: object, status: int | None) -> None:
+    """the stub game's hudbind of binding with the fields stat, mode, source, index, kind, factor, base, levels, limit
+    and hold, at frame"""
+    hud(s, frame, "hudbind", binding, *fields, status=status)
+
+
+def with_meter(s: Scene) -> None:
+    """the example bike's meter: the pictures registered as the level spawns, the game looking the HUD extension up and
+    binding stat 15 to the bike's record word 12 as a picture, then at server frame ENTER the status bar that shows
+    stat 15 and the server's own stat 15"""
+    for k in range(METER_PICTURES):
+        s.sv(0, "image", f"/pics/gen/many/p{k:03d}.tga")
+    s.sv(0, "hudtable")
+    bind(
+        s, 0, 0, STAT_BOUND, PM_BIKE, HUD_BIND_SOURCE_RECORD_FLOAT, METER_WORD, HUD_BIND_KIND_PICTURE, METER_FACTOR,
+        METER_BASE, METER_LEVELS, METER_LIMIT, METER_HOLD, status=HUD_OK,
+    )  # fmt: skip
+    s.sv(ENTER, "cs", "statusbar", 0, f"xl 8 yt 40 pic {STAT_BOUND}")
+    s.sv(ENTER, "ps", "stat", STAT_BOUND, SERVER_PICTURE)
+    s.never.append("KP_hud_binding")  # the client's and the server's lines for a binding that is not used
+    s.twin = False  # protocol 32 has no bindings
+
+
+def meter_drive(f: Callable[[], Scene]) -> Scene:
+    """the bike's drive of kpnp_vehicle_bike with the meter: the layout's stat 15 takes the predicted picture on every
+    frame of the play"""
+    s = vehicle_drive(f, PM_BIKE)
+    with_meter(s)
+    s.hudstat_runs, s.hudstat_end, s.hudstat_levels, s.hudstat_stat = 1, True, 7, STAT_BOUND
+    top = METER_BASE + METER_LEVELS  # the limit's picture
+    s.state += [f" hudstat={STAT_BOUND},{METER_BASE},0", f" hudstat={STAT_BOUND},{top},{METER_LEVELS}"]
+    return s
+
+
+@scene
+def kpnp_vehicle_stat() -> Scene:
+    """The example bike's grip meter, a status-bar stat bound to its record (Bind): the status bar shows stat 15 as a
+    picture (`pic 15`) and the server's stat 15 is the game's icon, but the layout takes the picture the client works
+    out from the bike's lean (record word 12) after every predicted step: level 0 (the first of the 65 pictures the stub
+    game registered, image 2) while the bike stands, up through the levels as it leans into the turn to the right (a
+    lean to the left is below 0: level 0), the limit picture (level 64) from a lean of 0.1, and down again within the
+    hold as it straightens. Each client-state tick line from the first predicted frame to the last holds
+    hudstat=15,<value>,<level> with value = 2 + level, in one run, at seven levels or more (in this drive 0 to 5 and the
+    limit picture: one step of the lean passes level 6); the prediction misses nothing and the console has no line about
+    a binding that is not used. The 2D hash of each tick pins the picture drawn, the hash of the refdef the view: a
+    different server stat 15 changes none of them (the server's stat is not what the layout reads). The twin is not
+    played (protocol 32 has no bindings)."""
+    return meter_drive(kpnp_vehicle_stat)
+
+
+@scene
+def kpnp_vehicle_stat_unpredicted() -> Scene:
+    """The same binding where the prediction is off: the bike drives as in kpnp_vehicle_stat, and the layout's stat 15
+    is the server's, the game's icon, wherever the player is not predicted: the game sets PMF_NO_PREDICTION (a chase
+    view of another player) from server frame 21 until 24, and from host frame 270 the client sets cl_predict 0. The
+    ticks hold hudstat= in two runs (the drive before the flag and the frames after it) and not on the last tick. The 2D
+    hash of the ticks outside the runs pins the server's picture: a different server stat 15 changes the hash there and
+    nowhere else. No showmiss: the unpredicted frames are not predicted at all."""
+    s = new_kpnp(kpnp_vehicle_stat_unpredicted, frames=DRIVE_FRAMES, twin=False)
+    with_vehicle(s)
+    in_vehicle(s, PM_BIKE, VEHICLE_START)
+    with_meter(s)
+    drive(s, 140)
+    s.sv(21, "ps", "pm_flags", PMF_NO_PREDICTION)
+    s.sv(24, "ps", "pm_flags", 0)
+    s.cl(CL_PREDICT_OFF, "set cl_predict 0")
+    s.hudstat_runs, s.hudstat_end, s.hudstat_levels, s.hudstat_stat = 2, False, 1, STAT_BOUND
+    return s
+
+
+@scene
+def kpnp_vehicle_stat_demo() -> Scene:
+    """kpnp_vehicle_stat, to be recorded and played as a KPNP demo (host/kpnpdemo.py): the live play predicts and its
+    ticks hold hudstat=; the demo's play carries PMF_NO_PREDICTION and the recorded stat, so its layout shows the
+    server's stat 15, the game's icon, and its ticks hold no hudstat= (the 2D hash of the demo's ticks pins the icon;
+    the live play's, the meter's pictures)."""
+    return meter_drive(kpnp_vehicle_stat_demo)
+
+
+def speed_walk(s: Scene) -> None:
+    """what both speed scenes share: the status bar's number, the server's stat 15, the player on the floor with
+    gravity, and the walk"""
+    s.sv(ENTER, "cs", "statusbar", 0, f"yb -24 xv 100 num 3 {STAT_BOUND}")
+    s.sv(ENTER, "ps", "stat", STAT_BOUND, 777)
+    s.sv(ENTER, "ps", "pm_type", "normal")
+    s.sv(ENTER, "ps", "gravity", 800)
+    s.sv(ENTER, "ps", "origin", 64, 128, 40)
+    s.cl(140, "+forward")
+    s.cl(190, "-forward")
+
+
+@scene
+def kpnp_hud_bind_speed() -> Scene:
+    """A binding of the player's speed as a number, on a level with no movement module: stat 15 is bound in the normal
+    movement type to the speed across the ground (SPEED, index 0, factor 1), the status bar shows it as a number
+    (`num 3 15`, at the bottom, beside a HUD text element that says so), and the server's stat 15 is 777. The player
+    stands, then walks forward from host frame 140 to 190 and is left to stop. Each client-state tick line holds
+    hudstat=15,<speed>,-1 (a number's level is -1) in one run from the first predicted frame to the last: 0 while the
+    player stands, rising step by step to the walking speed of 160 (cl_forwardspeed), at ten different speeds at least,
+    then falling to 0 again; the status bar shows those and never the server's 777. The prediction misses nothing and
+    the console has no line about a binding that is not used. No twin: hud_bind_p32 is the scene over protocol 32."""
+    e = ENTER
+    s = new_hud(kpnp_hud_bind_speed, frames=300)
+    bind(s, 0, 0, STAT_BOUND, 0, HUD_BIND_SOURCE_SPEED, 0, HUD_BIND_KIND_NUMBER, 1, 0, 0, 0, 0, status=HUD_OK)
+    speed_walk(s)
+    s.cl(130, "set cl_showmiss 1")  # after the player is placed: a placement is not a miss
+    s.never.append("prediction miss")
+    s.never.append("KP_hud_binding")  # the client's and the server's lines for a binding that is not used
+    s.state += [f" hudstat={STAT_BOUND},0,-1", f" hudstat={STAT_BOUND},160,-1"]
+    s.hudstat_runs, s.hudstat_end, s.hudstat_levels, s.hudstat_stat = 1, True, SPEED_VALUES, STAT_BOUND
+    hud(s, e, "hudshown", PLAYER, HUD_TEXT, status=HUD_OK)
+    label = element(HUD_TEXT, HUD_TOP_LEFT, (8, 8, 160, 18))
+    hud(s, e, "hudset", PLAYER, 1, *label, status=HUD_OK)
+    hud(s, e, "hudtext", PLAYER, 1, 0, "speed, bound", status=HUD_OK)
+    return s
+
+
+@scene
+def hud_bind_p32() -> Scene:
+    """The speed binding of kpnp_hud_bind_speed with a protocol 32 client (hudtable): hudbind answers OK, as a binding
+    belongs to the level, but a protocol 32 client is sent none: no tick holds hudstat=, and the status bar shows the
+    server's stat 15, 777, while the player walks."""
+    s = new(hud_bind_p32, frames=300)
+    s.sv(0, "hudtable")
+    bind(s, 0, 0, STAT_BOUND, 0, HUD_BIND_SOURCE_SPEED, 0, HUD_BIND_KIND_NUMBER, 1, 0, 0, 0, 0, status=HUD_OK)
+    speed_walk(s)
+    s.localtwin = False  # over KPNP the client is sent the binding and shows the speed
+    s.hudstat_runs, s.hudstat_end, s.hudstat_levels, s.hudstat_stat = 0, False, 0, STAT_BOUND
     return s

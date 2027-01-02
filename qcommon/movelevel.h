@@ -144,4 +144,8 @@ pmstepfn_t	Movelevel_Client (qboolean predict);
 // the client: whether it predicts a step of movement type pm_type with a module (predict is the player's cl_predict)
 qboolean	Movelevel_ClientRuns (qboolean predict, int pm_type);
 
+// the client: how many words of the state record of the module it predicts with are floats (*floats) and integers
+// (*ints); false, with 0 and 0, when it predicts with none
+qboolean	Movelevel_ClientStateWords (int *floats, int *ints);
+
 #endif

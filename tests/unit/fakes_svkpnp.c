@@ -62,6 +62,10 @@ hudroom_t		fake_hello_room;
 qboolean		fake_hello_room_read;
 qboolean		fake_hello_hud;
 qboolean		fake_declare_hud;
+qboolean		fake_declare_bindings;
+int				fake_binding_calls;
+int				fake_binding_last;
+kpnp_result		fake_binding_result;
 
 static int		fake_event_next;	// the index in fake_events of the next event to hand out
 qboolean		fake_module;
@@ -76,6 +80,10 @@ void FakeSv_Reset (void)
 {
 	fake_module = false;
 	fake_declares = false;
+	fake_declare_bindings = false;
+	fake_binding_calls = 0;
+	fake_binding_last = -1;
+	fake_binding_result = KPNP_OK;
 	fake_imports = NULL;
 	fake_hello_ext = NULL;
 	fake_close_count = 0;
@@ -501,7 +509,16 @@ kpnp_result SV_KpnpDeclare (kpnp_server *svk, msgk_level_log_t *decl)
 {
 	(void)svk;
 	decl->hud = fake_declare_hud;
+	decl->bindings = fake_declare_bindings;
 	return fake_begin_result;
+}
+
+kpnp_result SV_KpnpSetHudBinding (kpnp_server *svk, int binding)
+{
+	(void)svk;
+	fake_binding_calls++;
+	fake_binding_last = binding;
+	return fake_binding_result;
 }
 
 kpnp_result SV_KpnpSetConfigstring (kpnp_server *svk, int index)

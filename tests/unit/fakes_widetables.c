@@ -68,6 +68,14 @@ int SV_EntityLightEntries (void)
 	return fake_light_entries;
 }
 
+int64_t	fake_reserve_entries, fake_reserve_bytes;	// what SV_HudTableReserve answers: KP_hud_binding's share
+
+void SV_HudTableReserve (int64_t *entries, int64_t *bytes)
+{
+	*entries = fake_reserve_entries;
+	*bytes = fake_reserve_bytes;
+}
+
 // the tables' allocator: the C library's, failing the call after fake_alloc_pass more that succeed (-1: none fails)
 int		fake_alloc_pass = -1;
 

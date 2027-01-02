@@ -575,6 +575,11 @@ void SV_KpnpMaxRate (float max);				// sv_maxrate changed: above 0, each remote 
 void SV_KpnpUnit (client_t *cl, const sizebuf_t *unit, qboolean reliable, const msgk_sound_t *sound);
 void SV_KpnpConfigstring (int index);			// configstring index changed during the game
 void SV_KpnpTableEntry (restable_t t, int index);	// an entry of table t set during the game, past the configuration strings
+// binding number binding changed: the KPNP clients of a level declared with KP_hud_binding get its entry
+void SV_KpnpHudBinding (int binding);
+// whether the running level was declared with KP_hud_binding: 1 yes, 0 no (or the server has no KPNP), -1 the level is
+// not declared yet
+int SV_KpnpHudTableDeclared (void);
 // a wide level can be served now: a build with libkpnp, and not a dedicated server without KPNP for other machines
 // (sv_kpnp 0, or its object failed)
 qboolean SV_KpnpServesWide (void);
@@ -661,9 +666,9 @@ qboolean SV_WideTablesBegin (qboolean can_serve, int brush_models);
 void SV_WideTablesSpawned (void);						// SpawnEntities has returned: SizesDeclare is refused from here
 qboolean SV_WideTablesLevel (void);						// the game declared wide tables for this level
 qboolean SV_WideTablesAsked (void);						// the loaded module has looked the extension up
-// whether the level's KPNP tables fit the protocol's default budget: the four resource tables at sizes (NULL: as they
-// are now) plus extra_entries more entries within KPNP_TABLE_ENTRIES, and the bytes of every table value set now plus
-// extra_bytes within KPNP_TABLE_BYTES. The one test of both, for wide tables and the entity extension's tables
+// whether the level's KPNP tables fit the protocol's default budget (KPNP_TABLE_ENTRIES, KPNP_TABLE_BYTES): the
+// resource tables at sizes (NULL: as they are now), every table value set now, extra_entries and extra_bytes more for
+// the entity extension's tables, and KP_hud_binding's share (SV_HudTableReserve)
 qboolean SV_TablesFit (const int sizes[RT_NUM], int64_t extra_entries, int64_t extra_bytes);
 // the C library's realloc, for the level's tables and the object bounds cache (sv_game.c; a unit test's own makes it fail)
 void *SV_LevelRealloc (void *block, size_t bytes);
@@ -698,6 +703,14 @@ void SV_SoundRegister (void);		// offers KP_DRAFT_SOUND_1 (sv_sound.c, game/kp_s
 qboolean SV_SoundUsed (void);		// the library has looked KP_DRAFT_SOUND_1 up: a level declares its KPNP fields
 void SV_HudRegister (void);			// offers KP_DRAFT_HUD_1 (sv_hud.c, game/kp_hud.h); at start-up
 qboolean SV_HudUsed (void);			// the library has looked KP_DRAFT_HUD_1 up: a level declares the HUD classes
+// the level's binding number binding (Bind): true with a copy in *record when it holds one, else false
+qboolean SV_HudBinding (int binding, kp_hud_binding_t *record);
+// KP_hud_binding's entries for the level being declared: KP_HUD_BINDINGS when the library looked KP_DRAFT_HUD_1 up and
+// the level's tables have room for them (SV_TablesFit), else 0
+int SV_HudBindingEntries (void);
+// KP_hud_binding's share of the level's table budget: its entries and the most bytes their values take. 0 and 0
+// until the library has looked KP_DRAFT_HUD_1 up
+void SV_HudTableReserve (int64_t *entries, int64_t *bytes);
 // slot client's HUD set (sv_kpnphud.c), or NULL with *status KP_HUD_BAD_CLIENT (no connection the server accepted in
 // the slot) or KP_HUD_NOT_SHOWN (a client that draws no elements, or a level that did not declare the HUD classes)
 hudset_t *SV_ClientHudSet (int client, int *status);

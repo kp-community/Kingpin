@@ -58,6 +58,7 @@ static kpnp_server	*svk;						// NULL: KPNP off
 static qboolean		svk_remote;					// other machines may join over KPNP: sv_kpnp 1 on a multiplayer server
 												// (else svk serves only the local client)
 static qboolean		svk_level;					// the object holds a declared level
+static int			svk_declared_lev;			// sv.lev of the level last declared: 0 before the first
 static msgk_level_log_t	svk_decl;				// the level and what it has declared: each connection's kpnp.level copies it
 static netkpnp_clock_t	svk_clock;
 static unsigned		svk_levels;					// the levels begun since the server was set up (the library's serial)
@@ -1119,6 +1120,7 @@ void SV_KpnpShutdown (qboolean reconnect)
 	SV_KpnpHudShutdown ();
 	svk = NULL;
 	svk_level = false;
+	svk_declared_lev = 0;
 	svk_remote = false;
 	svk_num_entries = 0;
 	svk_code_entry = -1;
@@ -1126,13 +1128,14 @@ void SV_KpnpShutdown (qboolean reconnect)
 	SV_FilesClear ();
 }
 
-// the level is sent to every client that has said hello, which enters it again with the library's ENTER; the line of a
-// level whose sign-on did not finish is logged first
+// the level just declared becomes the running one: every client that has said hello is sent it and enters it again
+// with the library's ENTER. The line of a level whose sign-on did not finish is logged first
 static void SVK_NewLevel (void)
 {
 	client_t	*cl;
 	int			i;
 
+	svk_declared_lev = sv.lev;
 	for (i = 0, cl = svs.clients; i < maxclients->value; i++, cl++)
 	{
 		if (!cl->kpnp.hello)
@@ -1851,4 +1854,17 @@ void SV_KpnpTableEntry (restable_t t, int index)
 {
 	if (svk && svk_level && SV_KpnpSetEntry (svk, t, index) == KPNP_OK)
 		svk_decl.entries++;
+}
+
+void SV_KpnpHudBinding (int binding)
+{
+	if (SV_KpnpHudTableDeclared () > 0 && SV_KpnpSetHudBinding (svk, binding) == KPNP_OK)
+		svk_decl.entries++;
+}
+
+int SV_KpnpHudTableDeclared (void)
+{
+	if (!svk)
+		return 0;
+	return svk_declared_lev != sv.lev ? -1 : svk_level && svk_decl.bindings;
 }

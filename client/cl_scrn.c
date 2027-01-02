@@ -1266,8 +1266,8 @@ void SCR_DrawClientModel (int x, int y, clientinfo_t *ci)
 ================
 SCR_LayoutStat
 
-The stat a layout (or the status bar) names. The index is text the server sent, so it is checked: out of range there is no
-such stat, false, and *value is 0 (a layout then draws nothing for it).
+The stat a layout (or the status bar) names: a binding's value where one applies (cl_hudstat.c), else the snapshot's.
+The index comes from text the server sent, so it is checked: for one out of range it returns false and *value is 0.
 ================
 */
 static qboolean SCR_LayoutStat (int index, int *value)
@@ -1277,7 +1277,7 @@ static qboolean SCR_LayoutStat (int index, int *value)
 		*value = 0;
 		return false;
 	}
-	*value = cl.frame.playerstate.stats[index];
+	*value = CL_HudStat (&cl.hudstat, index, cl.frame.playerstate.stats[index]);
 	return true;
 }
 

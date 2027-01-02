@@ -123,6 +123,15 @@ void SV_KpnpTableEntry (restable_t t, int index)
 {
 }
 
+void SV_KpnpHudBinding (int binding)
+{
+}
+
+int SV_KpnpHudTableDeclared (void)
+{
+	return 0;
+}
+
 hudset_t *SV_ClientHudSet (int client, int *status)
 {
 	*status = KP_HUD_BAD_CLIENT;

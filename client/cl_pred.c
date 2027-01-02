@@ -147,20 +147,46 @@ void CL_CheckPredictionError (void)
 }
 
 
+// fills in what CL_Predict reads for this frame from the client's state
+static void CL_PredictInput (predin_t *in)
+{
+	memset (in, 0, sizeof(*in));
+	in->base = cl.frame.playerstate.pmove;
+	in->basew = cl.frame.pmw;
+	in->wide = cl.movement == CL_MOVE_WIDE;
+	memcpy (in->values, cl.frame.movevalues, sizeof(in->values));
+	memcpy (in->state, cl.frame.movestate, sizeof(in->state));
+	in->ack = cls.netchan.incoming_acknowledged;
+	in->current = cls.netchan.outgoing_sequence;
+	in->snap_nearest = cls.snapfix;
+	in->cmds = cl.cmds;
+	in->pending_msec = cl_pending_msec;
+	if (in->pending_msec >= 1)
+		CL_PendingCmd (&in->pending, in->pending_msec);
+	VectorCopy (cl.viewangles, in->viewangles);
+	in->realtime = cls.realtime;
+	in->frametime = cls.frametime;
+	in->move_frac = cl_move_frac;
+	in->async = cl_async_on;
+	in->move = Movelevel_Client (cl_predict->value != 0);
+	in->trace = CL_PMTrace;
+	in->pointcontents = CL_PMpointcontents;
+	in->world = (pmworld_t){ CL_PMShapeTrace, cl.playernum };
+}
+
 /*
 =================
 CL_PredictMovement
 
-Fills in what the prediction reads and runs it. Called once per drawn frame. A level whose movement the client cannot
-run (Movelevel_Client gives no step) is not predicted: only the view angles are set, as with cl_predict 0; on one whose
-movement it does not know (CL_MOVE_NONE) the predicted origin is the server's, which the crosshair's name and the lag
-record read
+Runs the prediction once per drawn frame, then works out the bound stats (cl_hudstat.c). A level whose movement the
+client cannot run is not predicted (only the view angles are set); on CL_MOVE_NONE the predicted origin is the server's.
 =================
 */
 void CL_PredictMovement (void)
 {
 	predin_t	in;
 	int			i;
+	qboolean	ran, predicted;
 
 	if (cls.state != ca_active)
 		return;
@@ -168,34 +194,15 @@ void CL_PredictMovement (void)
 	if (cl_paused->value)
 		return;
 
-	memset (&in, 0, sizeof(in));
-	in.base = cl.frame.playerstate.pmove;
-	in.basew = cl.frame.pmw;
-	in.wide = cl.movement == CL_MOVE_WIDE;
-	memcpy (in.values, cl.frame.movevalues, sizeof(in.values));
-	memcpy (in.state, cl.frame.movestate, sizeof(in.state));
-	in.ack = cls.netchan.incoming_acknowledged;
-	in.current = cls.netchan.outgoing_sequence;
-	in.snap_nearest = cls.snapfix;
-	in.cmds = cl.cmds;
-	in.pending_msec = cl_pending_msec;
-	if (in.pending_msec >= 1)
-		CL_PendingCmd (&in.pending, in.pending_msec);
-	VectorCopy (cl.viewangles, in.viewangles);
-	in.realtime = cls.realtime;
-	in.frametime = cls.frametime;
-	in.move_frac = cl_move_frac;
-	in.async = cl_async_on;
-	in.move = Movelevel_Client (cl_predict->value != 0);
-	in.trace = CL_PMTrace;
-	in.pointcontents = CL_PMpointcontents;
-	in.world = (pmworld_t){ CL_PMShapeTrace, cl.playernum };
-
-	if (!CL_Predict (&in, &cl.pred) && cl_showmiss->value)
+	CL_PredictInput (&in);
+	ran = CL_Predict (&in, &cl.pred);
+	if (!ran && cl_showmiss->value)
 		Com_Printf ("exceeded CMD_BACKUP\n");
 	if (cl.movement == CL_MOVE_NONE)
 		for (i=0 ; i<3 ; i++)
 			cl.pred.origin[i] = cl.frame.pmw.origin[i]*0.125;
+	predicted = ran && CL_PredictsMovement (&in) && !cl.attractloop && cl.movement != CL_MOVE_NONE;
+	CL_HudStatFrame (&cl.hudstat, &cl.pred, predicted);
 	CL_WatchSentStep ();
 }
 

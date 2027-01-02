@@ -1293,6 +1293,56 @@ static void test_hud_flush_burst (void)
 	TEST_CHECK (!cl->kpnp.overflowed && fake_drops == 0);
 }
 
+// whether the running level was declared with KP_hud_binding: 0 with no server object, -1 until the level is declared
+// (a new sv.lev too), then 1 or 0 as the level declared it
+static void test_hud_table_declared (void)
+{
+	hud_setup ();
+	sv.lev = 4;
+	TEST_CHECK (SV_KpnpHudTableDeclared () == -1);
+	fake_declare_bindings = true;
+	hud_level (true);
+	TEST_CHECK (SV_KpnpHudTableDeclared () == 1);
+	sv.lev = 5;
+	TEST_CHECK (SV_KpnpHudTableDeclared () == -1);
+	fake_declare_bindings = false;
+	hud_level (true);
+	TEST_CHECK (SV_KpnpHudTableDeclared () == 0);
+	sv.lev = 6;
+	TEST_CHECK (SV_KpnpHudTableDeclared () == -1);
+	SV_KpnpShutdown (false);
+	TEST_CHECK (SV_KpnpHudTableDeclared () == 0);
+	ge = NULL;
+}
+
+// a changed binding is sent only once the running level is declared with the table: not before, not in a level declared
+// without it, not after the next level began
+static void test_hud_binding_sent (void)
+{
+	hud_setup ();
+	sv.lev = 4;
+	SV_KpnpHudBinding (3);
+	TEST_CHECK (fake_binding_calls == 0);
+	fake_declare_bindings = true;
+	hud_level (true);
+	SV_KpnpHudBinding (3);
+	TEST_CHECK (fake_binding_calls == 1 && fake_binding_last == 3);
+	SV_KpnpHudBinding (1023);
+	TEST_CHECK (fake_binding_calls == 2 && fake_binding_last == 1023);
+	fake_binding_result = KPNP_E_STATE;		// (a refused entry: the call is made, and nothing else happens)
+	SV_KpnpHudBinding (4);
+	TEST_CHECK (fake_binding_calls == 3);
+	fake_binding_result = KPNP_OK;
+	sv.lev = 5;
+	SV_KpnpHudBinding (5);
+	TEST_CHECK (fake_binding_calls == 3);
+	fake_declare_bindings = false;
+	hud_level (true);
+	SV_KpnpHudBinding (5);
+	TEST_CHECK (fake_binding_calls == 3);
+	ge = NULL;
+}
+
 TEST_LIST = {
 	{ "unit_kinds", test_unit_kinds },
 	{ "held_kinds", test_held_kinds },
@@ -1319,6 +1369,8 @@ TEST_LIST = {
 	{ "door_sphere", test_door_sphere },
 	{ "door_all", test_door_all },
 	{ "hud_hello", test_hud_hello },
+	{ "hud_table_declared", test_hud_table_declared },
+	{ "hud_binding_sent", test_hud_binding_sent },
 	{ "hud_level_declared", test_hud_level_declared },
 	{ "hud_clients", test_hud_clients },
 	{ "hud_current", test_hud_current },

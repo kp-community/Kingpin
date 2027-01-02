@@ -90,7 +90,11 @@ if(WIN32)
 endif()
 # a player's HUD elements: the set's rules, room and changes (hudset), and the server's table (svhud) against a fake set
 kp_unit_test(hudset ../../qcommon/hudset.c)
-kp_unit_test(svhud ../../server/sv_hud.c fakes_hudset.c)
+kp_unit_test(svhud ../../server/sv_hud.c ../../qcommon/hudstat.c fakes_hudset.c)
+# a stat binding's rules, value and wire text (hudstat), and the client's bound stats in a frame (clhudstat) against fakes
+# of the movement module
+kp_unit_test(hudstat ../../qcommon/hudstat.c)
+kp_unit_test(clhudstat ../../client/cl_hudstat.c ../../qcommon/hudstat.c fakes_clhudstat.c)
 # wide levels: the wide calls of the movement extension (sv_movewide.c) with the engine's move, against fakes of the
 # server
 kp_unit_test(movewide ../../server/sv_movewide.c ../../qcommon/pmove.c fakes_movewide.c)

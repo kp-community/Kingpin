@@ -314,6 +314,17 @@ static int64_t WT_ValueBytes (void)
 	return bytes;
 }
 
+// whether the level fits KPNP's table budget: the resource tables at sizes, the entity extension's entries and bytes,
+// and KP_hud_binding's share (SV_HudTableReserve)
+static qboolean WT_WithinBudget (const int sizes[RT_NUM], int64_t extra_entries, int64_t extra_bytes)
+{
+	int64_t		hud_entries, hud_bytes;
+
+	SV_HudTableReserve (&hud_entries, &hud_bytes);
+	return RT_LevelEntries (sizes) + extra_entries + hud_entries <= KPNP_TABLE_ENTRIES
+		&& WT_ValueBytes () + extra_bytes + hud_bytes <= KPNP_TABLE_BYTES;
+}
+
 qboolean SV_TablesFit (const int sizes[RT_NUM], int64_t extra_entries, int64_t extra_bytes)
 {
 	int		now[RT_NUM] = { 0 };
@@ -325,8 +336,7 @@ qboolean SV_TablesFit (const int sizes[RT_NUM], int64_t extra_entries, int64_t e
 			now[t] = WT_Size ((restable_t)t);
 		sizes = now;
 	}
-	return RT_LevelEntries (sizes) + extra_entries <= KPNP_TABLE_ENTRIES
-		&& WT_ValueBytes () + extra_bytes <= KPNP_TABLE_BYTES;
+	return WT_WithinBudget (sizes, extra_entries, extra_bytes);
 }
 
 // a table that is full ends the level, and the error gives the reason: a map whose brush models alone fill a classic

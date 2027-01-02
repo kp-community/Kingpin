@@ -32,6 +32,8 @@ kpnp_result SV_KpnpDeclare (kpnp_server *svk, msgk_level_log_t *decl);
 kpnp_result SV_KpnpSetConfigstring (kpnp_server *svk, int index);
 // sends entry index of resource table t, set during the game, as its KPNP table entry (any index, the classic range too)
 kpnp_result SV_KpnpSetEntry (kpnp_server *svk, restable_t t, int index);
+// sets entry binding of KP_hud_binding from the level's binding (empty for none)
+kpnp_result SV_KpnpSetHudBinding (kpnp_server *svk, int binding);
 // the world at sv.framenum as a tick, once a frame while a KPNP client is in the level
 kpnp_result SV_KpnpStoreTick (kpnp_server *svk);
 // cl's view of the newest tick, when one is due: KPNP_EMPTY when none is

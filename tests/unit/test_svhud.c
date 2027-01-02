@@ -20,6 +20,7 @@ See the GNU General Public License for more details.
 #include "fakes.h"
 #include "fakes_hudset.h"
 #include "../../server/server.h"
+#include "../../qcommon/hudstat.h"
 
 static hudslot_t	test_slots[3];
 static hudelem_t	test_element;
@@ -64,10 +65,10 @@ static void test_register (void)
 	const kp_hud_draft1_t	*t = Table ();
 
 	TEST_CHECK (fake_hud_name && !strcmp (fake_hud_name, KP_HUD_DRAFT1));
-	TEST_CHECK (t && t->Shown && t->Set && t->Text && t->Value && t->Remove && t->Clear);
+	TEST_CHECK (t && t->Shown && t->Set && t->Text && t->Value && t->Remove && t->Clear && t->Bind);
 }
 
-// size is the whole table, and KP_HUD_HAS finds each of the six calls with a pointer that is not NULL, and none in a
+// size is the whole table, and KP_HUD_HAS finds each of the seven calls with a pointer that is not NULL, and none in a
 // NULL table
 static void test_table_size (void)
 {
@@ -81,15 +82,16 @@ static void test_table_size (void)
 	TEST_CHECK (KP_HUD_HAS (t, Value) && t->Value);
 	TEST_CHECK (KP_HUD_HAS (t, Remove) && t->Remove);
 	TEST_CHECK (KP_HUD_HAS (t, Clear) && t->Clear);
+	TEST_CHECK (KP_HUD_HAS (t, Bind) && t->Bind);
 	TEST_CHECK (!KP_HUD_HAS (none, Shown) && !KP_HUD_HAS (none, Clear));
 }
 
-// how many of the six calls, in order, KP_HUD_HAS finds in a copy of the table cut to size; -1 when it finds a call
+// how many of the seven calls, in order, KP_HUD_HAS finds in a copy of the table cut to size; -1 when it finds a call
 // after one it did not
 static int Found (int32_t size)
 {
 	kp_hud_draft1_t	t = *Table ();
-	qboolean		has[6];
+	qboolean		has[7];
 	int				n = 0, i;
 
 	t.size = size;
@@ -99,7 +101,8 @@ static int Found (int32_t size)
 	has[3] = KP_HUD_HAS (&t, Value);
 	has[4] = KP_HUD_HAS (&t, Remove);
 	has[5] = KP_HUD_HAS (&t, Clear);
-	for (i = 0; i < 6; i++)
+	has[6] = KP_HUD_HAS (&t, Bind);
+	for (i = 0; i < 7; i++)
 		if (has[i] && n++ != i)
 			return -1;
 	return n;
@@ -110,7 +113,7 @@ static void test_cut_short (void)
 {
 	int		n;
 
-	for (n = 1; n <= 6; n++)
+	for (n = 1; n <= 7; n++)
 	{
 		int32_t	end = (int32_t)((n + 1) * sizeof (void *));	// where call n ends (the header's layout checks)
 
@@ -323,6 +326,325 @@ static void test_clock (void)
 	TEST_CHECK (t->Value (0, 7, 0, KP_HUD_SOURCE_CLOCK, 10) == KP_HUD_OK && fake_hud_last.number == INT32_MAX);
 }
 
+// a meter: stat 15 in movement type 17 shows one of 64 pictures from image 2, by float word 12 of the record
+static kp_hud_binding_t Meter (void)
+{
+	kp_hud_binding_t	b;
+
+	memset (&b, 0, sizeof(b));
+	b.size = (int32_t)sizeof(b);
+	b.stat = 15;
+	b.mode = 17;
+	b.source = KP_HUD_BIND_SOURCE_RECORD_FLOAT;
+	b.index = 12;
+	b.kind = KP_HUD_BIND_KIND_PICTURE;
+	b.factor = 64;
+	b.base = 2;
+	b.levels = 64;
+	b.limit = 6.4f;
+	b.hold = 0.64f;
+	return b;
+}
+
+// a speedometer: stat 15 in movement type 0 shows the speed across the ground as a number
+static kp_hud_binding_t Speed (void)
+{
+	kp_hud_binding_t	b;
+
+	memset (&b, 0, sizeof(b));
+	b.size = (int32_t)sizeof(b);
+	b.stat = 15;
+	b.source = KP_HUD_BIND_SOURCE_SPEED;
+	b.kind = KP_HUD_BIND_KIND_NUMBER;
+	b.factor = 1;
+	return b;
+}
+
+// a module of 40 words, 24 of them floats, that runs movement types 0 and 17
+static void Module (void)
+{
+	fake_hud_module = true;
+	fake_module_words = 40;
+	fake_module_floats = 24;
+	fake_module_modes = 1u << 0 | 1u << 17;
+}
+
+// the binding number is checked first, with or without a record, and nothing is sent
+static void test_bind_number (void)
+{
+	const kp_hud_draft1_t	*t = Table ();
+	kp_hud_binding_t		b = Speed ();
+
+	TEST_CHECK (t->Bind (-1, &b) == KP_HUD_BAD_VALUE && t->Bind (KP_HUD_BINDINGS, &b) == KP_HUD_BAD_VALUE);
+	TEST_CHECK (t->Bind (-1, NULL) == KP_HUD_BAD_VALUE && t->Bind (INT32_MIN, NULL) == KP_HUD_BAD_VALUE);
+	TEST_CHECK (t->Bind (INT32_MAX, NULL) == KP_HUD_BAD_VALUE);
+	fake_bind_declared = 0;
+	TEST_CHECK (t->Bind (-1, NULL) == KP_HUD_BAD_VALUE && t->Bind (KP_HUD_BINDINGS, &b) == KP_HUD_BAD_VALUE);
+	fake_bind_declared = 1;
+	TEST_CHECK (t->Bind (0, &b) == KP_HUD_OK && t->Bind (KP_HUD_BINDINGS - 1, NULL) == KP_HUD_OK);
+	TEST_CHECK (fake_bind_sent == 1 && fake_bind_last == 0);
+}
+
+// the record is a growing one: a size below the first is refused (a negative one too), the server's size and a longer
+// one are read up to the server's size, and the rest of the record is not read
+static void test_bind_size (void)
+{
+	static const int32_t	short_sizes[] = {INT32_MIN, -1, 0, 4,
+		KP_HUD_BINDING_SIZE_MIN - 4, KP_HUD_BINDING_SIZE_MIN - 1};
+	const kp_hud_draft1_t	*t = Table ();
+	struct
+	{
+		kp_hud_binding_t	b;
+		int32_t				tail[2];
+	}						longer;
+	kp_hud_binding_t		held;
+	size_t					i;
+
+	fake_bind_declared = 0;
+	for (i = 0; i < sizeof(short_sizes) / sizeof(short_sizes[0]); i++)
+	{
+		longer.b = Speed ();
+		longer.b.size = short_sizes[i];
+		TEST_CHECK_ (t->Bind (0, &longer.b) == KP_HUD_BAD_VALUE, "size %d", (int)short_sizes[i]);
+	}
+	TEST_CHECK (fake_bind_sent == 0 && !SV_HudBinding (0, &held));
+	fake_bind_declared = 1;
+
+	longer.b = Speed ();
+	longer.b.factor = 2;
+	longer.tail[0] = longer.tail[1] = -1;
+	TEST_CHECK (t->Bind (0, &longer.b) == KP_HUD_OK && SV_HudBinding (0, &held));
+	TEST_CHECK (held.size == (int32_t)sizeof(held) && held.factor == 2);
+	longer.b.size = (int32_t)sizeof(longer);
+	longer.b.factor = 3;
+	longer.b.stat = 14;
+	TEST_CHECK (t->Bind (1, &longer.b) == KP_HUD_OK && SV_HudBinding (1, &held));
+	TEST_CHECK (held.size == (int32_t)sizeof(held) && held.factor == 3 && held.hold == 0);
+	longer.b.size = (int32_t)sizeof(longer.b) + 3;		// not a whole member more
+	longer.b.factor = 4;
+	longer.b.stat = 13;
+	TEST_CHECK (t->Bind (2, &longer.b) == KP_HUD_OK && SV_HudBinding (2, &held) && held.factor == 4);
+}
+
+// the rules that need no module come first (with the level's image table's size), then NOT_SHOWN, and a refused record
+// changes nothing
+static void test_bind_rule (void)
+{
+	const kp_hud_draft1_t	*t = Table ();
+	kp_hud_binding_t		b = Speed (), held;
+
+	b.stat = KP_HUD_STATS;
+	fake_bind_declared = 0;
+	TEST_CHECK (t->Bind (0, &b) == KP_HUD_BAD_VALUE);
+	b = Speed ();
+	b.index = 2;
+	TEST_CHECK (t->Bind (0, &b) == KP_HUD_BAD_VALUE);
+	b = Meter ();
+	b.base = FAKE_HUD_IMAGES - 64;		// the top picture (with a limit, base + levels) must be below the image table
+	TEST_CHECK (t->Bind (0, &b) == KP_HUD_BAD_VALUE);
+	b.limit = 0;							// (then base + levels - 1 is)
+	TEST_CHECK (t->Bind (0, &b) == KP_HUD_NOT_SHOWN);
+	TEST_CHECK (fake_bind_sent == 0 && !SV_HudBinding (0, &held));
+}
+
+// NOT_SHOWN: the server has no KPNP or declared the level without the table (0), or has not declared it yet and its
+// tables have no room; a level not declared yet with room, and one declared with the table, take the binding
+static void test_bind_not_shown (void)
+{
+	const kp_hud_draft1_t	*t = Table ();
+	kp_hud_binding_t		b = Speed (), held;
+
+	fake_bind_declared = 0;
+	TEST_CHECK (t->Bind (0, &b) == KP_HUD_NOT_SHOWN && t->Bind (0, NULL) == KP_HUD_NOT_SHOWN);
+	TEST_CHECK (fake_tables_fit_calls == 0 && fake_bind_sent == 0);
+	fake_bind_declared = -1;
+	fake_tables_fit = false;
+	fake_layout_entries = 9;
+	TEST_CHECK (t->Bind (0, &b) == KP_HUD_NOT_SHOWN && fake_tables_fit_calls == 1 && !SV_HudBinding (0, &held));
+	TEST_CHECK (fake_tables_fit_entries == 9);		// asked with the level's layouts
+	fake_tables_fit = true;
+	TEST_CHECK (t->Bind (0, &b) == KP_HUD_OK && fake_tables_fit_calls == 2 && SV_HudBinding (0, &held));
+	fake_bind_declared = 1;
+	TEST_CHECK (t->Bind (1, &b) == KP_HUD_BAD_VALUE);	// (the stat and the type of binding 0)
+	b.stat = 14;
+	TEST_CHECK (t->Bind (1, &b) == KP_HUD_OK && fake_tables_fit_calls == 2);
+
+	TEST_CASE ("NOT_SHOWN comes before the module's statuses");
+	fake_bind_declared = 0;
+	b = Meter ();
+	TEST_CHECK (t->Bind (2, &b) == KP_HUD_NOT_SHOWN);
+}
+
+// a record source needs the server's module (NO_MODULE), a type it runs and a word of the right kind of its record
+// (BAD_VALUE); SPEED needs none of it
+static void test_bind_module (void)
+{
+	const kp_hud_draft1_t	*t = Table ();
+	kp_hud_binding_t		b = Meter ();
+
+	TEST_CHECK (t->Bind (0, &b) == KP_HUD_NO_MODULE);
+	b.source = KP_HUD_BIND_SOURCE_RECORD_INT;
+	TEST_CHECK (t->Bind (0, &b) == KP_HUD_NO_MODULE);
+	b = Speed ();
+	TEST_CHECK (t->Bind (0, &b) == KP_HUD_OK);
+	b = Meter ();
+	b.mode = 0;							// the stat and type binding 0 holds: NO_MODULE still comes first
+	TEST_CHECK (t->Bind (1, &b) == KP_HUD_NO_MODULE);
+	fake_hud_module = true;				// a module that runs type 17 and has no state record: BAD_VALUE
+	fake_module_modes = 1u << 17;
+	b = Meter ();
+	TEST_CHECK (t->Bind (1, &b) == KP_HUD_BAD_VALUE);
+
+	Module ();
+	b = Meter ();
+	b.mode = 3;
+	TEST_CHECK (t->Bind (1, &b) == KP_HUD_BAD_VALUE);
+	b.mode = 17;
+	b.index = 23;						// the last float word
+	TEST_CHECK (t->Bind (1, &b) == KP_HUD_OK);
+	b.index = 24;
+	b.mode = 0;
+	TEST_CHECK (t->Bind (2, &b) == KP_HUD_BAD_VALUE);
+	b.source = KP_HUD_BIND_SOURCE_RECORD_INT;	// the integer words count from 0 and there are 16
+	b.stat = 14;
+	b.index = 15;
+	TEST_CHECK (t->Bind (2, &b) == KP_HUD_OK);
+	b.index = 16;
+	TEST_CHECK (t->Bind (3, &b) == KP_HUD_BAD_VALUE);
+	b = Speed ();
+	b.mode = 5;							// SPEED runs in any type, module or none
+	b.stat = 13;
+	TEST_CHECK (t->Bind (3, &b) == KP_HUD_OK);
+	fake_module_floats = 40;			// no integer words
+	b = Meter ();
+	b.source = KP_HUD_BIND_SOURCE_RECORD_INT;
+	b.index = 0;
+	b.stat = 12;
+	TEST_CHECK (t->Bind (4, &b) == KP_HUD_BAD_VALUE);
+}
+
+// one binding of a stat in a movement type: a second number with the same pair is BAD_VALUE, the same number again (a
+// change) is not, and another type or another stat is not
+static void test_bind_duplicate (void)
+{
+	const kp_hud_draft1_t	*t = Table ();
+	kp_hud_binding_t		b = Speed (), held;
+
+	b.stat = 0;							// an empty slot's stat and type: taken by no binding
+	TEST_CHECK (t->Bind (3, &b) == KP_HUD_OK && t->Bind (4, &b) == KP_HUD_BAD_VALUE);
+	b.stat = 15;
+	TEST_CHECK (t->Bind (7, &b) == KP_HUD_OK);
+	TEST_CHECK (t->Bind (8, &b) == KP_HUD_BAD_VALUE);
+	b.factor = 2;
+	TEST_CHECK (t->Bind (7, &b) == KP_HUD_OK && fake_bind_sent == 3);
+	b.mode = 1;
+	TEST_CHECK (t->Bind (8, &b) == KP_HUD_OK);
+	TEST_CHECK (t->Bind (7, &b) == KP_HUD_BAD_VALUE && SV_HudBinding (7, &held) && held.mode == 0 && held.factor == 2);
+
+	TEST_CASE ("a number freed leaves its pair free");
+	TEST_CHECK (t->Bind (8, NULL) == KP_HUD_OK);
+	TEST_CHECK (t->Bind (9, &b) == KP_HUD_OK);
+}
+
+// a change calls SV_KpnpHudBinding once; the same record again, or emptying an empty binding, calls it no more
+static void test_bind_send (void)
+{
+	const kp_hud_draft1_t	*t = Table ();
+	kp_hud_binding_t		b = Speed (), held;
+
+	TEST_CHECK (t->Bind (5, &b) == KP_HUD_OK && fake_bind_sent == 1 && fake_bind_last == 5);
+	TEST_CHECK (SV_HudBinding (5, &held) && held.size == b.size && held.stat == 15 && held.source == b.source
+		&& held.kind == b.kind && held.factor == 1);
+	TEST_CHECK (t->Bind (5, &b) == KP_HUD_OK && fake_bind_sent == 1);
+	b.hold = 0;
+	b.factor = 0.5f;
+	TEST_CHECK (t->Bind (5, &b) == KP_HUD_OK && fake_bind_sent == 2 && SV_HudBinding (5, &held) && held.factor == 0.5f);
+	TEST_CHECK (t->Bind (6, NULL) == KP_HUD_OK && fake_bind_sent == 2);
+	TEST_CHECK (t->Bind (5, NULL) == KP_HUD_OK && fake_bind_sent == 3 && fake_bind_last == 5
+		&& !SV_HudBinding (5, &held));
+	TEST_CHECK (t->Bind (5, NULL) == KP_HUD_OK && fake_bind_sent == 3);
+	TEST_CHECK (!SV_HudBinding (-1, &held) && !SV_HudBinding (KP_HUD_BINDINGS, &held));
+}
+
+// binding 0 becomes b, which differs from what it held in member alone: sent once, and not again for the same record
+static void Rebind (const kp_hud_draft1_t *t, const kp_hud_binding_t *b, const char *member)
+{
+	const int	sent = fake_bind_sent;
+
+	TEST_CHECK_ (t->Bind (0, b) == KP_HUD_OK && fake_bind_sent == sent + 1, "%s", member);
+	TEST_CHECK_ (t->Bind (0, b) == KP_HUD_OK && fake_bind_sent == sent + 1, "%s again", member);
+}
+
+// a change of any one member of the record is a change, so no member is left out of the comparison
+static void test_bind_members (void)
+{
+	const kp_hud_draft1_t	*t = Table ();
+	kp_hud_binding_t		b = Meter ();
+
+	Module ();
+	TEST_CHECK (t->Bind (0, &b) == KP_HUD_OK && fake_bind_sent == 1);
+	b.stat = 14;
+	Rebind (t, &b, "stat");
+	b.mode = 0;
+	Rebind (t, &b, "mode");
+	b.index = 11;
+	Rebind (t, &b, "index");
+	b.source = KP_HUD_BIND_SOURCE_RECORD_INT;		// index 11 is an integer word of the module too
+	Rebind (t, &b, "source");
+	b.factor = 32;
+	Rebind (t, &b, "factor");
+	b.base = 3;
+	Rebind (t, &b, "base");
+	b.levels = 32;
+	Rebind (t, &b, "levels");
+	b.limit = 0;
+	Rebind (t, &b, "limit");
+	b.hold = 0.5f;
+	Rebind (t, &b, "hold");
+	b.kind = KP_HUD_BIND_KIND_NUMBER;
+	b.levels = 0;
+	b.hold = 0;
+	b.base = 0;
+	Rebind (t, &b, "kind");
+}
+
+// the bindings belong to the level: the next level starts with none, and a stat and type the last one bound are
+// free again
+static void test_bind_level (void)
+{
+	const kp_hud_draft1_t	*t = Table ();
+	kp_hud_binding_t		b = Speed (), held;
+
+	TEST_CHECK (t->Bind (0, &b) == KP_HUD_OK && t->Bind (1023, &b) == KP_HUD_BAD_VALUE);
+	b.stat = 1;
+	TEST_CHECK (t->Bind (1023, &b) == KP_HUD_OK && SV_HudBinding (1023, &held));
+	sv.lev++;
+	TEST_CHECK (!SV_HudBinding (0, &held) && !SV_HudBinding (1023, &held));
+	b.stat = 15;
+	TEST_CHECK (t->Bind (1, &b) == KP_HUD_OK && !SV_HudBinding (0, &held) && SV_HudBinding (1, &held));
+	sv.lev++;
+	TEST_CHECK (t->Bind (1, NULL) == KP_HUD_OK && fake_bind_sent == 3);	// (emptied by the level: the same as none)
+}
+
+// the table's entries are the library's when it looked the extension up and the tables have room, else none; its share
+// of the budget is its entries and their longest values, only once the library looked the extension up
+static void test_bind_entries (void)
+{
+	int64_t		entries, bytes;
+
+	Table ();
+	TEST_CHECK (SV_HudBindingEntries () == KP_HUD_BINDINGS && fake_tables_fit_calls == 1);
+	fake_tables_fit = false;
+	TEST_CHECK (SV_HudBindingEntries () == 0);
+	fake_tables_fit = true;
+	SV_HudTableReserve (&entries, &bytes);
+	TEST_CHECK (entries == KP_HUD_BINDINGS && bytes == (int64_t)KP_HUD_BINDINGS * HUDSTAT_TEXT_LONGEST);
+	fake_hud_requested = false;
+	TEST_CHECK (SV_HudBindingEntries () == 0);
+	SV_HudTableReserve (&entries, &bytes);
+	TEST_CHECK (entries == 0 && bytes == 0);
+}
+
 // Remove and Clear: the set answers NO_ELEMENT and OK
 static void test_remove_clear (void)
 {
@@ -347,5 +669,15 @@ TEST_LIST = {
 	{ "value", test_value },
 	{ "clock", test_clock },
 	{ "remove_clear", test_remove_clear },
+	{ "bind_number", test_bind_number },
+	{ "bind_size", test_bind_size },
+	{ "bind_rule", test_bind_rule },
+	{ "bind_not_shown", test_bind_not_shown },
+	{ "bind_module", test_bind_module },
+	{ "bind_duplicate", test_bind_duplicate },
+	{ "bind_send", test_bind_send },
+	{ "bind_members", test_bind_members },
+	{ "bind_level", test_bind_level },
+	{ "bind_entries", test_bind_entries },
 	{ NULL, NULL }
 };
