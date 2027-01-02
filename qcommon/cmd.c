@@ -1206,7 +1206,6 @@ static qboolean Cmd_AliasAllowed (int *alias_counts, qboolean remote)
 Cmd_ExecuteLine
 
 Executes one command line. alias_counts holds the alias expansions of the caller's pass so far (see Cbuf_Execute).
-FIXME: lookupnoadd the token to speed search?
 ============
 */
 static void Cmd_ExecuteLine (char *text, int *alias_counts)

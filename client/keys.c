@@ -367,20 +367,20 @@ static void Key_DropRepeatedLine (void)
 	}
 }
 
-#define KEY_HELD_LINES	4	// the most lines typed during a level load that wait for the game
+#define KEY_HELD_LINES	4	// how many lines typed while a level loads can wait for the game
 
 static char	key_held[KEY_HELD_LINES][MAXCMDLINE];
 static int	key_held_count;
 
 /*
 ====================
-Key_HoldLine
+Key_LineWaits
 
-Whether a line typed while the level loads waits for the game: its first word would be refused as unknown now. A word
-the tokenizer could read differently, a comment, or a + or - word goes the normal way.
+True when a typed line must wait for the game: the level is loading and the client does not know the line's first word.
+An empty line, a comment, a + or - word, and a word with $ or " or longer than a token run at once, as before.
 ====================
 */
-static qboolean Key_HoldLine (const char *text)
+static qboolean Key_LineWaits (const char *text)
 {
 	char	word[MAX_TOKEN_CHARS];
 	int		length = 0;
@@ -407,7 +407,7 @@ static qboolean Key_HoldLine (const char *text)
 ====================
 Key_QueueLine
 
-Queues a line typed in the console, skipping one leading / or \. A line Key_HoldLine holds waits for the game
+Queues a line typed in the console, skipping one leading / or \. A line Key_LineWaits is true for waits for the game
 instead, or is dropped with a print when the hold is full.
 ====================
 */
@@ -416,7 +416,7 @@ static void Key_QueueLine (char *text)
 	if (text[0] == '\\' || text[0] == '/')
 		text++;
 
-	if (Key_HoldLine (text))
+	if (Key_LineWaits (text))
 	{
 		if (key_held_count < KEY_HELD_LINES)
 			Com_sprintf (key_held[key_held_count++], sizeof(key_held[0]), "%s", text);
