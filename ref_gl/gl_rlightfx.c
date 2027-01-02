@@ -340,6 +340,11 @@ void RL_FreeEffects (void)
 	rlfx_flare_image = NULL;
 }
 
+qboolean RL_IsOwnImage (const image_t *image)
+{
+	return image && image == rlfx_flare_image;
+}
+
 // makes the flare's picture: a soft round glow, white in the middle and black at its edge
 void RL_InitImages (void)
 {

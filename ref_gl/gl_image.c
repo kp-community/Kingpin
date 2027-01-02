@@ -294,7 +294,8 @@ int GL_NewTexture (void)
 
 	qglGenTextures (1, &name);
 #ifdef KP_GL_CHECKS
-	gl_textures_held++;
+	if (name)
+		gl_textures_held++;
 #endif
 	return (int)name;
 }
@@ -3020,7 +3021,7 @@ void GL_FreeImages (void)
 	{
 		if (!image->registration_sequence)
 			continue;
-		if (image == r_notexture || image == r_particletexture || image == r_lasertexture)
+		if (image == r_notexture || image == r_particletexture || image == r_lasertexture || RL_IsOwnImage (image))
 			continue;
 		if (image == draw_chars || image == font_alt || image == font_note || image == font_score)
 			continue;

@@ -300,6 +300,7 @@ none, and `RLIGHTS_REFUSED` (0) when the set is refused (the reasons are in `ref
 scene's; its lights go through `KP_SceneAddLight`. This release's renderer answers `RLIGHTS_DRAWN` while the player's
 `r_lights` is on, and `RLIGHTS_KEPT` when it is off or, from the next set on, after the driver could not build the
 light programs. It lights the map, brush entities and opaque models, with shadows, cookies, beams and flares as the
-player's `r_light_shadows`, `r_light_shadowsize`, `r_light_shadowcells`, `r_light_beams` and `r_light_flares` allow; it
-does not light water, the sky, sprites, particles, translucent or fading models, shells or a model's reflection yet, or a
-view drawn without a map.
+player's `r_light_shadows`, `r_light_shadowsize`, `r_light_shadowcells`, `r_light_beams` and `r_light_flares` allow (a
+scrap-packed 2D pic cannot be a cookie and falls back to a round spot; use `RegisterSkin` or `RegisterImageRGBA` for
+cookies); it does not light water, the sky, sprites, particles, translucent or fading models, shells or a model's
+reflection yet, or a view drawn without a map.

@@ -51,7 +51,6 @@ See the GNU General Public License for more details.
 
 #include "gl_local.h"
 #include "gl_core.h"
-#include "gl_glstate.h"
 #include "ref_shaders.h"
 #include "gl_prof.h"
 #include "gl_rwround.h"
@@ -1252,12 +1251,18 @@ void RW_Begin (void)
 		RW_Collect (RW_COLLECT_WORLD);
 }
 
+// whether a brush entity draws in the translucent pass (no depth writes, alpha-blended)
+static qboolean RW_EntityBlended (const entity_t *ent)
+{
+	return (ent->flags & RF_TRANSLUCENT) || (ent->renderfx2 & (RF2_SURF_ALPHA | RF2_PASSALPHA));
+}
+
 // an opaque brush entity (door, lift): its surfaces go into buckets, drawn by RW_Flush with the entity's model matrix
 // (none with gl_lightmap: every surface is then drawn at once)
 void RW_BeginEntity (void)
 {
 	if (rw_vbo.id && !gl_lightmap->value && rw_surfaces == r_worldmodel->surfaces && !rw_active
-		&& !(currententity->flags & RF_TRANSLUCENT) && !(currententity->renderfx2 & RF2_SURF_ALPHA))
+		&& !RW_EntityBlended (currententity))
 		RW_Collect (RW_COLLECT_ENTITY);
 }
 
@@ -1529,8 +1534,7 @@ static qboolean RW_BuildLightRows (void)
 	return true;
 }
 
-// whether the light and depth programs are built, all together at the first lit frame; false from then on when the
-// driver cannot build one
+// Builds the light and depth programs once on the first lit frame; returns false from then on if any failed to build.
 static qboolean RW_LightPrograms (void)
 {
 	int		i;
@@ -1646,19 +1650,27 @@ static void RW_DrawSetLights (const rw_set_t *S, rwprog_t prog)
 {
 	rwprog_t		row;
 	rlpassstate_t	saved;
-	int				i;
+	int				i, started = 0;
 
 	if (!rw_light_frame)
 		return;
 	row = RW_LightRow (prog);
 	if (row == RW_PROGS)
 		return;
-	RW_UseSetProgram (prog, row);
-	RL_PassStateBegin (&saved, false, GL_EQUAL);
 	for (i = 0; i < rw_light_frame->num_passes; i++)
-		if (RW_EntityReached (&rw_light_frame->passes[i]))
-			RW_DrawSetPass (S, prog, row, i);
-	RL_PassStateEnd (&saved);
+	{
+		if (!RW_EntityReached (&rw_light_frame->passes[i]))
+			continue;
+		if (!started)
+		{
+			RW_UseSetProgram (prog, row);
+			RL_PassStateBegin (&saved, false, GL_EQUAL);
+			started = 1;
+		}
+		RW_DrawSetPass (S, prog, row, i);
+	}
+	if (started)
+		RL_PassStateEnd (&saved);
 }
 
 // draws a set's buckets with the variant prog; the page variant's colour is white, so a texture is drawn as it is
@@ -1758,7 +1770,7 @@ void RW_DrawSurface (const msurface_t *surf, const image_t *image, qboolean page
 {
 	rwprog_t		prog = page_only ? RW_PROG_PAGE_ONLY : RW_PROG_PAGE;
 	rwpagedraw_t	draw = { prog, RW_PageMode (prog), { 1, 1, 1, 1 }, { rw_alpha.func, rw_alpha.ref },
-		(currententity->flags & RF_TRANSLUCENT) || (currententity->renderfx2 & RF2_SURF_ALPHA) };
+		RW_EntityBlended (currententity) };
 
 	if (!image->has_alpha)
 		draw.colour[3] = colour_alpha;
@@ -2113,8 +2125,8 @@ qboolean RW_DrawnByStyles (const msurface_t *surf)
 	return r_framecount != 0 && surf->styles_frame == r_framecount;
 }
 
-// the frame's prepared lights the world's draws add from now on (NULL: none); false, with none, when the world's
-// light programs did not build
+// Sets the prepared lights for the world draws that follow (NULL clears them); returns false with no lights active if
+// the light programs failed to build.
 qboolean RW_LightsUse (const rlframe_t *frame)
 {
 	rw_light_frame = NULL;
@@ -2144,12 +2156,12 @@ static void RW_DepthFence (const msurface_t *surf, entity_t *ent)
 	GLE_AlphaTest (&v->prog, 0, 0);
 }
 
-// surf into the cell: a fence at once, any other as run n of the run arrays. Returns the next run's number
+// surf into the cell: a masked surface at once, any other as run n of the run arrays. Returns the next run's number
 static int RW_DepthSurface (const msurface_t *surf, entity_t *ent, int n)
 {
 	if (!RW_CastsShadow (surf))
 		return n;
-	if (R_IsFence (surf->texinfo))
+	if (surf->texinfo->wmat->alpha == RMW_ALPHA_MASK)
 		RW_DepthFence (surf, ent);
 	else
 		RW_SetRun (n++, surf);
@@ -2210,16 +2222,16 @@ void RW_DrawLightDepth (const rlframe_t *frame, const rlcell_t *cell)
 	GLM_Push (GLM_MODEL);
 	GLM_Identity (GLM_MODEL);
 	RW_DepthWorld (frame->surfaces + cell->first_surface, cell->num_surfaces);
-	GLM_Pop (GLM_MODEL);
 	for (i = 0; i < cell->num_entities; i++)
 		RW_DepthEntity (frame->entities[cell->first_entity + i]);
+	GLM_Pop (GLM_MODEL);
 	RW_LegacyReset ();
 }
 
 // ent's box in the world; false for what casts no shadow here: anything but a brush entity, and a translucent one
 qboolean RW_EntityShadowBox (const entity_t *ent, float *mins, float *maxs)
 {
-	if (!RW_IsBrushEntity (ent) || (ent->flags & RF_TRANSLUCENT) || (ent->renderfx2 & (RF2_SURF_ALPHA | RF2_PASSALPHA)))
+	if (!RW_IsBrushEntity (ent) || RW_EntityBlended (ent))
 		return false;
 	R_BrushEntityBox (ent, mins, maxs);
 	return true;

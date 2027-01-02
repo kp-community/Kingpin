@@ -63,7 +63,6 @@ _Static_assert (RL_FIRST_UNIT + 1 + RL_PASS_COOKIES == GLP_TEXTURE_UNITS, "a pas
 
 static cvar_t		*r_lights, *r_light_shadows, *r_light_shadowsize, *r_light_shadowcells, *r_light_beams, *r_light_flares;
 static rlsettings_t	rl_settings;		// as last checked
-static int			rl_settings_checked;
 static rlscratch_t	rl_scratch;
 static rlframe_t	rl_frame;			// the frame's prepared lights; all zero when there are none
 static int			*rl_in_view;			// per light of the set: its box meets the view
@@ -119,14 +118,12 @@ static int Light_Accept (rlight_t *light, int index)
 	return 1;
 }
 
-// whether the scene's lights are drawn: not after a light program failed; else the last checked setting, or the
-// cvar before the first frame
+// whether the scene's lights are drawn: not after a light program failed; else r_lights (matches RL_CvarValue's
+// whole-number check with fallback 1: only 0 turns them off)
 static int RL_LightsOn (void)
 {
-	if (rl_programs_failed)
+	if (rl_programs_failed || RM_LightsFailed ())
 		return 0;
-	if (rl_settings_checked)
-		return rl_settings.lights;
 	return !r_lights || r_lights->value != 0;
 }
 
@@ -198,7 +195,6 @@ void RL_Shutdown (void)
 	RL_FreeEffects ();
 	rl_refused_width = rl_refused_height = 0;
 	rl_held_asked = rl_held_cells = 0;
-	rl_settings_checked = 0;
 	rl_programs_failed = 0;
 }
 
@@ -521,8 +517,12 @@ static int RL_StartFrame (void)
 void R_LightsBegin (void)
 {
 	PROF_BEGIN (PROF_LIGHTS);
+	if (RM_LightsFailed () && !rl_programs_failed)
+	{
+		rl_programs_failed = 1;
+		Light_Print (LIGHT_LOG_PROGRAMS, -1, "a light program did not build: no lights until the renderer restarts");
+	}
 	RL_CheckCvars (&rl_settings);
-	rl_settings_checked = 1;
 	RL_HoldCells (&rl_settings);
 	if (!RL_LightsOn () || !s_num_lights || !RL_ViewHasMap () || !RL_StartFrame ())
 	{

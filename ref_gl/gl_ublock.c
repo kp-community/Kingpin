@@ -176,8 +176,8 @@ unsigned GLF_Buffer (void)
 	return glf_ring.id;
 }
 
-// Copies count blocks of stride bytes into the blocks' ring, each at an offset a range can be bound at. False, with no
-// set held, when there is no memory for them.
+// Copies count blocks of stride bytes into the blocks' ring, each at an offset glBindBufferRange can bind. Returns
+// false, with no set held, if the arguments are invalid or allocation fails.
 qboolean GLF_SetBlocks (int binding, const void *data, int stride, int count)
 {
 	const byte	*in = (const byte *) data;

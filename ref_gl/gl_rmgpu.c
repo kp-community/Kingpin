@@ -29,8 +29,8 @@ See the GNU General Public License for more details.
  * program; the scene lights' pass over a lit model and over a pbr one; a model's depth in a shadow cell. The draw record's
  * pass chooses between a base kind, a light kind and the depth kind. The programs are GLSL 3.30 and take the position,
  * the fog and the alpha test from the prelude's kp_ functions. Every kind poses with
- * the same part, so a pass drawn over a model at equal depth (the reflection pass, GL_LEQUAL) gets the position of the draw under
- * it; model_inputs.vert.glsl says how that is kept exact. Blending and depth state are GL state the caller sets (gl_rmdraw.c).
+ * the same part, so a pass drawn over a model at equal depth (the reflection pass, GL_LEQUAL; the scene lights' pass,
+ * GL_EQUAL) gets the position of the draw under it; model_inputs.vert.glsl says how that is kept exact. Blending and depth state are GL state the caller sets (gl_rmdraw.c).
  * The draw sets a program's uniforms from an rmg_draw_t, one function per feature.
  */
 #define R_LOG_AREA	LA_MODEL		// this file's prints are in this log area (R_Printf, gl_local.h)
@@ -411,33 +411,18 @@ static void RMG_PrintParts (const char *name, const char *stage, const rmg_partl
 	R_Printf (PRINT_ALL, "%s\n", line);
 }
 
-// builds a program from its stages' parts; 0 when it fails to build
-static int RMG_TryBuildProgram (glprog_t *gp, const char *name, const rmg_partlist_t *vs, const rmg_partlist_t *fs, const char *defs)
+// builds a program from its stages' parts. A failed build prints the parts and is fatal, unless optional is set (a
+// scene lights' or depth pass): then it returns 0
+static int RMG_BuildProgram (glprog_t *gp, int optional, const char *name, const rmg_partlist_t *vs, const rmg_partlist_t *fs, const char *defs)
 {
 	RMG_Late ("program", name);
-	return GLP_Build330Parts (gp, name, vs->text, fs->text, defs);
-}
-
-// builds a program the draw cannot go without. A failure prints the parts in order and is fatal
-static void RMG_BuildProgram (glprog_t *gp, const char *name, const rmg_partlist_t *vs, const rmg_partlist_t *fs, const char *defs)
-{
-	if (RMG_TryBuildProgram (gp, name, vs, fs, defs))
-		return;
+	if (GLP_Build330Parts (gp, name, vs->text, fs->text, defs))
+		return 1;
 	RMG_PrintParts (name, "vertex", vs);
 	RMG_PrintParts (name, "fragment", fs);
-	ri.Sys_Error (ERR_FATAL, "model shader variant %s failed to build (see the log above)", name);
-}
-
-// builds a program. A failed build is fatal, unless the draw can go without the program (optional: a scene lights'
-// or depth pass): then the answer is 0
-static int RMG_BuildPassProgram (glprog_t *gp, int optional, const char *name, const rmg_partlist_t *vs, const rmg_partlist_t *fs, const char *defs)
-{
 	if (!optional)
-	{
-		RMG_BuildProgram (gp, name, vs, fs, defs);
-		return 1;
-	}
-	return RMG_TryBuildProgram (gp, name, vs, fs, defs);
+		ri.Sys_Error (ERR_FATAL, "model shader variant %s failed to build (see the log above)", name);
+	return 0;
 }
 
 // the handles of the uniforms the table names (-1: this variant has none by that name)
@@ -472,7 +457,7 @@ static rmg_prog_t *RMG_KindProgram (rmg_prog_t **slot, rmg_kind_t kind, int key)
 	RMG_ProgramParts (kind, key, &vs, &fs);
 	rmg_kinds[kind].defines (key, defs, sizeof (defs));
 	Com_sprintf (name, sizeof (name), "%s%02x", rmg_kinds[kind].name, key);
-	if (!RMG_BuildPassProgram (&p->prog, rmg_kinds[kind].optional, name, &vs, &fs, defs))
+	if (!RMG_BuildProgram (&p->prog, rmg_kinds[kind].optional, name, &vs, &fs, defs))
 	{
 		p->failed = 1;
 		return NULL;
@@ -1089,7 +1074,7 @@ static rmg_pbrprog_t *RMG_PbrTableProgram (rmg_pbrprog_t *table, int key, int li
 	RMG_PbrProgramParts (key, light_pass, &vs, &fs);
 	RMG_PbrProgramDefines (key, defs, sizeof (defs));
 	Com_sprintf (name, sizeof (name), light_pass ? "rm_pbr_light_%x" : "rm_pbr_%x", key);
-	if (!RMG_BuildPassProgram (&p->prog, light_pass, name, &vs, &fs, defs))
+	if (!RMG_BuildProgram (&p->prog, light_pass, name, &vs, &fs, defs))
 	{
 		p->failed = 1;
 		return NULL;

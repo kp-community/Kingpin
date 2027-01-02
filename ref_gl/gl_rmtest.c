@@ -537,6 +537,7 @@ static int RunOne (const tcfg_t *c, model_t *tm, int nframes, dlight_t *testdl)
 
 	GLV_LegacyBegin ("RunOne");
 	SetupEntity (&te, c, nframes);
+	te.model = tm;
 	currententity = &te;
 	currentmodel = tm;
 	r_directional_lighting->value = (float)c->dir;
@@ -806,6 +807,7 @@ static void PxCase (const tcfg_t *c, model_t *tm, int nframes, dlight_t *testdl,
 	GLC_ClearErrors ();
 	PxSetup3D (fog);
 	SetupEntity (&te, c, nframes);
+	te.model = tm;
 	currententity = &te;
 	currentmodel = tm;
 	r_directional_lighting->value = (float)c->dir;

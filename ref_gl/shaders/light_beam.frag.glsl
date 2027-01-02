@@ -13,12 +13,17 @@ const float APEX_RAMP = 0.03;	// the part of the length over which it fades in f
 // the shell's share where the view meets it: full face on, none edge on
 float beam_graze ()
 {
-	return pow (abs (dot (normalize (v_normal), normalize (u_eye - v_world))), GRAZE_POWER);
+	vec3 to_eye = u_eye - v_world;
+	float dist = length (to_eye);
+	float nlen = length (v_normal);
+	if (dist <= 0.0 || nlen <= 0.0)
+		return 0.0;
+	return pow (abs (dot (v_normal / nlen, to_eye / dist)), GRAZE_POWER);
 }
 // the share along the beam: in from the apex over APEX_RAMP, out to nothing at the far end
 float beam_reach ()
 {
-	return pow (1.0 - v_along, REACH_POWER) * smoothstep (0.0, APEX_RAMP, v_along);
+	return pow (max (1.0 - v_along, 0.0), REACH_POWER) * smoothstep (0.0, APEX_RAMP, v_along);
 }
 void main ()
 {

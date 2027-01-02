@@ -309,9 +309,9 @@ unsigned         GLF_Buffer (void);		// the block's buffer name, for the audit (
 #define GLF_LIGHTS_BINDING	1		// the scene's lights: the block KpLights (gl_rlightcore.h's rlblock_t)
 
 qboolean         GLF_SetBlocks (int binding, const void *data, int stride, int count);
-								// uploads count blocks of stride bytes for binding, each where a range can be bound.
-								// The set stays until the next call, whatever else is uploaded; false, with no set,
-								// when it could not be uploaded
+								// uploads count blocks of stride bytes for binding, each at an offset glBindBufferRange
+								// can bind. The set stays until the next call, whatever else is uploaded; false, with no
+								// set, when the arguments are invalid or allocation fails
 void             GLF_UseBlock (int binding, int index);	// binds block index of the held set, when it was uploaded
 								// for binding; nothing for an index past its count
 
@@ -392,7 +392,7 @@ void     GLT_Shutdown (void);		// frees the full-screen buffer and binds the win
 /* ---- programs -------------------------------------------------------------------------------------------- */
 
 #define GLP_MAX_UNIFORMS	48	/* the pbr program's count, with room; GLP_Uniform returns -1 beyond it */
-#define GLP_TEXTURE_UNITS	16	/* the prelude's samplers s_tex0 .. s_tex15 on units 0 .. 15, the units the audit reads */
+#define GLP_TEXTURE_UNITS	16	/* the samplers s_tex0 .. s_tex15 bound to units 0 .. 15, and the units the audit reads */
 
 /* one shared attribute enum: the location of an attribute is the same in every program */
 typedef enum {
@@ -518,7 +518,7 @@ typedef struct {
 	float		offset_factor, offset_units;	// glPolygonOffset's two numbers; both 0: no offset
 } glvtarget_t;
 void GLV_SetTarget (const glvtarget_t *t);		// NULL: back to the frame's own target
-void GLV_FrameTarget (glvtarget_t *t);			// the frame's own target: its depth range, colour written, no stencil test
+void GLV_FrameTarget (glvtarget_t *t);			// the frame's own target: its depth range, colour written, no stencil test, no polygon offset
 
 /*
  * Fixed-function code (immediate mode, GL's matrix stack, texture environments, fixed fog and alpha test, client arrays,

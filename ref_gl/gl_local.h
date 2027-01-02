@@ -744,6 +744,7 @@ qboolean	RW_LightsUse (const rlframe_t *frame);			// the world and brush entitie
 void		RW_DrawLightDepth (const rlframe_t *frame, const rlcell_t *cell);
 qboolean	RW_EntityShadowBox (const entity_t *ent, float *mins, float *maxs);		// a brush entity's world box; false if it casts no shadow
 qboolean	RM_LightsUse (const rlframe_t *frame);			// the mesh models (gl_rmdraw.c)
+qboolean	RM_LightsFailed (void);							// true after a model light program failed to build
 // the cell's mesh models, depth only: its slice of frame->entities (other entities skipped)
 void		RM_DrawLightDepth (const rlframe_t *frame, const rlcell_t *cell);
 qboolean	RM_EntityShadowBox (entity_t *ent, float *mins, float *maxs);		// a model's world box, its frame numbers corrected first; false if it casts no shadow
@@ -752,6 +753,7 @@ qboolean	RM_EntityShadowBox (entity_t *ent, float *mins, float *maxs);		// a mod
 void	RL_DrawBeams (const rlframe_t *frame);		// the spot lights' cones in the air, inside R_DrawSceneEffects' legacy bracket
 void	RL_DrawFlares (const rlframe_t *frame);		// the glow of each light with a flare, the same
 void	RL_InitImages (void);						// R_Init: the flare's picture
+qboolean RL_IsOwnImage (const image_t *image);		// GL_FreeImages: true for the renderer's flare picture
 void	RL_BuildEffects (void);						// a lit frame: the beam's program and cone, built once
 void	RL_FreeEffects (void);						// R_Shutdown: frees the beam's program and cone, forgets the flare's picture
 

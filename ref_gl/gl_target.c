@@ -58,7 +58,9 @@ static unsigned GLT_MakeTexture (int width, int height, GLenum internal_format, 
 		type = GLC_HALF_FLOAT;
 	GL_SelectUnit0 ();
 	qglGetIntegerv (GL_TEXTURE_BINDING_2D, &before);
-	qglGenTextures (1, &texture);
+	texture = (unsigned) GL_NewTexture ();
+	if (!texture)
+		return 0;
 	GL_BindUnit (0, (int) texture);
 	qglTexImage2D (GL_TEXTURE_2D, 0, internal_format, width, height, 0, format, type, pixels);
 	qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
@@ -75,7 +77,7 @@ static unsigned GLT_MakeTexture (int width, int height, GLenum internal_format, 
 }
 
 // t need not be zeroed. A target already made in t is not freed: free it first. A depth target has no colour buffer:
-// it is bound for reading too while it is made, so that its read buffer is the one set.
+// it is bound for reading too while it is made, so glReadBuffer (GL_NONE) applies to it.
 qboolean GLT_Make (gltarget_t *t, int width, int height, GLenum internal_format, GLenum filter)
 {
 	unsigned	read = glt_read, draw = glt_draw;
@@ -90,6 +92,12 @@ qboolean GLT_Make (gltarget_t *t, int width, int height, GLenum internal_format,
 	t->height = height;
 	t->texture = GLT_MakeTexture (width, height, internal_format, filter, NULL);
 	qglGenFramebuffers (1, &t->fbo);
+	if (!t->texture || !t->fbo)
+	{
+		GLT_Free (t);
+		GLC_ClearErrors ();
+		return false;
+	}
 	GLT_Bind (which, t->fbo);
 	qglFramebufferTexture2D (which, depth ? GLC_DEPTH_ATTACHMENT : GLC_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t->texture, 0);
 	if (depth)
@@ -226,7 +234,8 @@ unsigned GLT_EmptyDepth (void)
 		glt_empty_depth = GLT_MakeTexture (1, 1, GLC_DEPTH_COMPONENT24, GL_LINEAR, &farthest);
 		if (qglGetError () != GL_NO_ERROR)
 		{
-			GL_DeleteTexture ((int) glt_empty_depth);
+			if (glt_empty_depth)
+				GL_DeleteTexture ((int) glt_empty_depth);
 			glt_empty_depth = 0;
 			GLC_ClearErrors ();
 		}

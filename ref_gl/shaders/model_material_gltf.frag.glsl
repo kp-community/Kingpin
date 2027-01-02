@@ -26,7 +26,7 @@ vec2 metal_texcoord (vec2 st)
 
 vec3 material_normal (vec3 n, bool front)
 {
-	return normalize (n) * (front ? 1.0 : -1.0);
+	return dot (n, n) > 0.0 ? normalize (n) * (front ? 1.0 : -1.0) : vec3 (0.0);
 }
 
 // emission (glTF 2.0 3.9.3, KHR_materials_emissive_strength): added after the lighting, before the fog

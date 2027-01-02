@@ -104,10 +104,9 @@ static void RM_FrameBox (const rmodel_t *rm, const entity_t *ent, float *mins, f
 }
 
 // A frame or old frame number outside the model's frames is wrapped (RF2_MODULUS_FRAME), or printed and set to 0.
-static void RM_CheckFrames (const rmodel_t *rm, entity_t *ent)
+static void RM_CheckFrames (const rmodel_t *rm, entity_t *ent, const char *name)
 {
 	const char	*caller = rm->source == RM_SRC_MDX ? "R_CullAliasModel_MDX" : "R_CullAliasModel";
-	const char	*name = ent->model->name;
 
 	if (rm->num_frames <= 0)
 		return;
@@ -176,23 +175,39 @@ static qboolean RM_Cull (const rmodel_t *rm, const entity_t *ent, const rm_posed
 	return aggregatemask != 0;
 }
 
-// the entity's box in the world, along the world's axes
+// the entity's box in the world, along the world's axes, matching R_RotateForEntity's rotation order
 static void RM_WorldBox (const rmodel_t *rm, const entity_t *ent, const rm_posed_t *posed, float *mins, float *maxs)
 {
-	float	corners[8][3];
+	float	local_mins[3], local_maxs[3], angles[3], forward[3], right[3], up[3];
 	int		corner, axis;
 
-	RM_WorldCorners (rm, ent, posed, corners);
-	VectorCopy (corners[0], mins);
-	VectorCopy (corners[0], maxs);
-	for (corner = 1; corner < 8; corner++)
+	if (posed)
+	{
+		VectorCopy (posed->mins, local_mins);
+		VectorCopy (posed->maxs, local_maxs);
+	}
+	else
+		RM_FrameBox (rm, ent, local_mins, local_maxs);
+	angles[PITCH] = -ent->angles[PITCH];
+	angles[YAW] = ent->angles[YAW];
+	angles[ROLL] = -ent->angles[ROLL];
+	AngleVectors (angles, forward, right, up);
+	for (corner = 0; corner < 8; corner++)
+	{
+		float	lx = (corner & 1) ? local_mins[0] : local_maxs[0];
+		float	ly = (corner & 2) ? local_mins[1] : local_maxs[1];
+		float	lz = (corner & 4) ? local_mins[2] : local_maxs[2];
+
 		for (axis = 0; axis < 3; axis++)
 		{
-			if (corners[corner][axis] < mins[axis])
-				mins[axis] = corners[corner][axis];
-			if (corners[corner][axis] > maxs[axis])
-				maxs[axis] = corners[corner][axis];
+			float	w = ent->origin[axis] + forward[axis] * lx - right[axis] * ly + up[axis] * lz;
+
+			if (!corner || w < mins[axis])
+				mins[axis] = w;
+			if (!corner || w > maxs[axis])
+				maxs[axis] = w;
 		}
+	}
 }
 
 //=============================================================================
@@ -670,6 +685,31 @@ static image_t	*rm_env_engine;			// env = engine: the engine's reflection map wh
 static float	rm_highlight_light_color[3], rm_highlight_light_peak;	// the dominant light's colour and its strongest component (the highlight colour is made per material)
 static int		rm_props_base;			// the model draw needs the property-uniform variant whatever the material (RM_PropsDraw)
 
+// sets the base draw's environment image and highlight colour (scene-lights-only mode 2 leaves both clear)
+static void RM_SetBaseHighlight (const rm_matprops_t *m, rmg_draw_t *g, int has_highlight_light)
+{
+	float	mx = rm_highlight_light_peak, floor_v;
+	int		i;
+
+	if (has_highlight_light == 2)
+	{
+		g->env = NULL;
+		VectorClear (g->highlight_color);
+		return;
+	}
+	if (m->env == RMP_ENV_ENGINE)
+		g->env = rm_env_engine;
+	else if (m->env == RMP_ENV_PATH && m->env_image && !rm_test_hook)
+		g->env = m->env_image;
+	else
+		g->env = NULL;
+	// the highlight shows the light source, not the (dim) irradiance of the spot: the colour is kept but never darker than
+	// `specular floor` (0.35) at its strongest component
+	floor_v = (m->differs & RMP_MD_SPECFLOOR) ? m->spec_floor : 0.35f;
+	for (i = 0; i < 3; i++)
+		g->highlight_color[i] = mx > 1e-4f ? rm_highlight_light_color[i] * (floor_v + (1.0f - floor_v) * (mx > 1.0f ? 1.0f : mx)) / mx : floor_v;
+}
+
 // the highlight of material mat (index into rm->mats, -1: none) into the draw, with its environment and metal-roughness images
 static void RM_SetHighlight (const rmodel_t *rm, rmg_draw_t *g, int mat, int has_highlight_light)
 {
@@ -683,28 +723,9 @@ static void RM_SetHighlight (const rmodel_t *rm, rmg_draw_t *g, int mat, int has
 	{
 		const rm_matprops_t	*m = &rm->mats[mat];
 		float				a = m->roughness < 0.05f ? 0.05f : m->roughness;
-		float				n, mx = rm_highlight_light_peak;
-		int					i;
+		float				n;
 
-		// env = engine (the reflection map) / PATH (the material's image) / none
-		if (m->env == RMP_ENV_ENGINE)
-			g->env = rm_env_engine;
-		else if (m->env == RMP_ENV_PATH && m->env_image && !rm_test_hook)
-			g->env = m->env_image;
-		else
-			g->env = NULL;
-		// the highlight shows the light source, not the (dim) irradiance of the spot: the colour is kept but never darker than
-		// `specular floor` (0.35) at its strongest component
-		if (!(m->differs & RMP_MD_SPECFLOOR))
-		{
-			for (i = 0; i < 3; i++)
-				g->highlight_color[i] = mx > 1e-4f ? rm_highlight_light_color[i] * (0.35f + 0.65f * (mx > 1.0f ? 1.0f : mx)) / mx : 0.35f;
-		}
-		else
-		{
-			for (i = 0; i < 3; i++)
-				g->highlight_color[i] = mx > 1e-4f ? rm_highlight_light_color[i] * (m->spec_floor + (1.0f - m->spec_floor) * (mx > 1.0f ? 1.0f : mx)) / mx : m->spec_floor;
-		}
+		RM_SetBaseHighlight (m, g, has_highlight_light);
 		a *= a;
 		n = 2.0f / (a * a) - 2.0f;			// Blinn-Phong exponent of roughness^2 (the usual mapping)
 		if (n < 2.0f)
@@ -1027,6 +1048,29 @@ static void RM_FlushRun (rm_runs_t *r)
 	r->n = 0;
 }
 
+// whether a glTF material needs the glTF-material shader variant on this pass
+static int RM_NeedsGltfVariant (const rm_material_t *gm, const rmg_draw_t *g, int use_mat)
+{
+	if (!use_mat || g->shell || g->shadow || g->refl)
+		return 0;
+	if (g->pass == RMG_PASS_DEPTH)
+		return gm->has_xf;
+	return gm->double_sided || gm->emis[0] > 0 || gm->emis[1] > 0 || gm->emis[2] > 0 || gm->has_xf;
+}
+
+// picks a pbr material's base colour texture (and pbr flag when not depth-only) for mesh
+static int RM_MeshPbrSkin (const rmodel_t *rm, entity_t *e, const rm_mesh_t *mesh, int has_parts, image_t **skin)
+{
+	const rm_matprops_t	*m = &rm->mats[mesh->mat];
+	image_t				*v;
+
+	if (m->shading != RMP_SHADING_PBR || !m->pbr_done)
+		return 0;
+	v = m->num_skinvars ? RM_SkinVar (m, has_parts ? RM_PartSkinIndex (e, mesh->object) : rm_ent_skinidx) : NULL;
+	*skin = v ? v : m->pbr_base;
+	return 1;
+}
+
 static void RM_SubmitRuns (const rmodel_t *rm, entity_t *e, rmg_draw_t *g, int has_parts, int objects, unsigned mask, int use_mat, int has_highlight_light)
 {
 	rm_runs_t	r;
@@ -1062,7 +1106,7 @@ static void RM_SubmitRuns (const rmodel_t *rm, entity_t *e, rmg_draw_t *g, int h
 		{
 			const rm_matprops_t	*m = &rm->mats[mesh->mat];
 
-			if (m->spec)
+			if (m->spec && g->pass != RMG_PASS_DEPTH)
 				mat = mesh->mat;
 			own_img = m->image && m->skin != RMP_SKIN_ENGINE;
 			if (m->image && (rm_skin_missing || own_img))
@@ -1081,15 +1125,12 @@ static void RM_SubmitRuns (const rmodel_t *rm, entity_t *e, rmg_draw_t *g, int h
 			if (m->alpha == RMP_ALPHA_MASK)
 				am = m->alpha_value;
 		}
-		if (use_mat && rm_pbr_draw && !g->shell && !g->shadow && !g->refl && !g->notex && rm->mats[mesh->mat].shading == RMP_SHADING_PBR && rm->mats[mesh->mat].pbr_done)
+		if (use_mat && (rm_pbr_draw || g->pass == RMG_PASS_DEPTH) && !g->shell && !g->shadow && !g->refl && !g->notex
+			&& RM_MeshPbrSkin (rm, e, mesh, has_parts, &skin))
 		{
-			// a pbr material: its own base colour (skin N = PATH for the entity's skin number), the pbr program
-			const rm_matprops_t	*m = &rm->mats[mesh->mat];
-			image_t				*v = m->num_skinvars ? RM_SkinVar (m, has_parts ? RM_PartSkinIndex (e, mesh->object) : rm_ent_skinidx) : NULL;
-
-			pbr = 1;
-			mat = mesh->mat;
-			skin = v ? v : m->pbr_base;
+			pbr = rm_pbr_draw;
+			if (pbr)
+				mat = mesh->mat;
 			own_img = 1;
 		}
 		if (has_parts && !own_img)
@@ -1098,11 +1139,9 @@ static void RM_SubmitRuns (const rmodel_t *rm, entity_t *e, rmg_draw_t *g, int h
 			ds = gm ? gm->double_sided : 0;
 		else if (gm)
 		{
-			// glTF material extras. Double-sided in every draw but the shadow; the glTF material variant (back-face lighting, emission,
-			// texture transforms) in an entity's lit base draw
-			ds = gm->double_sided;
+			ds = g->pass == RMG_PASS_DEPTH ? 0 : gm->double_sided;
 			own = skin && skin == gm->image;
-			if (use_mat && !g->shell && !g->shadow && !g->refl && (gm->double_sided || gm->emis[0] > 0 || gm->emis[1] > 0 || gm->emis[2] > 0 || gm->has_xf))
+			if (RM_NeedsGltfVariant (gm, g, use_mat))
 				gx = mesh->material;
 		}
 		if (r.n && (skin != r.skin || mat != r.mat || mesh->palette != r.pal || am != r.am || gx != r.gx || ds != r.ds || own != r.own || pbr != r.pbr))
@@ -1378,8 +1417,8 @@ static void RM_SubmitDepthFirst (const rmodel_t *rm, entity_t *ent, rmg_draw_t *
 	qglDepthMask (depth_write);
 }
 
-// Whether the scene lights add to the entity's model and it casts a shadow: it is drawn with depth writes among the
-// opaque entities (R_DrawEntitiesOnList's first loop), and is neither fading nor a shell.
+// Whether an entity's model takes scene lights and can cast a shadow: opaque, neither fading (RF_TRANSLUCENT) nor a
+// shell or beam.
 static int RM_DrawsOpaque (const entity_t *ent)
 {
 	if (ent->flags & (RF_TRANSLUCENT | RF_SHELL_MASK | RF_BEAM))
@@ -1400,9 +1439,8 @@ static int RM_LightsReach (const rlframe_t *frame, const float *mins, const floa
 	return 0;
 }
 
-// The scene lights over an opaque model's base draw: for each pass that reaches its box, the base's record again, from the
-// same runs, with the pass's lights, atlas and cookies bound. Only an opaque entity is lit, so no run needs to be left
-// out for being blended.
+// Adds each light pass that reaches an opaque model's box over its base draw, reusing the base draw record and runs
+// with the pass's lights, shadow atlas and cookies bound.
 static void RM_SubmitLights (const rmodel_t *rm, entity_t *ent, rmg_draw_t *draw, int has_parts, int has_highlight_light)
 {
 	const rlframe_t	*frame = rm_light_frame;
@@ -1411,11 +1449,24 @@ static void RM_SubmitLights (const rmodel_t *rm, entity_t *ent, rmg_draw_t *draw
 	float			mins[3], maxs[3];
 	int				index;
 
-	if (!frame || draw->pass != RMG_PASS_BASE || draw->refl || rm_warm || rm_test_hook || !RM_DrawsOpaque (ent))
+	if (!frame || RMG_LightsFailed () || draw->pass != RMG_PASS_BASE || draw->refl || rm_warm || rm_test_hook || !RM_DrawsOpaque (ent))
 		return;
 	RM_WorldBox (rm, ent, draw->posed, mins, maxs);
 	if (!RM_LightsReach (frame, mins, maxs))
 		return;
+	if (rm->props.spec_any && !has_highlight_light)
+	{
+		float	eye_delta[3];
+		int		c;
+
+		VectorSubtract (em_vieworg, em_trans, eye_delta);
+		for (c = 0; c < 3; c++)
+			draw->eye[c] = em_rot[c] * eye_delta[0] + em_rot[3 + c] * eye_delta[1] + em_rot[6 + c] * eye_delta[2];
+		draw->highlight_direction[0] = 0;
+		draw->highlight_direction[1] = 0;
+		draw->highlight_direction[2] = 1;
+		has_highlight_light = 2;
+	}
 	draw->pass = RMG_PASS_LIGHT;
 	RL_PassStateBegin (&state, blended, GL_EQUAL);
 	for (index = 0; index < frame->num_passes; index++)
@@ -1910,7 +1961,7 @@ int RM_ModelBlends (const model_t *mod)
 {
 	const rm_matprops_t	*m;
 
-	if (mod->type != mod_alias || !mod->rm || !mod->rm->num_mats)
+	if (!mod || mod->type != mod_alias || !mod->rm || !mod->rm->num_mats)
 		return 0;
 	m = RM_FirstMat (mod->rm);
 	return m->alpha == RMP_ALPHA_BLEND;
@@ -2427,7 +2478,7 @@ static void RM_DrawEntity_ (entity_t *ent, rm_pass_t pass)
 	if (is_weapon && r_lefthand->value == 2)
 		return;
 	if (pass == RM_PASS_DEPTH || (!is_weapon && !rm_warm))
-		RM_CheckFrames (rm, ent);
+		RM_CheckFrames (rm, ent, currentmodel->name);
 	posed = RM_EntityPose (ent, rm);
 	scale = posed ? 0 : ent->scale;		// a pose's points are final
 	if (pass == RM_PASS_DEPTH)
@@ -2544,6 +2595,11 @@ qboolean RM_LightsUse (const rlframe_t *frame)
 	return !RMG_LightsFailed ();
 }
 
+qboolean RM_LightsFailed (void)
+{
+	return RMG_LightsFailed () != 0;
+}
+
 // Draws the mesh models on a shadow cell's list into the depth target the caller bound.
 void RM_DrawLightDepth (const rlframe_t *frame, const rlcell_t *cell)
 {
@@ -2569,8 +2625,8 @@ void RM_DrawLightDepth (const rlframe_t *frame, const rlcell_t *cell)
 	currentmodel = saved_model;
 }
 
-// The world box of a model that casts a shadow, after its frame numbers are corrected. False for what casts none: a
-// model the scene lights do not add to, the view weapon, a depth-hack entity.
+// Computes the world box of a shadow-casting alias model after checking its frame numbers. Returns false for
+// non-opaque models, the view weapon and depth-hack entities.
 qboolean RM_EntityShadowBox (entity_t *ent, float *mins, float *maxs)
 {
 	const model_t	*mod = ent->model;
@@ -2581,7 +2637,7 @@ qboolean RM_EntityShadowBox (entity_t *ent, float *mins, float *maxs)
 	if ((ent->flags & (RF_WEAPONMODEL | RF_DEPTHHACK)) || !RM_DrawsOpaque (ent))
 		return false;
 	rm = mod->rm;
-	RM_CheckFrames (rm, ent);
+	RM_CheckFrames (rm, ent, mod->name);
 	RM_WorldBox (rm, ent, RM_EntityPose (ent, rm), mins, maxs);
 	return true;
 }

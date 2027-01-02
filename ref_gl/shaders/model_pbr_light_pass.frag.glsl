@@ -16,7 +16,8 @@ vec3 scene_lights_sum (vec3 n, vec3 v)
 	{
 		vec3 to_light;
 		vec3 arriving = kp_SceneLightArriving (i, world_position, to_light);
-		pbr_add_light (n, v, nv, normalize (to_model_axes (to_light)), to_linear (arriving));
+		if (dot (arriving, arriving) > 0.0)
+			pbr_add_light (n, v, nv, normalize (to_model_axes (to_light)), to_linear (arriving));
 	}
 	return to_display (diffuse_sum + specular_sum);
 }

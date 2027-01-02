@@ -16,7 +16,7 @@ vec2 metal_texcoord (vec2 st)
 
 vec3 material_normal (vec3 n, bool front)
 {
-	return normalize (n);
+	return dot (n, n) > 0.0 ? normalize (n) : vec3 (0.0);
 }
 
 vec3 material_emission (vec3 c, vec2 st)
