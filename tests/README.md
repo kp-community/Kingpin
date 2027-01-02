@@ -19,7 +19,7 @@ the tests are pointed at a Kingpin 1.21 folder (see "The retail scenes").
 |---|---|
 | `replay/*.c`, `replay/*.h` | `kpreplay`, the host; `sys_win.c` is its Windows layer |
 | `replay/run.py` | generates the content and the scenes, plays them and checks each scene's expectation |
-| `replay/gen/` | the generated game folder (`content.py`) and the recording writer (`scene.py`); `tiles.py`, `limits.py`, `visgrid.py` and `glassroom.py` make the maps of the `world` group |
+| `replay/gen/` | the generated game folder (`content.py`) and the recording writer (`scene.py`); `tiles.py`, `limits.py`, `visgrid.py` and `glassroom.py` make the maps of the `world` group, `lightsroom.py` the map and helpers of the `lights` group |
 | `replay/test_bsp.py` | the generator's trigger models (`two_rooms(triggers=, entities=)`) read back from the file (CTest `replay.bsp`, label `selftest`) |
 | `replay/drawpaths_check.py`, `replay/refsource.py`, `replay/test_drawpaths.py` | the draw-path map's check against the renderer's sources, and its tests (see "The draw-path map") |
 | `replay/scenes/<group>/<scene>.py` | the scenes, one file each, in a folder per group |
@@ -262,7 +262,7 @@ as the log says it, `refuses="hires/models/gen/hiresbad.mdx rejected"`; any othe
 A picture scene can also check what the renderer says about the frames, besides their pictures: `counts={FRAME: {NAME:
 VALUE}}` the renderer's frame-trace counters of a world frame (FRAME counts world frames from 1 after each
 `BeginRegistration`, as `shots` does; the names are `COUNTERS` in `run.py`: `batched`, `draws`, `immediate`, `style`,
-`uploads`, `shader`, `shader_entity`, `overlay`), `logs=[TEXT, ...]` lines that the replay log must hold, in this order,
+`uploads`, `shader`, `shader_entity`, `overlay`, `light_passes`, `light_cells`, `sprites`), `logs=[TEXT, ...]` lines that the replay log must hold, in this order,
 `same=[(A, B), ...]` pairs of shots whose pictures must be equal, and `differ=[(A, B), ...]` pairs that must differ.
 Either takes a region as a third item, `(A, B, (x0, y0, x1, y1))` in pixels from the top left: `same` then holds when
 every whole 32 x 32 tile inside it is equal, `differ` when at least one is not. A region is for a frame in which
@@ -492,6 +492,16 @@ trans33 pane, behind the fence and beside the panes: the window reflection must 
 restarted before each but the first) and `*2` translucent in front of the sky window: as it is, with a dynamic light,
 with light style 32 off, with `gl_lightmap 1` and with `gl_saturatelighting 1` (`*2` left out of both); format `A`,
 whose pages read black, also with `gl_lightmap 1` and `*2`, and format `I` with `gl_saturatelighting 1` and `*2`.
+
+## The scene lights' hall
+
+`gen/lightsroom.py` makes `gen_lights`, the dim hall of the `lights` group (the scenes that show and check the scene
+lights, `SetLights`): a pillar, a fence, a glass pane, a floor patch with a second light style, a panel whose texture's
+`.props` asks for a highlight, and the brush entities `*1` (glass) and `*2` (opaque). Its baked light is low, so a scene
+light is what shows. `enter ()` registers it and ends with one frame that is not saved, because a map's first frame
+draws every face one at a time, a level apart in some pixels from the later ones: a scene's `same` pairs and `counts`
+use frame numbers one past the numbers in its docstring. `light_passes` and `light_cells` count the frame's scene light
+passes and shadow cells, and a pass is prepared for each light whose box is in view, not by its reach.
 
 ## The headless test host
 
@@ -2617,7 +2627,12 @@ no file at run time.
 `shaders/glslcheck.py` compiles and links every program with
 [glslangValidator](https://github.com/KhronosGroup/glslang): each stage put together as `ref_gl/gl_program.c` does it,
 for each variant in its table (the `#define` lines the program's builder passes) and, for a GLSL 3.30 program, in both
-the compatibility and the core profile, each with and without the lines a driver with `fma` gets. The model program has
+the compatibility and the core profile, each with and without the lines a driver with `fma` gets. A program the
+renderer joins from several files per stage (`GLP_Build330Parts`) has them listed in its row in the same order: the
+scene lights' programs take the part that places the face as the face's own draw does (`world_page_place.vert.glsl`,
+`world_styles_place.vert.glsl`), `scene_lights.frag.glsl` (the lights' sum and shadow test) and a part for the
+variant's colour and highlight, and the beams' program takes `scene_lights.frag.glsl` before `light_beam.frag.glsl`.
+The model program has
 too many combinations to build them all, so its table is a set in which every two options that can go together do at
 least once. Any message from glslang fails the check. So does a fragment input that the vertex stage does not write with
 the same type and interpolation, compared on the preprocessed stages (a self-test at the start of each run shows the
@@ -2637,8 +2652,9 @@ A program added or changed in `ref_gl/shaders/` keeps a layout that reads in one
 checks it: one feature per block, function or part file; no `#ifdef` nests woven through each other; a short `main ()`
 that is a list of calls; a `#define` only for what changes a variant's inputs or outputs, not for logic a function could
 hold; and names in the shaders' own scheme: `kp_` for the preludes' shared names, `u_` for uniforms (the GLSL 1.20
-programs' samplers too), `s_tex0` .. `s_tex7` for the GLSL 3.30 programs' samplers, `v_` for values passed between the
-stages, `a_` for attributes.
+programs' samplers too), `s_tex0` .. `s_tex15` for the GLSL 3.30 programs' samplers, `v_` for values passed between the
+stages, `a_` for attributes. New names spell colour `color`, as GLSL does (`world_color`, `u_color`); the older
+`u_colour` and `lit_colour` keep theirs.
 
 ## Python checks
 

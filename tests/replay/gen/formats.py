@@ -424,6 +424,26 @@ def mdx(mesh: AliasMesh, skins: Sequence[str], skin_wh: tuple[int, int] = (64, 6
     return hdr + body
 
 
+def mdx_emitting(mesh: AliasMesh, skins: Sequence[str], *, vertex: int) -> bytes:
+    """an MDX of at most 1,024 frames whose vertex `vertex` emits one sprite effect in every frame: the file of mdx()
+    with an effect definition and the entry that binds it to the vertex after it"""
+    data = bytearray(mdx(mesh, skins))
+    header = list(struct.unpack_from("<23i", data))
+    frames = len(mesh.frames)
+    mask = bytearray(128)
+    for frame in range(frames):
+        mask[frame >> 3] |= 0x80 >> (frame & 7)
+    # an sfxdef_t and an sfxentry_t (qcommon/qfiles.h): sprite type 1, 4 units along z, always, fading out over its
+    # life of a second, 8 x 8
+    define = struct.pack("<4ifi11f", 1, 0, 0, 0, 4.0, 0, 1.0, 1.0, 0.0, 0.5, 1.0, 0.0, 8.0, 8.0, 8.0, 8.0, 0.0)
+    entry = struct.pack("<3i", vertex, 0, 0) + bytes(mask)
+    header[10], header[11] = 1, 1
+    header[18], header[19] = header[22], header[22] + len(define)
+    header[22] += len(define) + len(entry)
+    struct.pack_into("<23i", data, 0, *header)
+    return bytes(data) + define + entry
+
+
 def _frames(mesh: AliasMesh) -> bytes:
     """the frames of an MD2 or MDX: per frame its scale, offset and name, then each vertex quantised with its normal
     index"""

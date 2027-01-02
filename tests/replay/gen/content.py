@@ -19,7 +19,7 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
-from gen import bsp, bspxlight, formats, glassroom, kerb, kindwall, limits, overlay, ovlslope, ramp, tiles
+from gen import bsp, bspxlight, formats, glassroom, kerb, kindwall, lightsroom, limits, overlay, ovlslope, ramp, tiles
 from gen.formats import RGB, Vec
 
 ICON_RADIUS = 14
@@ -158,6 +158,7 @@ SCENE_MAPS: dict[str, Callable[..., bytes]] = {
     "gen_skydoor": bsp.sky_door_room,
     "gen_skydoor_t": partial(bsp.sky_door_room, translucent=True),
     glassroom.MAP: glassroom.glass_map,
+    lightsroom.MAP: lightsroom.lights_map,
     "gen_warpsky": bsp.warpsky_hall,
     "gen_warpsky_sky": bsp.warpsky_sky,
     "gen_warpsky_far": bsp.warpsky_far,
@@ -783,10 +784,17 @@ def _download_pak(root: Path) -> None:
     write(root, "pak9.pak", _pak(files))
 
 
+def _lights(root: Path) -> None:
+    """the scene lights' map's own textures and models"""
+    for rel, data in lightsroom.files().items():
+        write(root, rel, data)
+
+
 def build(root: Path) -> None:
     pal = formats.palette()
     _pictures(root, pal)
     _world(root)
+    _lights(root)
     _models(root)
     _alpha_pair(root)
     _feature_models(root)

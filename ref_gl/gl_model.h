@@ -21,6 +21,8 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include "../qcommon/bsplump.h"
 
+typedef struct image_s	image_t;	// the members below name it; gl_local.h defines it
+
 /*
 
 d*_t structures are on-disk representations

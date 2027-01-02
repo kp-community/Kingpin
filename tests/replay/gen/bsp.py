@@ -17,7 +17,7 @@ import itertools
 import math
 import struct
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from gen.formats import RGB, Point, Vec
 
@@ -991,6 +991,7 @@ class Plate:
     rect: tuple[float, float, float, float]
     texture: str
     flags: int = 0
+    styles: Styles = LIT
 
 
 ModelRecord = tuple[Vec, Vec, Vec, int, int, int]  # an inline model's bounds, origin, head node, first face, face count
@@ -1005,11 +1006,7 @@ def tiles(plate: Plate, step: int = PLATE_STEP) -> list[Plate]:
     whole edges"""
     u0, u1, v0, v1 = (int(v) for v in plate.rect)
     us, vs = [*range(u0, u1, step), u1], [*range(v0, v1, step), v1]
-    return [
-        Plate(plate.axis, plate.dist, plate.side, (a, b, c, d), plate.texture, plate.flags)
-        for a, b in itertools.pairwise(us)
-        for c, d in itertools.pairwise(vs)
-    ]
+    return [replace(plate, rect=(a, b, c, d)) for a, b in itertools.pairwise(us) for c, d in itertools.pairwise(vs)]
 
 
 def hall(mins: Vec, maxs: Vec, surfaces: Mapping[str, tuple[str, int]]) -> list[Plate]:
@@ -1025,8 +1022,9 @@ def hall(mins: Vec, maxs: Vec, surfaces: Mapping[str, tuple[str, int]]) -> list[
     return plates
 
 
-def _box_model(b: Bsp, mins: Vec, maxs: Vec, kinds: BoxFaces) -> ModelRecord:
-    """an inline model that is the box from mins to maxs (box_tree) with the given faces; returns its model record"""
+def _box_model(b: Bsp, mins: Vec, maxs: Vec, kinds: BoxFaces, light: RGB = FACE_LIGHT) -> ModelRecord:
+    """an inline model that is the box from mins to maxs (box_tree) with the given faces, each with the baked light;
+    returns its model record"""
     first = len(b.faces)
     faces = []
     for axis in range(3):
@@ -1034,7 +1032,7 @@ def _box_model(b: Bsp, mins: Vec, maxs: Vec, kinds: BoxFaces) -> ModelRecord:
         rect = (mins[u], maxs[u], mins[v], maxs[v])
         for k, dist in enumerate((mins[axis], maxs[axis])):
             texture, flags = kinds[2 * axis + k]
-            faces.append(b.face(axis, dist, 1 - k, rect, texture, flags=flags))
+            faces.append(b.face(axis, dist, 1 - k, rect, texture, flags=flags, light=light))
     return mins, maxs, (0, 0, 0), box_tree(b, mins, maxs, faces), first, len(b.faces) - first
 
 
@@ -1045,18 +1043,21 @@ def plate_map(
     *,
     boxes: Sequence[Box] = (),
     offset: Vec = (0, 0, 0),
+    light: RGB = FACE_LIGHT,
+    start: Vec | None = None,
     qbsp: bool = False,
 ) -> bytes:
     """a map of one room from mins to maxs, in one cluster, whose faces are the plates: a plate on a wall's plane is
     that wall's, any other lies free in the room and has a node of its own, the nodes in rising order of their planes.
-    boxes: inline models *1, *2, ... (box_tree), each a func_wall; offset: the map moved by it (Bsp.shift); qbsp: the
-    QBSP map layout"""
+    boxes: inline models *1, *2, ... (box_tree), each a func_wall; offset: the map moved by it (Bsp.shift); light:
+    every face's baked light; start: the player start's origin (None: START's); qbsp: the QBSP map layout"""
     b = Bsp()
     b.leaf(CONTENTS_SOLID, -1, 0, mins, mins, faces=[])
     b.leaf_brushes[0] = [b.brush((mins[0], mins[1], mins[2] - 16), (maxs[0], maxs[1], mins[2]))]
     groups: dict[tuple[int, float], list[int]] = {}
     for p in sorted(plates, key=lambda p: (p.axis, p.dist)):
-        groups.setdefault((p.axis, p.dist), []).append(b.face(p.axis, p.dist, p.side, p.rect, p.texture, flags=p.flags))
+        number = b.face(p.axis, p.dist, p.side, p.rect, p.texture, flags=p.flags, styles=p.styles, light=light)
+        groups.setdefault((p.axis, p.dist), []).append(number)
     walls: list[Wall] = []
     for axis in range(3):
         walls.append((axis, mins[axis], True, groups.pop((axis, mins[axis]), [])))
@@ -1072,12 +1073,12 @@ def plate_map(
         b.nodes[node].children = [after, -(leaves[k] + 1)]
     world_faces = len(b.faces)
     models: list[ModelRecord] = [(mins, maxs, (0, 0, 0), root, 0, world_faces)]
-    models += [_box_model(b, bmins, bmaxs, kinds) for bmins, bmaxs, kinds in boxes]
+    models += [_box_model(b, bmins, bmaxs, kinds, light) for bmins, bmaxs, kinds in boxes]
     b.models = models
     ents = '{\n"classname" "worldspawn"\n"sky" "gen"\n}\n'
     ents += "".join(f'{{\n"classname" "func_wall"\n"model" "*{k + 1}"\n}}\n' for k in range(len(boxes)))
     b.shift(offset)
-    return b.pack(ents + START, ONE_CLUSTER, [(0, 0), (0, 0)], [], qbsp=qbsp)
+    return b.pack(ents + (START if start is None else start_at(start)), ONE_CLUSTER, [(0, 0), (0, 0)], [], qbsp=qbsp)
 
 
 WARPSKY_SLAB = 16  # the height of the brush entities' slabs in gen_warpsky and gen_warpsky_ovl

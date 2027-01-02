@@ -42,7 +42,8 @@ See the GNU General Public License for more details.
  * KP_SceneEntityCount () - 1; models and skins must come from the current renderer.
  * Lights: KP_SceneAddLight adds a copy of a light (rlights.h: its origin and axes in the world) under the same rule, as
  * the last of the scene's lights, at KP_SceneLightCount () - 1; its cookie must come from the current renderer.
- * KP_SceneLightsDrawn says at any time whether the renderer drew the lights of the last scene the client sent it.
+ * KP_SceneLightsDrawn says at any time whether the renderer answered RLIGHTS_DRAWN for the last scene the client sent
+ * it.
  * Reading and changing the lists (the entities' with KP_SceneEntityCount, KP_SceneEntity and KP_SceneEntityHide; the
  * lights' with KP_SceneLightCount, KP_SceneLight and KP_SceneLightHide):
  *   When: they work only while SceneAssembling or SceneAssembled registrants are being called; otherwise a count is 0,
@@ -268,7 +269,8 @@ int				KP_SceneLightCount (void);		// the scene's lights, in SceneAssembling and
 struct rlight_s	*KP_SceneLight (int index, kpscenelight_t *info);	// the scene's own record, or NULL; info may be NULL
 void			KP_SceneLightHide (int index);	// the light is not drawn; one that is not there, or hidden, is ignored
 // at any time: 1 when the renderer said of the last scene sent that it draws the scene's lights; 0 when it has no
-// light pass, the player has turned the lights off, or no scene has been sent yet
+// light pass, the player has turned the lights off, the renderer could not build its light programs, or no scene has
+// been sent yet
 int				KP_SceneLightsDrawn (void);
 
 // ---- internal: not part of the extension point; may change at any time without an entry in DOWNSTREAM.md ----

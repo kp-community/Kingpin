@@ -54,11 +54,11 @@ static const char *prof_count_names[PROFC_NUM] = { "sprites visited", "sprites d
 	"sprite models", "beams", "alias model draws", "  of them extra pass (double-drawn)", "brush models", "alpha surfs drawn", "water polys",
 	"flowing polys", "reflective surfs", "specular-flag dlit surfs", "flashblend coronas", "polyblend draws", "muzzle quads",
 	"world shader lightmap uploads", "images loaded", "models loaded", "refdef x", "refdef y", "refdef width", "refdef height", "refdef fov_y x100",
-	"sfx projected pixels", "sfx quads", "particle draws", "weather particle draws", "beam/sprite model/muzzle draws", "fx draws", "map overlay surfs drawn" };
+	"sfx projected pixels", "sfx quads", "particle draws", "weather particle draws", "beam/sprite model/muzzle draws", "fx draws", "map overlay surfs drawn", "light passes", "light shadow cells" };
 
 static const char *prof_names[PROF_NUM] =
 {
-	"pushdlights", "setup+markleaves", "world", "reflections", "entities", "dlights", "alpha surfs",
+	"pushdlights", "setup+markleaves", "lights", "world", "reflections", "entities", "dlights", "alpha surfs",
 	"sfx sprites", "particles", "muzzle flashes", "flash", "lightlevel+2D setup", "lightmap build+upload", "world shader flush",
 	"particles normal", "particles weather", "sprite models", "beams", "alias models", "alias extra pass", "brush models",
 	"water polys", "flowing polys", "lightmapped polys", "image loads", "model loads", "setup: SetupFrame", "setup: Frustum+SetupGL", "setup: MarkLeaves", "setup: SetupFog", "SetupGL: viewport+projection", "SetupGL: modelview build", "SetupGL: glGetFloatv", "SetupGL: state calls", "fx depth copy", "alias: setup+lighting", "alias: matrices+skin", "alias: extra lighting", "alias: pose (CPU)", "alias: submit", "alias: emitters", "alias: shadow", "alias: normal upload", "program builds",
@@ -312,7 +312,7 @@ static void Lag_GpuInit (void)
 	}
 	// the sections that get timestamps: the stages, the immediate-mode paths, and per-entity draws (capped per frame)
 	memset (lag_gpu_sec, 0, sizeof (lag_gpu_sec));
-	lag_gpu_sec[PROF_WORLD] = lag_gpu_sec[PROF_REFLECTIONS] = lag_gpu_sec[PROF_ENTITIES] = lag_gpu_sec[PROF_DLIGHTS] = 1;
+	lag_gpu_sec[PROF_LIGHTS] = lag_gpu_sec[PROF_WORLD] = lag_gpu_sec[PROF_REFLECTIONS] = lag_gpu_sec[PROF_ENTITIES] = lag_gpu_sec[PROF_DLIGHTS] = 1;
 	lag_gpu_sec[PROF_ALPHA] = lag_gpu_sec[PROF_SFXSPRITES] = lag_gpu_sec[PROF_PARTICLES] = lag_gpu_sec[PROF_MUZZLE] = 1;
 	lag_gpu_sec[PROF_FLASH] = lag_gpu_sec[PROF_PART_NORMAL] = lag_gpu_sec[PROF_PART_WEATHER] = lag_gpu_sec[PROF_SPRITEMODEL] = 1;
 	lag_gpu_sec[PROF_BEAM] = lag_gpu_sec[PROF_ALIAS] = lag_gpu_sec[PROF_ALIAS_PASS1] = lag_gpu_sec[PROF_BRUSHMODEL] = 1;

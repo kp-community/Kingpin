@@ -383,16 +383,25 @@ static unsigned Prog_Compile330 (const char *name, GLenum type, const char *defi
 	return Prog_CompileParts (name, type, parts, HEAD_PARTS + num_src);
 }
 
-// binds the frame block and sets the samplers s_tex0 .. s_tex7 to units 0 .. 7, leaving the bound program as it was
+// binds program id's uniform block called name to binding, when the program has one
+static void Prog_BindBlock (unsigned id, const char *name, unsigned binding)
+{
+	unsigned block = qglGetUniformBlockIndex (id, name);
+
+	if (block != GLC_INVALID_INDEX)
+		qglUniformBlockBinding (id, block, binding);
+}
+
+// binds the frame block and the lights block, and sets the samplers s_tex0 .. s_tex15 to units 0 .. 15, leaving the
+// bound program as it was
 static void Prog_SetBindings (const glprog_t *p)
 {
-	unsigned block = qglGetUniformBlockIndex (p->id, "KpFrame");
 	unsigned previous = cur_program == (unsigned) -1 ? 0 : cur_program;
 	char sampler[16];
 	int i, loc;
 
-	if (block != GLC_INVALID_INDEX)
-		qglUniformBlockBinding (p->id, block, GLF_FRAME_BINDING);
+	Prog_BindBlock (p->id, "KpFrame", GLF_FRAME_BINDING);
+	Prog_BindBlock (p->id, "KpLights", GLF_LIGHTS_BINDING);
 	qglUseProgram (p->id);
 	for (i = 0; i < GLP_TEXTURE_UNITS; i++)
 	{

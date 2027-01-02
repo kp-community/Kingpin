@@ -22,6 +22,7 @@ See the GNU General Public License for more details.
  * stacks and, when anything in the block changed, writes it to the next free place of a stream ring (gl_buffer.c) and
  * binds that range. Draws already issued keep reading their own copy, so the driver need not wait for them.
  */
+#include <limits.h>
 #include "gl_local.h"
 #include "gl_core.h"
 
@@ -31,6 +32,13 @@ static glframe_t	glf_frame;
 static glbuf_t		glf_ring;
 static int			glf_offset_align;	// a bound range's offset must be a multiple of this (the driver's value)
 static qboolean		glf_dirty;		// a value changed since the last upload
+
+// The set of blocks GLF_SetBlocks last uploaded. It has a ring of its own, so the frame block's uploads never wrap over it.
+static struct
+{
+	glbuf_t	ring;
+	int		binding, first_offset, stride, aligned_stride, count;
+} glf_blocks;
 
 void GLF_Init (void)
 {
@@ -50,6 +58,8 @@ void GLF_Init (void)
 void GLF_Shutdown (void)
 {
 	GLB_Free (&glf_ring);
+	GLB_Free (&glf_blocks.ring);
+	memset (&glf_blocks, 0, sizeof (glf_blocks));
 }
 
 // v clamped to 0..1, as GL clamps a fog colour; not a number gives 0
@@ -164,4 +174,48 @@ const glframe_t *GLF_Frame (void)
 unsigned GLF_Buffer (void)
 {
 	return glf_ring.id;
+}
+
+// Copies count blocks of stride bytes into the blocks' ring, each at an offset a range can be bound at. False, with no
+// set held, when there is no memory for them.
+qboolean GLF_SetBlocks (int binding, const void *data, int stride, int count)
+{
+	const byte	*in = (const byte *) data;
+	int			aligned = stride, bytes, offset, i;
+	byte		*out;
+
+	glf_blocks.count = 0;
+	if (stride < 1 || count < 1 || stride > INT_MAX / 8)
+		return false;
+	if (glf_offset_align > 1)
+		aligned = (stride + glf_offset_align - 1) / glf_offset_align * glf_offset_align;
+	if (count > (INT_MAX / 4) / aligned)
+		return false;
+	bytes = aligned * (count - 1) + stride;
+	if (glf_blocks.ring.size < bytes)
+	{
+		GLB_Free (&glf_blocks.ring);
+		if (!GLB_TryCreateStream (&glf_blocks.ring, GLC_UNIFORM_BUFFER, bytes * 2 > GLF_RING_BYTES ? bytes * 2 : GLF_RING_BYTES))
+			return false;
+	}
+	out = (byte *) GLB_StreamAlloc (&glf_blocks.ring, bytes, glf_offset_align, &offset);
+	if (!out)
+		return false;
+	for (i = 0; i < count; i++)
+		memcpy (out + (size_t) i * aligned, in + (size_t) i * stride, stride);
+	GLB_StreamCommit (&glf_blocks.ring);
+	glf_blocks.binding = binding;
+	glf_blocks.first_offset = offset;
+	glf_blocks.stride = stride;
+	glf_blocks.aligned_stride = aligned;
+	glf_blocks.count = count;
+	return true;
+}
+
+void GLF_UseBlock (int binding, int index)
+{
+	if (binding != glf_blocks.binding || index < 0 || index >= glf_blocks.count)
+		return;
+	qglBindBufferRange (GLC_UNIFORM_BUFFER, binding, glf_blocks.ring.id,
+		glf_blocks.first_offset + index * glf_blocks.aligned_stride, glf_blocks.stride);
 }

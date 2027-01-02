@@ -22,6 +22,7 @@ See the GNU General Public License for more details.
 
 static unsigned	glt_read, glt_draw;		// the framebuffers bound for reading and for drawing; 0 is the window
 static glbuf_t	glt_screen;				// the full-screen vertices, made at the first draw
+static unsigned	glt_empty_depth;		// GLT_EmptyDepth's texture, 0 until made
 
 /*
  * The full-screen vertices: clip-space x, y, then s, t, for the corners bottom left, bottom right, top right, top left,
@@ -40,29 +41,46 @@ static const glvformat_t glt_screen_format = {
 	glt_screen_attrs, sizeof (glt_screen_attrs) / sizeof (glt_screen_attrs[0]), sizeof (glt_screen_verts[0])
 };
 
-// Makes t's texture, its pixels not set. Texture unit 0 is left active and holds the texture it held before.
-static void GLT_MakeTexture (gltarget_t *t, GLenum internal_format, GLenum filter)
+// Makes a texture clamped to its edges; a depth texture is read with a comparison (less or equal). Texture unit 0 is
+// left active and holds the texture it held before.
+static unsigned GLT_MakeTexture (int width, int height, GLenum internal_format, GLenum filter, const void *pixels)
 {
-	GLenum	type = internal_format == GLC_RGBA16F ? GLC_HALF_FLOAT : GL_UNSIGNED_BYTE;
-	GLint	before = 0;
+	GLenum		format = GL_RGBA, type = GL_UNSIGNED_BYTE;
+	GLint		before = 0;
+	unsigned	texture = 0;
 
+	if (internal_format == GLC_DEPTH_COMPONENT24)
+	{
+		format = GL_DEPTH_COMPONENT;
+		type = GL_UNSIGNED_INT;
+	}
+	else if (internal_format == GLC_RGBA16F)
+		type = GLC_HALF_FLOAT;
 	GL_SelectUnit0 ();
 	qglGetIntegerv (GL_TEXTURE_BINDING_2D, &before);
-	qglGenTextures (1, &t->texture);
-	GL_BindUnit (0, (int) t->texture);
-	qglTexImage2D (GL_TEXTURE_2D, 0, internal_format, t->width, t->height, 0, GL_RGBA, type, NULL);
+	qglGenTextures (1, &texture);
+	GL_BindUnit (0, (int) texture);
+	qglTexImage2D (GL_TEXTURE_2D, 0, internal_format, width, height, 0, format, type, pixels);
 	qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
 	qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
 	qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GLC_CLAMP_TO_EDGE);
 	qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GLC_CLAMP_TO_EDGE);
+	if (format == GL_DEPTH_COMPONENT)
+	{
+		qglTexParameteri (GL_TEXTURE_2D, GLC_TEXTURE_COMPARE_MODE, GLC_COMPARE_REF_TO_TEXTURE);
+		qglTexParameteri (GL_TEXTURE_2D, GLC_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
+	}
 	GL_BindUnit (0, before);
+	return texture;
 }
 
-// t need not be zeroed. A target already made in t is not freed: free it first.
+// t need not be zeroed. A target already made in t is not freed: free it first. A depth target has no colour buffer:
+// it is bound for reading too while it is made, so that its read buffer is the one set.
 qboolean GLT_Make (gltarget_t *t, int width, int height, GLenum internal_format, GLenum filter)
 {
-	unsigned	draw = glt_draw;
-	qboolean	complete;
+	unsigned	read = glt_read, draw = glt_draw;
+	qboolean	depth = internal_format == GLC_DEPTH_COMPONENT24, complete;
+	GLenum		which = depth ? GLC_FRAMEBUFFER : GLC_DRAW_FRAMEBUFFER;
 
 	memset (t, 0, sizeof (*t));
 	if (width < 1 || height < 1)
@@ -70,11 +88,17 @@ qboolean GLT_Make (gltarget_t *t, int width, int height, GLenum internal_format,
 	GLC_ClearErrors ();			// an earlier error must not be taken for this one
 	t->width = width;
 	t->height = height;
-	GLT_MakeTexture (t, internal_format, filter);
+	t->texture = GLT_MakeTexture (width, height, internal_format, filter, NULL);
 	qglGenFramebuffers (1, &t->fbo);
-	GLT_Bind (GLC_DRAW_FRAMEBUFFER, t->fbo);
-	qglFramebufferTexture2D (GLC_DRAW_FRAMEBUFFER, GLC_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t->texture, 0);
-	complete = qglCheckFramebufferStatus (GLC_DRAW_FRAMEBUFFER) == GLC_FRAMEBUFFER_COMPLETE;
+	GLT_Bind (which, t->fbo);
+	qglFramebufferTexture2D (which, depth ? GLC_DEPTH_ATTACHMENT : GLC_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t->texture, 0);
+	if (depth)
+	{
+		qglDrawBuffer (GL_NONE);
+		qglReadBuffer (GL_NONE);
+	}
+	complete = qglCheckFramebufferStatus (which) == GLC_FRAMEBUFFER_COMPLETE;
+	GLT_Bind (GLC_READ_FRAMEBUFFER, read);
 	GLT_Bind (GLC_DRAW_FRAMEBUFFER, draw);
 	if (qglGetError () == GL_NO_ERROR && complete)
 		return true;
@@ -163,6 +187,49 @@ void GLT_DrawFullScreen (void)
 void GLT_Shutdown (void)
 {
 	GLB_Free (&glt_screen);
+	if (glt_empty_depth)
+		GL_DeleteTexture ((int) glt_empty_depth);
+	glt_empty_depth = 0;
 	qglBindFramebuffer (GLC_FRAMEBUFFER, 0);
 	glt_read = glt_draw = 0;
+}
+
+qboolean GLT_MakeDepth (gltarget_t *t, int width, int height)
+{
+	return GLT_Make (t, width, height, GLC_DEPTH_COMPONENT24, GL_LINEAR);
+}
+
+// Clears the whole depth buffer, whatever the scissor and the depth mask were, and puts both back.
+void GLT_ClearDepth (void)
+{
+	GLboolean	mask = GL_TRUE;
+	qboolean	scissor = qglIsEnabled (GL_SCISSOR_TEST) != GL_FALSE;
+
+	GLQ_Flush ();
+	qglGetBooleanv (GL_DEPTH_WRITEMASK, &mask);
+	qglDisable (GL_SCISSOR_TEST);
+	qglDepthMask (GL_TRUE);
+	qglClearDepth (1.0);
+	qglClear (GL_DEPTH_BUFFER_BIT);
+	qglDepthMask (mask);
+	if (scissor)
+		qglEnable (GL_SCISSOR_TEST);
+}
+
+unsigned GLT_EmptyDepth (void)
+{
+	static const unsigned	farthest = 0xFFFFFFFFu;
+
+	if (!glt_empty_depth)
+	{
+		GLC_ClearErrors ();
+		glt_empty_depth = GLT_MakeTexture (1, 1, GLC_DEPTH_COMPONENT24, GL_LINEAR, &farthest);
+		if (qglGetError () != GL_NO_ERROR)
+		{
+			GL_DeleteTexture ((int) glt_empty_depth);
+			glt_empty_depth = 0;
+			GLC_ClearErrors ();
+		}
+	}
+	return glt_empty_depth;
 }

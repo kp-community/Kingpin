@@ -38,16 +38,20 @@ See the GNU General Public License for more details.
  *    multiplicative, hue-preserving rescale above 255). A second style variant adds a texture's .props;
  *  - the sky's window reflection over a face, in the position form of the variant that drew the face;
  *  - the white triangle outlines of gl_showtris;
- *  - the sky box: its texture alone, unfogged.
+ *  - the sky box: its texture alone, unfogged;
+ *  - the scene lights' pass over a face a page or style variant drew: one light program for each of the four, with
+ *    that variant's colour and position, built with the shadow cells' depth program at the first frame that has lights.
  *
  * Warped faces, the sky box and the reflections' texture coordinates are written each frame into one stream (rw_frame).
  */
 #define R_LOG_AREA	LA_MAP		// this file's prints are in this log area (R_Printf, gl_local.h)
 #include <float.h>
 #include <limits.h>
+#include <stdint.h>
 
 #include "gl_local.h"
 #include "gl_core.h"
+#include "gl_glstate.h"
 #include "ref_shaders.h"
 #include "gl_prof.h"
 #include "gl_rwround.h"
@@ -95,8 +99,15 @@ typedef enum {
 	RW_PROG_REFLECT_STYLES,		// the same over a style variant's face
 	RW_PROG_OUTLINE,			// gl_showtris: the triangles' outlines in white
 	RW_PROG_SKY,				// the sky box: its texture alone, unfogged
+	RW_PROG_LIGHT_PAGE,			// the scene's lights over a face the page variant drew
+	RW_PROG_LIGHT_PAGE_ONLY,	// the same over the page-only variant's
+	RW_PROG_LIGHT_STYLES,		// the same over the style variant's
+	RW_PROG_LIGHT_PROPS,		// the same over the .props variant's
+	RW_PROG_DEPTH,				// a shadow cell's depth
 	RW_PROGS
 } rwprog_t;
+
+#define RW_BASE_PROGS	RW_PROG_LIGHT_PAGE		// the rows built at the start; the rest are built at the first lit frame
 
 // how the page variants apply the lightmap page (u_page_mode)
 typedef enum {
@@ -178,6 +189,14 @@ static int			rw_maxbuckets;		// the buckets of a set: one for each surface the b
 static unsigned		rw_hashshift, rw_hashmask;	// the sets' hash tables: 32 - the bits of a slot number, and the slots - 1
 static int			wl_on;				// the style buckets collect this traversal
 
+// whether the light and depth programs are built
+typedef enum { RW_LIGHTS_UNTRIED, RW_LIGHTS_READY, RW_LIGHTS_FAILED } rwlightstate_t;
+
+static const rlframe_t	*rw_light_frame;	// the frame's prepared lights the draws add; NULL: none
+static rwlightstate_t	rw_light_programs;	// RW_LightPrograms' answer, once it has tried
+static float			(*rw_surface_boxes)[6];	// each surface's box from its vertices, mins then maxs; NULL: none made
+static int				rw_num_boxes;
+
 typedef struct
 {
 	GLenum		func;					// GL_GREATER or GL_GEQUAL; 0: none
@@ -193,6 +212,7 @@ typedef struct
 	rwpagemode_t	page_mode;
 	float			colour[4];		// u_colour, each part 0..1
 	rw_alphatest_t	alpha;
+	qboolean		blended;		// the face is drawn blended: its light pass adds light times the face's alpha
 } rwpagedraw_t;
 
 // a surface drawn at the end of the traversal (RW_Defer)
@@ -248,46 +268,68 @@ static const glvformat_t rw_frame_format = { rw_frame_attrs, 2, (int)sizeof (rwf
 
 static const struct
 {
-	const char	*name, *vs, *fs, *defines;
+	const char	*name, *vs[3], *fs[5], *defines;	// the stages' source parts, NULL after the last
 } rw_progtext[RW_PROGS] = {
-	{ "world", glsl_world_page_vert, glsl_world_page_frag, "" },
-	{ "world_lmonly", glsl_world_page_vert, glsl_world_page_frag, "#define WL_PAGE_ONLY 1\n" },
-	{ "world_flat", glsl_world_page_vert, glsl_world_flat_frag, "" },
-	{ "world_styles", glsl_world_styles_vert, glsl_world_styles_frag, "" },
-	{ "world_props", glsl_world_styles_vert, glsl_world_styles_frag, "#define WL_PROPS 1\n" },
-	{ "world_reflect", glsl_world_reflect_vert, glsl_world_reflect_frag, "" },
-	{ "world_reflect_styles", glsl_world_reflect_vert, glsl_world_reflect_frag, "#define OVER_STYLES 1\n" },
-	{ "world_outline", glsl_world_page_vert, glsl_world_outline_frag, "" },
-	{ "world_sky", glsl_world_page_vert, glsl_world_sky_frag, "" },
+	{ "world", { glsl_world_page_place_vert, glsl_world_page_vert },
+		{ glsl_world_page_color_frag, glsl_world_page_frag }, "" },
+	{ "world_lmonly", { glsl_world_page_place_vert, glsl_world_page_vert },
+		{ glsl_world_page_color_frag, glsl_world_page_frag }, "#define WL_PAGE_ONLY 1\n" },
+	{ "world_flat", { glsl_world_page_place_vert, glsl_world_page_vert }, { glsl_world_flat_frag }, "" },
+	{ "world_styles", { glsl_world_styles_place_vert, glsl_world_styles_vert },
+		{ glsl_world_styles_color_frag, glsl_world_styles_frag }, "" },
+	{ "world_props", { glsl_world_styles_place_vert, glsl_world_styles_vert },
+		{ glsl_world_styles_color_frag, glsl_world_styles_frag }, "#define WL_PROPS 1\n" },
+	{ "world_reflect", { glsl_world_reflect_vert }, { glsl_world_reflect_frag }, "" },
+	{ "world_reflect_styles", { glsl_world_reflect_vert }, { glsl_world_reflect_frag }, "#define OVER_STYLES 1\n" },
+	{ "world_outline", { glsl_world_page_place_vert, glsl_world_page_vert }, { glsl_world_outline_frag }, "" },
+	{ "world_sky", { glsl_world_page_place_vert, glsl_world_page_vert }, { glsl_world_sky_frag }, "" },
+	{ "world_light", { glsl_world_page_place_vert, glsl_world_light_vert },
+		{ glsl_world_page_color_frag, glsl_scene_lights_frag, glsl_world_light_form_fixed_frag, glsl_world_light_frag }, "" },
+	{ "world_light_lmonly", { glsl_world_page_place_vert, glsl_world_light_vert },
+		{ glsl_world_page_color_frag, glsl_scene_lights_frag, glsl_world_light_form_fixed_frag, glsl_world_light_frag },
+		"#define WL_PAGE_ONLY 1\n" },
+	{ "world_light_styles", { glsl_world_styles_place_vert, glsl_world_light_vert },
+		{ glsl_world_styles_color_frag, glsl_scene_lights_frag, glsl_world_light_form_styles_frag, glsl_world_light_frag }, "" },
+	{ "world_light_props", { glsl_world_styles_place_vert, glsl_world_light_vert },
+		{ glsl_world_styles_color_frag, glsl_scene_lights_frag, glsl_world_light_form_styles_frag, glsl_world_light_frag },
+		"#define WL_PROPS 1\n" },
+	{ "world_depth", { glsl_world_depth_vert }, { glsl_world_depth_frag }, "" },
 };
 
-// builds every variant; a driver that cannot build one cannot draw the world, so the renderer does not start
+// builds row i and finds its uniforms; false when the driver cannot build it
+static qboolean RW_BuildVariant (int i)
+{
+	char		defines[128];
+	rwvariant_t	*v = &rw_var[i];
+
+	Com_sprintf (defines, sizeof (defines), "#define MAX_DLIGHTS %d\n%s", MAX_DLIGHTS, rw_progtext[i].defines);
+	if (!GLP_Build330Parts (&v->prog, rw_progtext[i].name, rw_progtext[i].vs, rw_progtext[i].fs, defines))
+		return false;
+	v->colour = GLP_Uniform (&v->prog, "u_colour");
+	v->page_mode = GLP_Uniform (&v->prog, "u_page_mode");
+	v->page_has_alpha = GLP_Uniform (&v->prog, "u_page_has_alpha");
+	v->strength = GLP_Uniform (&v->prog, "u_strength");
+	v->ls = GLP_Uniform (&v->prog, "u_ls");
+	v->dl = GLP_Uniform (&v->prog, "u_dl");
+	v->dc = GLP_Uniform (&v->prog, "u_dc");
+	v->rgb = GLP_Uniform (&v->prog, "u_prgb");
+	v->env = GLP_Uniform (&v->prog, "u_penv");
+	v->eye = GLP_Uniform (&v->prog, "u_eye");
+	v->uniform_frame = -1;
+	v->uniform_ent = NULL;
+	return true;
+}
+
+// builds the variants the world is drawn with; a driver that cannot build one cannot draw the world, so the renderer
+// does not start
 void RW_InitPrograms (void)
 {
-	char	defines[128];
 	int		i;
 
-	for (i = 0; i < RW_PROGS; i++)
-	{
-		rwvariant_t	*v = &rw_var[i];
-
-		Com_sprintf (defines, sizeof (defines), "#define MAX_DLIGHTS %d\n%s", MAX_DLIGHTS, rw_progtext[i].defines);
-		if (!GLP_Build330 (&v->prog, rw_progtext[i].name, rw_progtext[i].vs, rw_progtext[i].fs, defines))
+	for (i = 0; i < RW_BASE_PROGS; i++)
+		if (!RW_BuildVariant (i))
 			ri.Sys_Error (ERR_FATAL, "The OpenGL driver could not build the renderer's program %s. "
 				"The driver's message is in the console log.", rw_progtext[i].name);
-		v->colour = GLP_Uniform (&v->prog, "u_colour");
-		v->page_mode = GLP_Uniform (&v->prog, "u_page_mode");
-		v->page_has_alpha = GLP_Uniform (&v->prog, "u_page_has_alpha");
-		v->strength = GLP_Uniform (&v->prog, "u_strength");
-		v->ls = GLP_Uniform (&v->prog, "u_ls");
-		v->dl = GLP_Uniform (&v->prog, "u_dl");
-		v->dc = GLP_Uniform (&v->prog, "u_dc");
-		v->rgb = GLP_Uniform (&v->prog, "u_prgb");
-		v->env = GLP_Uniform (&v->prog, "u_penv");
-		v->eye = GLP_Uniform (&v->prog, "u_eye");
-		v->uniform_frame = -1;
-		v->uniform_ent = NULL;
-	}
 }
 
 /* ==================================================================================================================== */
@@ -313,6 +355,19 @@ static qboolean RW_Batchable (const msurface_t *s)
 	return !p->chain && !p->next && p->numverts >= 3;
 }
 
+// the style variants' rows and their light rows upload the style table and the dynamic lights again at their next draw
+static void RW_ForgetStyleUniforms (void)
+{
+	static const rwprog_t	rows[] = { RW_PROG_STYLES, RW_PROG_PROPS, RW_PROG_LIGHT_STYLES, RW_PROG_LIGHT_PROPS };
+	int		i;
+
+	for (i = 0; i < (int)(sizeof (rows) / sizeof (rows[0])); i++)
+	{
+		rw_var[rows[i]].uniform_frame = -1;
+		rw_var[rows[i]].uniform_ent = NULL;
+	}
+}
+
 static void WL_Free (void)
 {
 	int		i;
@@ -324,8 +379,7 @@ static void WL_Free (void)
 	wl_npages = 0;
 	wl_nbsppages = 0;
 	wl_ready = 0;
-	rw_var[RW_PROG_STYLES].uniform_frame = rw_var[RW_PROG_PROPS].uniform_frame = -1;
-	rw_var[RW_PROG_STYLES].uniform_ent = rw_var[RW_PROG_PROPS].uniform_ent = NULL;
+	RW_ForgetStyleUniforms ();
 }
 
 // a table or stream of the map is too small for what a frame asks of it: logged once per map; what did not fit is
@@ -394,6 +448,10 @@ void RW_Free (void)
 	rw_round.cells = NULL;
 	free (rw_page_frame);
 	rw_page_frame = NULL;
+	free (rw_surface_boxes);
+	rw_surface_boxes = NULL;
+	rw_num_boxes = 0;
+	rw_light_frame = NULL;
 	WL_Free ();
 	RW_FreeSets ();
 	rw_surfaces = NULL;
@@ -429,6 +487,7 @@ void RW_Shutdown (void)
 	rw_maxruns = 0;
 	for (i = 0; i < RW_PROGS; i++)
 		GLP_Free (&rw_var[i].prog);
+	rw_light_programs = RW_LIGHTS_UNTRIED;
 }
 
 /* ====================================================================================================================
@@ -847,6 +906,45 @@ static void RW_PrepareRounds (const model_t *m, int count)
 	RWR_Start (&rw_round, rw_cells, pagew, pageh);
 }
 
+// surf's box from the vertices of its polygons, mins then maxs; empty for a surface with none
+static void RW_SurfaceBox (const msurface_t *surf, float *box)
+{
+	const glpoly_t	*p;
+	int				v, axis;
+
+	for (axis = 0; axis < 3; axis++)
+	{
+		box[axis] = FLT_MAX;
+		box[3 + axis] = -FLT_MAX;
+	}
+	for (p = surf->polys; p; p = p->chain)
+		for (v = 0; v < p->numverts; v++)
+			for (axis = 0; axis < 3; axis++)
+			{
+				box[axis] = p->verts[v][axis] < box[axis] ? p->verts[v][axis] : box[axis];
+				box[3 + axis] = p->verts[v][axis] > box[3 + axis] ? p->verts[v][axis] : box[3 + axis];
+			}
+}
+
+// each of m's count surfaces' box, for the light passes to leave out the surfaces no light reaches; without memory for
+// them every surface counts as reached
+static void RW_SurfaceBoxes (const model_t *m, int count)
+{
+	int		i;
+
+	if (count <= 0 || (size_t)count > SIZE_MAX / sizeof (*rw_surface_boxes))
+		return;
+	rw_surface_boxes = (float (*)[6])malloc ((size_t)count * sizeof (*rw_surface_boxes));
+	if (!rw_surface_boxes)
+	{
+		RLOG (LA_MAP, LL_WARN, "world.surfaceboxes.none", "map=%s", KPLOG_RQ (m->name));
+		return;
+	}
+	rw_num_boxes = count;
+	for (i = 0; i < count; i++)
+		RW_SurfaceBox (&m->surfaces[i], rw_surface_boxes[i]);
+}
+
 // room in the run arrays for count runs: RW_Build asks for the map's batchable surfaces and the most pieces of a
 // warped surface, RW_BucketRuns for a frame's items. They only grow, and RW_Shutdown frees them
 static void RW_RunRoom (int count)
@@ -906,6 +1004,7 @@ void RW_Build (model_t *m)
 	rw_maxdeferred = count;
 	RW_PrepareRounds (m, count);
 	batchable = RW_FillBuffers (m, count, total, &bucket_verts);
+	RW_SurfaceBoxes (m, count);
 	RW_RunRoom (batchable);
 	GLV_BindBuffer (GLC_ARRAY_BUFFER, 0);
 	GLV_BindBuffer (GLC_ELEMENT_ARRAY_BUFFER, 0);
@@ -1225,26 +1324,35 @@ static unsigned *RW_Indices (int bytes, int *off)
 	return idx;
 }
 
-// bucket's surfaces as runs for GLV_MultiDraw, a run a surface in the bucket's order, held until the run arrays are
-// filled again. A run fits rw_polys and rw_fans alike: a surface's triangles start at the same slot in both
-static glvruns_t RW_BucketRuns (const rw_set_t *S, const rw_bucket_t *bucket)
+// run n of the run arrays is surf's triangles. A run fits rw_polys and rw_fans alike: a surface's triangles start at
+// the same slot in both
+static void RW_SetRun (int n, const msurface_t *surf)
+{
+	rw_run_counts[n] = RW_IndexCount (surf);
+	rw_run_offsets[n] = (const void *)((size_t)surf->vbo_first * RW_POLY_SLOTS * sizeof (unsigned));
+}
+
+// the first n runs of the run arrays for GLV_MultiDraw, held until the arrays are filled again
+static glvruns_t RW_RunList (int n)
 {
 	glvruns_t	runs;
-	int			it, n = 0;
 
-	RW_RunRoom (S->nitems);
-	for (it = bucket->head; it >= 0; it = S->items[it].next, n++)
-	{
-		const msurface_t	*s = S->items[it].surf;
-
-		rw_run_counts[n] = RW_IndexCount (s);
-		rw_run_offsets[n] = (const void *)((size_t)s->vbo_first * RW_POLY_SLOTS * sizeof (unsigned));
-	}
 	runs.counts = rw_run_counts;
 	runs.offsets = rw_run_offsets;
 	runs.firsts = NULL;
 	runs.num_runs = n;
 	return runs;
+}
+
+// bucket's surfaces as runs, a run a surface in the bucket's order
+static glvruns_t RW_BucketRuns (const rw_set_t *S, const rw_bucket_t *bucket)
+{
+	int		it, n = 0;
+
+	RW_RunRoom (S->nitems);
+	for (it = bucket->head; it >= 0; it = S->items[it].next, n++)
+		RW_SetRun (n, S->items[it].surf);
+	return RW_RunList (n);
 }
 
 // a warped surface's pieces as runs for GLV_MultiDraw, a fan a piece in the next list's order, numbered from the
@@ -1294,29 +1402,37 @@ static void RW_BindBucket (const rw_bucket_t *b, rwprog_t prog)
 		GL_BindUnit (1 + slot, WL_SLOTTEX (b->lmtex, slot));
 }
 
-// draws the set's buckets with the bound variant prog, one draw call each: from rw_polys for a set in polygon order,
-// else from rw_fans
+// draws the bucket's runs in one call with row's program: prog's own row, or its light row. The textures and streams
+// are prog's; the indices come from rw_polys for a set in polygon order, else from rw_fans
+static void RW_DrawBucket (const rw_set_t *S, const rw_bucket_t *bucket, rwprog_t prog, rwprog_t row, const glvruns_t *runs)
+{
+	rwvariant_t		*v = &rw_var[row];
+	const glbuf_t	*index_buffer = S->polygon_order ? &rw_polys : &rw_fans;
+	qboolean		tested = false;
+
+	RW_BindBucket (bucket, prog);
+	if (prog == RW_PROG_PROPS)
+		tested = WL_BucketProps (v, bucket->wm);
+	GLV_SetStream (&rw_format, &rw_vbo, 0);
+	if (prog != RW_PROG_PAGE)
+		GLV_SetStream (&rw_light_format, &rw_lights, 0);
+	GLV_MultiDraw (GL_TRIANGLES, GL_UNSIGNED_INT, index_buffer, runs);
+	if (row == prog)
+		PROF_COUNT (PROFC_WORLD_DRAWS, 1);
+	if (tested)
+		GLE_AlphaTest (&v->prog, 0, 0);
+}
+
+// draws the set's buckets with the bound variant prog, one draw call each
 static void RW_DrawSet (const rw_set_t *S, rwprog_t prog)
 {
-	rwvariant_t		*v = &rw_var[prog];
-	const glbuf_t	*index_buffer = S->polygon_order ? &rw_polys : &rw_fans;
-	int				b;
+	int		b;
 
 	for (b = 0; b < S->nbuckets; b++)
 	{
 		glvruns_t	runs = RW_BucketRuns (S, &S->buckets[b]);
-		qboolean	tested = false;
 
-		RW_BindBucket (&S->buckets[b], prog);
-		if (prog == RW_PROG_PROPS)
-			tested = WL_BucketProps (v, S->buckets[b].wm);
-		GLV_SetStream (&rw_format, &rw_vbo, 0);
-		if (prog != RW_PROG_PAGE)
-			GLV_SetStream (&rw_light_format, &rw_lights, 0);
-		GLV_MultiDraw (GL_TRIANGLES, GL_UNSIGNED_INT, index_buffer, &runs);
-		PROF_COUNT (PROFC_WORLD_DRAWS, 1);
-		if (tested)
-			GLE_AlphaTest (&v->prog, 0, 0);
+		RW_DrawBucket (S, &S->buckets[b], prog, prog, &runs);
 	}
 }
 
@@ -1381,14 +1497,124 @@ static rwpagemode_t RW_PageMode (rwprog_t prog)
 	return RW_PAGE_TEXENV;
 }
 
-// draws a set's buckets with the variant prog; the page variant's colour is white, so a texture is drawn as it is
-static void RW_DrawBuckets (rw_set_t *S, rwprog_t prog)
+/* ---- the scene's lights on the world ---- */
+
+// whether ent is a brush model of the map
+static qboolean RW_IsBrushEntity (const entity_t *ent)
+{
+	return ent->model && !(ent->flags & RF_BEAM) && ent->model->type == mod_brush;
+}
+
+// the light program that lights what the variant prog draws; RW_PROGS for a variant no light reaches
+static rwprog_t RW_LightRow (rwprog_t prog)
+{
+	switch (prog)
+	{
+	case RW_PROG_PAGE:		return RW_PROG_LIGHT_PAGE;
+	case RW_PROG_PAGE_ONLY:	return RW_PROG_LIGHT_PAGE_ONLY;
+	case RW_PROG_STYLES:	return RW_PROG_LIGHT_STYLES;
+	case RW_PROG_PROPS:		return RW_PROG_LIGHT_PROPS;
+	default:				return RW_PROGS;
+	}
+}
+
+// builds the light and depth programs; false when the driver cannot build one (GLP has printed which)
+static qboolean RW_BuildLightRows (void)
+{
+	int		i;
+
+	for (i = RW_BASE_PROGS; i < RW_PROGS; i++)
+		if (!RW_BuildVariant (i))
+			return false;
+	return true;
+}
+
+// whether the light and depth programs are built, all together at the first lit frame; false from then on when the
+// driver cannot build one
+static qboolean RW_LightPrograms (void)
+{
+	int		i;
+
+	if (rw_light_programs != RW_LIGHTS_UNTRIED)
+		return rw_light_programs == RW_LIGHTS_READY;
+	if (RW_BuildLightRows ())
+		rw_light_programs = RW_LIGHTS_READY;
+	else
+	{
+		rw_light_programs = RW_LIGHTS_FAILED;
+		for (i = RW_BASE_PROGS; i < RW_PROGS; i++)
+			GLP_Free (&rw_var[i].prog);
+	}
+	return rw_light_programs == RW_LIGHTS_READY;
+}
+
+// binds pass index's block, and its atlas and cookies
+static void RW_LightPassBind (int index)
+{
+	const rlpass_t	*pass = &rw_light_frame->passes[index];
+
+	GLF_UseBlock (GLF_LIGHTS_BINDING, index);
+	GL_BindUnits (RL_FIRST_UNIT, pass->units, 1 + pass->num_cookies);
+}
+
+// whether the brush entity being drawn (none: the world) is within reach of the pass's lights
+static qboolean RW_EntityReached (const rlpass_t *pass)
+{
+	float	mins[3], maxs[3];
+
+	if (!r_dlight_ent)
+		return true;
+	R_BrushEntityBox (r_dlight_ent, mins, maxs);
+	return RL_BoxLit (pass, mins, maxs);
+}
+
+// whether surf faces one of the pass's lights; glass takes light from either side
+static qboolean RW_FacesLight (const rlpass_t *pass, const msurface_t *surf)
+{
+	const rlight_t	*light = rw_light_frame->lights + pass->first;
+	int				i;
+
+	if (surf->texinfo->flags & (SURF_TRANS33 | SURF_TRANS66))
+		return true;
+	for (i = 0; i < pass->count; i++, light++)
+		if (RL_SurfaceFaces (surf, light->origin))
+			return true;
+	return false;
+}
+
+// whether a light of the pass can light surf of the world: its box meets the pass's, and it faces a light. The
+// surfaces of a brush entity are in its own space: RW_EntityReached has tested the whole entity
+static qboolean RW_SurfaceReached (const rlpass_t *pass, const msurface_t *surf)
+{
+	ptrdiff_t	index = surf - rw_model->surfaces;
+
+	if (r_dlight_ent)
+		return true;
+	if (rw_surface_boxes && index >= 0 && index < rw_num_boxes
+		&& !RL_BoxLit (pass, rw_surface_boxes[index], rw_surface_boxes[index] + 3))
+		return false;
+	return RW_FacesLight (pass, surf);
+}
+
+// bucket's surfaces the pass reaches, as runs
+static glvruns_t RW_LightRuns (const rw_set_t *S, const rw_bucket_t *bucket, const rlpass_t *pass)
+{
+	int		it, n = 0;
+
+	RW_RunRoom (S->nitems);
+	for (it = bucket->head; it >= 0; it = S->items[it].next)
+		if (RW_SurfaceReached (pass, S->items[it].surf))
+			RW_SetRun (n++, S->items[it].surf);
+	return RW_RunList (n);
+}
+
+// binds row's program (prog's own row, or its light row) with what a set of prog needs: the page variant's white and
+// page mode, or the style variants' frame uniforms
+static void RW_UseSetProgram (rwprog_t prog, rwprog_t row)
 {
 	static const float	white[4] = { 1, 1, 1, 1 };
-	rwvariant_t			*v = &rw_var[prog];
+	rwvariant_t			*v = &rw_var[row];
 
-	if (!S->nbuckets)
-		return;
 	GLP_Use (&v->prog);
 	if (prog == RW_PROG_PAGE)
 	{
@@ -1397,7 +1623,52 @@ static void RW_DrawBuckets (rw_set_t *S, rwprog_t prog)
 	}
 	else
 		WL_FrameUniforms (v);
+}
+
+// S's buckets again with the light row, over the surfaces pass index reaches
+static void RW_DrawSetPass (const rw_set_t *S, rwprog_t prog, rwprog_t row, int index)
+{
+	const rlpass_t	*pass = &rw_light_frame->passes[index];
+	int				b;
+
+	RW_LightPassBind (index);
+	for (b = 0; b < S->nbuckets; b++)
+	{
+		glvruns_t	runs = RW_LightRuns (S, &S->buckets[b], pass);
+
+		if (runs.num_runs)
+			RW_DrawBucket (S, &S->buckets[b], prog, row, &runs);
+	}
+}
+
+// the scene's lights over the set's buckets just drawn with prog: each pass its buckets again, with the light row
+static void RW_DrawSetLights (const rw_set_t *S, rwprog_t prog)
+{
+	rwprog_t		row;
+	rlpassstate_t	saved;
+	int				i;
+
+	if (!rw_light_frame)
+		return;
+	row = RW_LightRow (prog);
+	if (row == RW_PROGS)
+		return;
+	RW_UseSetProgram (prog, row);
+	RL_PassStateBegin (&saved, false, GL_EQUAL);
+	for (i = 0; i < rw_light_frame->num_passes; i++)
+		if (RW_EntityReached (&rw_light_frame->passes[i]))
+			RW_DrawSetPass (S, prog, row, i);
+	RL_PassStateEnd (&saved);
+}
+
+// draws a set's buckets with the variant prog; the page variant's colour is white, so a texture is drawn as it is
+static void RW_DrawBuckets (rw_set_t *S, rwprog_t prog)
+{
+	if (!S->nbuckets)
+		return;
+	RW_UseSetProgram (prog, prog);
 	RW_DrawSet (S, prog);
+	RW_DrawSetLights (S, prog);
 }
 
 /* ---- the world's draws, called from gl_rsurf.c, gl_refl.c and gl_rovl.c ----------------------------------------- */
@@ -1436,6 +1707,38 @@ static void RW_EndPage (rwvariant_t *v, const rwpagedraw_t *draw)
 	RW_LegacyReset ();
 }
 
+// the scene's lights over surf just drawn as draw says: the face again for each pass that reaches it, with the light
+// row of its variant
+static void RW_DrawPageLights (const msurface_t *surf, const rwpagedraw_t *draw)
+{
+	rwpagedraw_t	light;
+	rlpassstate_t	saved;
+	rwvariant_t		*v = NULL;
+	int				i;
+
+	if (!rw_light_frame)
+		return;
+	light = *draw;
+	light.prog = RW_LightRow (draw->prog);
+	if (light.prog == RW_PROGS)
+		return;
+	RL_PassStateBegin (&saved, draw->blended, draw->blended ? R_FrameDepthFunc () : GL_EQUAL);
+	for (i = 0; i < rw_light_frame->num_passes; i++)
+	{
+		const rlpass_t	*pass = &rw_light_frame->passes[i];
+
+		if (!RW_EntityReached (pass) || !RW_SurfaceReached (pass, surf))
+			continue;
+		if (!v)
+			v = RW_BeginPage (&light);
+		RW_LightPassBind (i);
+		RW_DrawPolys (surf);
+	}
+	if (v && light.alpha.func)
+		GLE_AlphaTest (&v->prog, 0, 0);
+	RL_PassStateEnd (&saved);
+}
+
 // surf's triangles from the world's buffers as draw says; nothing for a surface they do not hold
 static void RW_DrawPage (const msurface_t *surf, const rwpagedraw_t *draw)
 {
@@ -1445,6 +1748,7 @@ static void RW_DrawPage (const msurface_t *surf, const rwpagedraw_t *draw)
 		return;
 	v = RW_BeginPage (draw);
 	RW_DrawPolys (surf);
+	RW_DrawPageLights (surf, draw);
 	RW_EndPage (v, draw);
 }
 
@@ -1453,7 +1757,8 @@ static void RW_DrawPage (const msurface_t *surf, const rwpagedraw_t *draw)
 void RW_DrawSurface (const msurface_t *surf, const image_t *image, qboolean page_only, float colour_alpha)
 {
 	rwprog_t		prog = page_only ? RW_PROG_PAGE_ONLY : RW_PROG_PAGE;
-	rwpagedraw_t	draw = { prog, RW_PageMode (prog), { 1, 1, 1, 1 }, { rw_alpha.func, rw_alpha.ref } };
+	rwpagedraw_t	draw = { prog, RW_PageMode (prog), { 1, 1, 1, 1 }, { rw_alpha.func, rw_alpha.ref },
+		(currententity->flags & RF_TRANSLUCENT) || (currententity->renderfx2 & RF2_SURF_ALPHA) };
 
 	if (!image->has_alpha)
 		draw.colour[3] = colour_alpha;
@@ -1484,6 +1789,7 @@ static void RW_FacePageDraw (const rwface_t *face, rwpagedraw_t *draw)
 		draw->colour[i] = RW_ClampColour (face->colour[i]);
 	draw->alpha.func = face->alpha_func;
 	draw->alpha.ref = face->alpha_ref;
+	draw->blended = true;
 }
 
 // surf from the world's buffers as face says
@@ -1805,4 +2111,116 @@ void RW_DrawReflection (const msurface_t *surf, const float *st, float strength)
 qboolean RW_DrawnByStyles (const msurface_t *surf)
 {
 	return r_framecount != 0 && surf->styles_frame == r_framecount;
+}
+
+// the frame's prepared lights the world's draws add from now on (NULL: none); false, with none, when the world's
+// light programs did not build
+qboolean RW_LightsUse (const rlframe_t *frame)
+{
+	rw_light_frame = NULL;
+	if (!frame || frame->num_passes <= 0)
+		return true;
+	if (!RW_LightPrograms ())
+		return false;
+	rw_light_frame = frame;
+	return true;
+}
+
+// whether surf is drawn into a shadow cell: a caster that is in the buffers and is not drawn blended
+static qboolean RW_CastsShadow (const msurface_t *surf)
+{
+	return surf->vbo_n > 0 && RL_SurfaceCasts (surf) && surf->texinfo->wmat->alpha != RMW_ALPHA_BLEND;
+}
+
+// a fence into the cell: drawn at once, with its texture (the frame of ent's animation) and its alpha test
+static void RW_DepthFence (const msurface_t *surf, entity_t *ent)
+{
+	const rm_wmat_t	*mat = surf->texinfo->wmat;
+	rwvariant_t		*v = &rw_var[RW_PROG_DEPTH];
+
+	GL_MBind (GL_TEXTURE0_SGIS, R_TextureAnimation (surf->texinfo, ent)->texnum);
+	GLE_AlphaTest (&v->prog, R_AlphaTestFunc (mat), mat->alpha_value);
+	RW_DrawPolys (surf);
+	GLE_AlphaTest (&v->prog, 0, 0);
+}
+
+// surf into the cell: a fence at once, any other as run n of the run arrays. Returns the next run's number
+static int RW_DepthSurface (const msurface_t *surf, entity_t *ent, int n)
+{
+	if (!RW_CastsShadow (surf))
+		return n;
+	if (R_IsFence (surf->texinfo))
+		RW_DepthFence (surf, ent);
+	else
+		RW_SetRun (n++, surf);
+	return n;
+}
+
+// the first n runs of the run arrays into the cell
+static void RW_DepthRuns (int n)
+{
+	glvruns_t	runs = RW_RunList (n);
+
+	GLV_SetStream (&rw_format, &rw_vbo, 0);
+	GLV_MultiDraw (GL_TRIANGLES, GL_UNSIGNED_INT, &rw_polys, &runs);
+}
+
+// the world's surfaces of the cell, in the space the model matrix holds
+static void RW_DepthWorld (msurface_t *const *surfs, int count)
+{
+	int		i, n = 0;
+
+	RW_RunRoom (count);
+	for (i = 0; i < count; i++)
+		n = RW_DepthSurface (surfs[i], &r_world_entity, n);
+	RW_DepthRuns (n);
+}
+
+// entry index of the frame's entity list, when it is a brush entity of the map: its surfaces at its place
+static void RW_DepthEntity (int index)
+{
+	entity_t	*ent;
+	model_t		*m;
+	int			i, n = 0;
+
+	if (index < 0 || index >= r_newrefdef.num_entities)
+		return;
+	ent = &r_newrefdef.entities[index];
+	m = ent->model;
+	if (!RW_IsBrushEntity (ent) || m->surfaces != rw_model->surfaces || m->firstmodelsurface < 0
+		|| m->nummodelsurfaces < 0 || m->nummodelsurfaces > rw_model->numsurfaces - m->firstmodelsurface)
+		return;
+	GLM_Push (GLM_MODEL);
+	R_RotateForBrushEntity (ent);
+	RW_RunRoom (m->nummodelsurfaces);
+	for (i = 0; i < m->nummodelsurfaces; i++)
+		n = RW_DepthSurface (&m->surfaces[m->firstmodelsurface + i], ent, n);
+	RW_DepthRuns (n);
+	GLM_Pop (GLM_MODEL);
+}
+
+// the cell's surfaces and brush entities, depth only, through the cell's matrices
+void RW_DrawLightDepth (const rlframe_t *frame, const rlcell_t *cell)
+{
+	int		i;
+
+	if (!rw_vbo.id || !RW_LightPrograms ())
+		return;
+	GLP_Use (&rw_var[RW_PROG_DEPTH].prog);
+	GLM_Push (GLM_MODEL);
+	GLM_Identity (GLM_MODEL);
+	RW_DepthWorld (frame->surfaces + cell->first_surface, cell->num_surfaces);
+	GLM_Pop (GLM_MODEL);
+	for (i = 0; i < cell->num_entities; i++)
+		RW_DepthEntity (frame->entities[cell->first_entity + i]);
+	RW_LegacyReset ();
+}
+
+// ent's box in the world; false for what casts no shadow here: anything but a brush entity, and a translucent one
+qboolean RW_EntityShadowBox (const entity_t *ent, float *mins, float *maxs)
+{
+	if (!RW_IsBrushEntity (ent) || (ent->flags & RF_TRANSLUCENT) || (ent->renderfx2 & (RF2_SURF_ALPHA | RF2_PASSALPHA)))
+		return false;
+	R_BrushEntityBox (ent, mins, maxs);
+	return true;
 }

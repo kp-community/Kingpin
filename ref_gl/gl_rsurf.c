@@ -384,7 +384,7 @@ static void R_DrawAlphaSurface (msurface_t *surf, float intensity);
 
 // the alpha function of a masked surface: GL_GEQUAL when a texture's .props gives the cutoff, else GL_GREATER (the
 // cutoff itself is the material's alpha_value: the .props value, or 0.6, or 0.03 with a transparent border)
-static GLenum R_AlphaTestFunc (const rm_wmat_t *mat)
+GLenum R_AlphaTestFunc (const rm_wmat_t *mat)
 {
 	return (mat->differs & RMW_D_ALPHA) ? GL_GEQUAL : GL_GREATER;
 }
@@ -669,7 +669,7 @@ void R_DrawAlphaSurfaces (void)
 }
 
 // a fence: a SURF_ALPHA texture whose alpha decides which of its texels are drawn
-static qboolean R_IsFence (const mtexinfo_t *ti)
+qboolean R_IsFence (const mtexinfo_t *ti)
 {
 	return (ti->flags & SURF_ALPHA) && ti->wmat->alpha == RMW_ALPHA_MASK;
 }
@@ -1117,32 +1117,36 @@ void R_DrawBrushModel (entity_t *e)
 	PROF_END (PROF_BRUSHMODEL);
 }
 
+// a brush entity's box in the world: its model's, or the cube its radius gives when it is rotated
+void R_BrushEntityBox (const entity_t *ent, float *mins, float *maxs)
+{
+	int		axis;
+
+	if (ent->angles[0] || ent->angles[1] || ent->angles[2])
+	{
+		for (axis = 0; axis < 3; axis++)
+		{
+			mins[axis] = ent->origin[axis] - ent->model->radius;
+			maxs[axis] = ent->origin[axis] + ent->model->radius;
+		}
+	}
+	else
+	{
+		VectorAdd (ent->origin, ent->model->mins, mins);
+		VectorAdd (ent->origin, ent->model->maxs, maxs);
+	}
+}
+
 static void R_DrawBrushModel_ (entity_t *ent)
 {
 	vec3_t		mins, maxs;
-	int			axis;
-	qboolean	rotated;
 
 	if (currentmodel->nummodelsurfaces == 0)
 		return;
 
 	currententity = ent;
 
-	// a rotated model is bounded by its radius around the origin
-	rotated = (ent->angles[0] || ent->angles[1] || ent->angles[2]);
-	if (rotated)
-	{
-		for (axis = 0; axis < 3; axis++)
-		{
-			mins[axis] = ent->origin[axis] - currentmodel->radius;
-			maxs[axis] = ent->origin[axis] + currentmodel->radius;
-		}
-	}
-	else
-	{
-		VectorAdd (ent->origin, currentmodel->mins, mins);
-		VectorAdd (ent->origin, currentmodel->maxs, maxs);
-	}
+	R_BrushEntityBox (ent, mins, maxs);
 
 	if (R_CullBox (mins, maxs))
 		return;
@@ -1355,6 +1359,14 @@ static void R_ApplyHideFaces (void)
 		R_Printf (PRINT_ALL, "r_hidefaces: %d faces hidden\n", n);
 }
 
+// the world as an entity for this view: its animation frame and the eye, before anything of the view is drawn
+void R_SetWorldEntity (void)
+{
+	memset (&r_world_entity, 0, sizeof (r_world_entity));
+	r_world_entity.frame = (int)(r_newrefdef.time * 2);
+	VectorCopy (r_newrefdef.vieworg, r_world_entity.origin);
+}
+
 /*
 =============
 R_DrawWorld
@@ -1369,9 +1381,6 @@ void R_DrawWorld (void)
 		return;
 
 	// currententity is the world while the world is drawn, and stays on it afterwards
-	memset (&r_world_entity, 0, sizeof (r_world_entity));
-	r_world_entity.frame = (int)(r_newrefdef.time * 2);
-	VectorCopy (r_newrefdef.vieworg, r_world_entity.origin);
 	currententity = &r_world_entity;
 
 	if (!r_drawworld->value)
