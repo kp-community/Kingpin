@@ -1124,7 +1124,7 @@ qboolean Cmd_LocalOnly (char *name)
 		// the protocol the client offers
 		"cl_kpnp",
 		// the master list and rcon (rcon sends the player's password)
-		"cl_master", "rcon"
+		"cl_master", "sv_master", "rcon"
 	};
 	int		i;
 
