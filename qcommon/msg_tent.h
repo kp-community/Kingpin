@@ -32,11 +32,9 @@ typedef struct
 	int		arg[5];			// its bytes and shorts, in message order
 } tent_t;
 
-// Reads one temporary entity from msg, from its type byte on, into te: the raw values the message holds, in the types the MSG_Read
-// functions return, and zero for every slot the type does not use. Returns false only for a type the table has no row for (a
-// negative one, from a message that ends before its type, included); then only the type byte was read. A direction index out
-// of range, or a message that ends before the direction, raises ERR_DROP as MSG_ReadDir does. A message that ends later gives -1
-// for each byte and short, -0.125 for each coordinate and -1.40625 for each angle that is missing, as the MSG_Read functions do.
+// Reads one temporary entity from msg, from its type byte on, into te, with zero in each slot the type does not use.
+// Returns false for a type with no row (only its byte is read), and for a direction that is outside the table or missing
+// (the fields before it are read). A message that ends later gives what the MSG_Read functions give past the end.
 qboolean MSG_ReadTEnt (sizebuf_t *msg, tent_t *te);
 
 // one muzzle flash (svc_muzzleflash, svc_muzzleflash2, svc_muzzleflash3) as the server sent it

@@ -457,7 +457,7 @@ static void test_read_refusals (void)
 	TEST_CASE ("a direction out of the table");
 	items[0] = num_item (MI_DIR, 200);
 	item_buffer (&sb, items, 1);
-	MSG_ReadDir (&sb, dir);
+	TEST_CHECK (!MSG_ReadDir (&sb, dir));
 	TEST_CHECK (stopped (&sb) && !dir[0] && !dir[1] && !dir[2]);
 
 	TEST_CASE ("an item the reader refuses (cut short or malformed)");

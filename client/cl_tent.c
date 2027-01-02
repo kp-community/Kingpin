@@ -1314,7 +1314,7 @@ void CL_ParseTEnt (void)
 	tent_t	te;
 
 	if (!MSG_ReadTEnt (&net_message, &te))
-		Com_Error (ERR_DROP, "CL_ParseTEnt: bad type");
+		Com_Error (ERR_DROP, "CL_ParseTEnt: bad type or direction");
 	CL_TEntEffect (&te);
 }
 
