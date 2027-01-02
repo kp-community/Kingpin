@@ -729,7 +729,7 @@ Cmd_FindCommand
 The command named name, ignoring case, or NULL.
 ============
 */
-static cmd_function_t *Cmd_FindCommand (const char *name)
+static cmd_function_t *Cmd_FindCommand (char *name)
 {
 	cmd_function_t	*cmd;
 
@@ -746,7 +746,7 @@ Cmd_FindAlias
 The alias named name, ignoring case, or NULL.
 ============
 */
-static cmdalias_t *Cmd_FindAlias (const char *name)
+static cmdalias_t *Cmd_FindAlias (char *name)
 {
 	cmdalias_t	*a;
 
