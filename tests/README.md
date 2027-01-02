@@ -479,13 +479,6 @@ face that takes its fine lightmap reports the fine lightmap's offset, `texturemi
 
 ## The translucent faces and the lightmap page formats
 
-`gen/lightsroom.py` makes `gen_lights`, the dim hall of the `lights` group (the scenes that show and check the scene lights, `SetLights`): a pillar, a
-fence, a glass pane, a floor patch with a second light style, a panel whose texture's `.props` asks for a highlight, and the brush entities `*1`
-(glass) and `*2` (opaque). Its baked light is low, so a scene light is what shows. `enter ()` registers it and ends with one frame that is not
-saved, because a map's first frame draws every face one at a time, a level apart in some pixels from the later ones: a scene's `same` pairs and
-`counts` use frame numbers one past the numbers in its docstring. `light_passes` and `light_cells` count the frame's scene light passes and
-shadow cells, and a pass is prepared for each light whose box is in view, not by its reach.
-
 `gen/glassroom.py` makes `gen_glass`, a room near the origin that the scenes look into along +x. On one plane it has a
 row of lit faces of the translucent chain that reflect the sky (a trans33 and a trans66 pane, a blended face, a fence
 with a transparent border and one whose `.props` sets its cutoff) and, below them, a row of opaque lit panels (four
@@ -499,6 +492,15 @@ trans33 pane, behind the fence and beside the panes: the window reflection must 
 restarted before each but the first) and `*2` translucent in front of the sky window: as it is, with a dynamic light,
 with light style 32 off, with `gl_lightmap 1` and with `gl_saturatelighting 1` (`*2` left out of both); format `A`,
 whose pages read black, also with `gl_lightmap 1` and `*2`, and format `I` with `gl_saturatelighting 1` and `*2`.
+
+## The scene lights' hall
+
+`gen/lightsroom.py` makes `gen_lights`, the dim hall of the `lights` group (the scenes that show and check the scene lights, `SetLights`): a pillar, a
+fence, a glass pane, a floor patch with a second light style, a panel whose texture's `.props` asks for a highlight, and the brush entities `*1`
+(glass) and `*2` (opaque). Its baked light is low, so a scene light is what shows. `enter ()` registers it and ends with one frame that is not
+saved, because a map's first frame draws every face one at a time, a level apart in some pixels from the later ones: a scene's `same` pairs and
+`counts` use frame numbers one past the numbers in its docstring. `light_passes` and `light_cells` count the frame's scene light passes and
+shadow cells, and a pass is prepared for each light whose box is in view, not by its reach.
 
 ## The headless test host
 

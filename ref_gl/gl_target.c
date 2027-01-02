@@ -24,11 +24,6 @@ static unsigned	glt_read, glt_draw;		// the framebuffers bound for reading and f
 static glbuf_t	glt_screen;				// the full-screen vertices, made at the first draw
 static unsigned	glt_empty_depth;		// GLT_EmptyDepth's texture, 0 until made
 
-#define GLT_DEPTH_COMPONENT24		0x81A6
-#define GLT_TEXTURE_COMPARE_MODE	0x884C
-#define GLT_TEXTURE_COMPARE_FUNC	0x884D
-#define GLT_COMPARE_REF_TO_TEXTURE	0x884E
-
 /*
  * The full-screen vertices: clip-space x, y, then s, t, for the corners bottom left, bottom right, top right, top left,
  * as the triangles (0,1,2) (0,2,3). The queue and GL_QUADS split a quad the same way, so the diagonal falls on the same
@@ -54,7 +49,7 @@ static unsigned GLT_MakeTexture (int width, int height, GLenum internal_format, 
 	GLint		before = 0;
 	unsigned	texture = 0;
 
-	if (internal_format == GLT_DEPTH_COMPONENT24)
+	if (internal_format == GLC_DEPTH_COMPONENT24)
 	{
 		format = GL_DEPTH_COMPONENT;
 		type = GL_UNSIGNED_INT;
@@ -72,8 +67,8 @@ static unsigned GLT_MakeTexture (int width, int height, GLenum internal_format, 
 	qglTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GLC_CLAMP_TO_EDGE);
 	if (format == GL_DEPTH_COMPONENT)
 	{
-		qglTexParameteri (GL_TEXTURE_2D, GLT_TEXTURE_COMPARE_MODE, GLT_COMPARE_REF_TO_TEXTURE);
-		qglTexParameteri (GL_TEXTURE_2D, GLT_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
+		qglTexParameteri (GL_TEXTURE_2D, GLC_TEXTURE_COMPARE_MODE, GLC_COMPARE_REF_TO_TEXTURE);
+		qglTexParameteri (GL_TEXTURE_2D, GLC_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
 	}
 	GL_BindUnit (0, before);
 	return texture;
@@ -84,7 +79,7 @@ static unsigned GLT_MakeTexture (int width, int height, GLenum internal_format, 
 qboolean GLT_Make (gltarget_t *t, int width, int height, GLenum internal_format, GLenum filter)
 {
 	unsigned	read = glt_read, draw = glt_draw;
-	qboolean	depth = internal_format == GLT_DEPTH_COMPONENT24, complete;
+	qboolean	depth = internal_format == GLC_DEPTH_COMPONENT24, complete;
 	GLenum		which = depth ? GLC_FRAMEBUFFER : GLC_DRAW_FRAMEBUFFER;
 
 	memset (t, 0, sizeof (*t));
@@ -201,7 +196,7 @@ void GLT_Shutdown (void)
 
 qboolean GLT_MakeDepth (gltarget_t *t, int width, int height)
 {
-	return GLT_Make (t, width, height, GLT_DEPTH_COMPONENT24, GL_LINEAR);
+	return GLT_Make (t, width, height, GLC_DEPTH_COMPONENT24, GL_LINEAR);
 }
 
 // Clears the whole depth buffer, whatever the scissor and the depth mask were, and puts both back.
@@ -228,7 +223,7 @@ unsigned GLT_EmptyDepth (void)
 	if (!glt_empty_depth)
 	{
 		GLC_ClearErrors ();
-		glt_empty_depth = GLT_MakeTexture (1, 1, GLT_DEPTH_COMPONENT24, GL_LINEAR, &farthest);
+		glt_empty_depth = GLT_MakeTexture (1, 1, GLC_DEPTH_COMPONENT24, GL_LINEAR, &farthest);
 		if (qglGetError () != GL_NO_ERROR)
 		{
 			GL_DeleteTexture ((int) glt_empty_depth);

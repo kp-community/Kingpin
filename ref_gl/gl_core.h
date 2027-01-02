@@ -71,6 +71,10 @@ typedef void (APIENTRY *glc_debugproc) (GLenum source, GLenum type, GLuint id, G
 #define GLC_DEPTH24_STENCIL8			0x88F0
 #define GLC_RGBA8						0x8058
 #define GLC_RGBA16F						0x881A
+#define GLC_DEPTH_COMPONENT24			0x81A6
+#define GLC_TEXTURE_COMPARE_MODE		0x884C
+#define GLC_TEXTURE_COMPARE_FUNC		0x884D
+#define GLC_COMPARE_REF_TO_TEXTURE		0x884E
 #define GLC_HALF_FLOAT					0x140B
 #define GLC_MAX_SAMPLES					0x8D57
 #define GLC_SAMPLES						0x80A9		// the samples a pixel of the bound framebuffer has
@@ -305,10 +309,9 @@ unsigned         GLF_Buffer (void);		// the block's buffer name, for the audit (
 #define GLF_LIGHTS_BINDING	1		// the scene's lights: the block KpLights (gl_rlightcore.h's rlblock_t)
 
 qboolean         GLF_SetBlocks (int binding, const void *data, int stride, int count);
-								// uploads count blocks of stride bytes for binding, each at an offset a range can be
-								// bound at. One set is held: it stays as uploaded until the next GLF_SetBlocks,
-								// whatever else is uploaded in between; false, with none to use, when they could not
-								// be uploaded
+								// uploads count blocks of stride bytes for binding, each where a range can be bound.
+								// The set stays until the next call, whatever else is uploaded; false, with no set,
+								// when it could not be uploaded
 void             GLF_UseBlock (int binding, int index);	// binds block index of the held set, when it was uploaded
 								// for binding; nothing for an index past its count
 
@@ -363,9 +366,9 @@ typedef struct {
 } gltarget_t;
 
 qboolean GLT_Make (gltarget_t *t, int width, int height, GLenum internal_format, GLenum filter);
-								// a texture clamped to its edges and its framebuffer: colour, or depth only for a
-								// 24-bit depth format; false, with nothing made and the GL error cleared, when GL
-								// refuses (the caller prints why). Texture unit 0 is left active, holding what it held
+								// a colour texture clamped to its edges, and its framebuffer; false, with nothing made and
+								// the GL error cleared, when GL refuses (the caller prints why). Texture unit 0 is left
+								// active, holding what it held
 qboolean GLT_MakeDepth (gltarget_t *t, int width, int height);
 								// a 24-bit depth texture read with a comparison (less or equal), linear and clamped, and
 								// its framebuffer with no colour buffer; false, with nothing made and the GL error

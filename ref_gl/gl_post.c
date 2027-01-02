@@ -474,6 +474,7 @@ static void POST_Emissive (GLuint src)
 {
 	GLenum	err;
 	GLboolean	dm = GL_TRUE;
+	glvtarget_t	target;
 	int		x0 = post.vx, y0 = post.vy;
 
 	if (post.emissive <= 0 || post.emis_failed || !POST_EmisMake ())
@@ -500,15 +501,17 @@ static void POST_Emissive (GLuint src)
 	qglEnable (GL_DEPTH_TEST);
 	qglDepthFunc (GL_LEQUAL);
 	qglDepthMask (GL_FALSE);
-	qglEnable (GL_POLYGON_OFFSET_FILL);
-	qglPolygonOffset (-1, -8);				// the half-size depth is the nearest texel's: the surface itself must pass
+	GLV_FrameTarget (&target);
+	target.offset_factor = -1;
+	target.offset_units = -8;				// the half-size depth is the nearest texel's: the surface itself must pass
+	GLV_SetTarget (&target);
 	qglEnable (GL_BLEND);
 	qglBlendFunc (GL_ONE, GL_ONE);
 	GLP_Use (&post.emis);
 	OVL_DrawEmissive (POST_EmisColor, POST_EmisPolygon);
 	POST_EmisDraw ();
 	qglDisable (GL_BLEND);
-	qglDisable (GL_POLYGON_OFFSET_FILL);
+	GLV_SetTarget (NULL);
 	qglDepthMask (dm);
 	qglDisable (GL_DEPTH_TEST);
 }

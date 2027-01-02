@@ -206,6 +206,7 @@ void GL_SelectTexture( GLenum texture )
 void GL_TexEnv( GLenum mode )
 {
 	static int lastmodes[GLP_TEXTURE_UNITS] = { -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1 };
+	_Static_assert (GLP_TEXTURE_UNITS == 16, "lastmodes' initializer has one -1 for each unit");
 
 	if ( mode != lastmodes[gl_state.currenttmu] )
 	{

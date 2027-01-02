@@ -1212,13 +1212,13 @@ static void R_Clear (void)
 		{
 			gldepthmin = 0;
 			gldepthmax = 0.49999;
-			qglDepthFunc (GL_LEQUAL);
+			qglDepthFunc (R_FrameDepthFunc ());
 		}
 		else
 		{
 			gldepthmin = 1;
 			gldepthmax = 0.5;
-			qglDepthFunc (GL_GEQUAL);
+			qglDepthFunc (R_FrameDepthFunc ());
 		}
 	}
 	else
@@ -1229,7 +1229,7 @@ static void R_Clear (void)
 			qglClear (GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
 		gldepthmin = 0;
 		gldepthmax = 1;
-		qglDepthFunc (GL_LEQUAL);
+		qglDepthFunc (R_FrameDepthFunc ());
 	}
 
 	GLV_SetTarget (NULL);
