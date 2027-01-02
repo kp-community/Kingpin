@@ -216,6 +216,26 @@ static void Host_NumLock_f (void)
 	host_numlock = atoi (Cmd_Argv (1));
 }
 
+static char	host_clipboard[MAXCMDLINE];		// the clipboard's text; empty when it holds nothing
+
+// host_clipboard TEXT...: the clipboard holds the words, joined by spaces, with each ' turned into " (a command
+// line cannot hold a " inside a quoted word); with no words it is empty
+static void Host_Clipboard_f (void)
+{
+	char	*c;
+	int		i, len = 0;
+
+	host_clipboard[0] = 0;
+	for (i = 1; i < Cmd_Argc () && len < (int)sizeof(host_clipboard) - 1; i++)
+	{
+		Com_sprintf (host_clipboard + len, (int)sizeof(host_clipboard) - len, "%s%s", i > 1 ? " " : "", Cmd_Argv (i));
+		len = (int)strlen (host_clipboard);
+	}
+	for (c = host_clipboard; *c; c++)
+		if (*c == '\'')
+			*c = '"';
+}
+
 // host_conline, host_chatline, host_keydest: what the typed lines hold, and where the keys go, written to the console
 static void Host_ConLine_f (void)
 {
@@ -423,6 +443,7 @@ void VID_Init (void)
 	Cmd_AddCommand ("host_charcode", Host_CharCode_f);
 	Cmd_AddCommand ("host_conhas", Host_ConHas_f);
 	Cmd_AddCommand ("host_lastevent", Host_LastEvent_f);
+	Cmd_AddCommand ("host_clipboard", Host_Clipboard_f);
 	Cmd_AddCommand ("host_conline", Host_ConLine_f);
 	Cmd_AddCommand ("host_chatline", Host_ChatLine_f);
 	Cmd_AddCommand ("host_keydest", Host_KeyDest_f);
@@ -508,7 +529,14 @@ void Sys_AppActivate (void)
 
 char *Sys_GetClipboardData (void)
 {
-	return NULL;
+	char	*copy;
+
+	if (!host_clipboard[0])
+		return NULL;
+	copy = malloc (strlen (host_clipboard) + 1);
+	if (copy)
+		strcpy (copy, host_clipboard);
+	return copy;
 }
 
 int Sys_NumLockOn (void)
