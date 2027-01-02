@@ -977,6 +977,7 @@ void CL_Disconnect (void)
 	KP_ScreenLayersClear (true);
 
 	Key_RestoreServerBindings ();
+	Key_ClearHeldLines ();
 
 	cls.connect_time = 0;
 
@@ -3038,6 +3039,9 @@ void CL_SendCommand (void)
 
 	// process console commands
 	Cbuf_Execute ();
+
+	// queue one console line held while the level loaded
+	Key_QueueHeldLine ();
 
 	// fix any cheating cvars
 	CL_FixCvarCheats ();
