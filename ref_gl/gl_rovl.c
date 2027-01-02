@@ -4384,8 +4384,8 @@ int OVL_AlphaSameDistance (int first, int n)
 }
 
 /*
-OVL_DrawAlpha: R_DrawAlphaSurfaces, for an overlay surface of the translucent group (sorted by OVL_AlphaSorted, drawn before the
-map's translucent faces of the view, without depth writes). 0 = not drawn here (the 1999 alpha draw takes it).
+OVL_DrawAlpha: called by R_DrawAlphaSurfaces for each surface of the translucent group. Draws an overlay water surface, without
+depth writes. Returns 0 when it leaves the surface to the 1999 alpha draw, as it always does in an OpenGL 3.3 core context.
 */
 int OVL_DrawAlpha (msurface_t *s)
 {
@@ -4396,7 +4396,7 @@ int OVL_DrawAlpha (msurface_t *s)
 	float			*v, color[4], flow[4] = { 0, 0, 0, 0 }, warp[4] = { 0, 0, 0, 0 }, cyc;
 	int				i, idx = (int)(s - ovl.surfs);
 
-	if (!ovl.active || ovl.model != r_worldmodel || idx < 0 || idx >= ovl.nsurfs || !ovl.mats[ovl.info[idx].mat].water || !OVL_WaterProgram ())
+	if (GLC_IsCoreProfile () || !ovl.active || ovl.model != r_worldmodel || idx < 0 || idx >= ovl.nsurfs || !ovl.mats[ovl.info[idx].mat].water || !OVL_WaterProgram ())
 		return 0;
 	om = &ovl.mats[ovl.info[idx].mat];
 	image = R_TextureAnimation (s->texinfo, &r_world_entity);
@@ -5025,8 +5025,8 @@ static ovl_relief_t *OVL_ReliefUse (ovl_relief_t **bound, int kind, int over_sty
 }
 
 /*
-OVL_DrawRelief: R_DrawWorld, after RW_Flush (every opaque world surface is in the frame). The frame's visible relief surfaces again,
-multiplied by the relief factor (and, for materials with relief.specular, the highlights added), with depth GL_EQUAL.
+OVL_DrawRelief: called by R_DrawWorld after RW_Flush. Draws the frame's visible relief surfaces a second time with depth GL_EQUAL,
+multiplied by the relief factor, and adds the highlights of relief.specular materials. Draws nothing in an OpenGL 3.3 core context.
 */
 void OVL_DrawRelief (void)
 {
@@ -5036,7 +5036,7 @@ void OVL_DrawRelief (void)
 	ovl_relief_t	*bound;
 
 	ovl.nrq = 0;
-	if (!n || !ovl.active || ovl.model != r_worldmodel || !r_overlay_relief || !r_overlay_relief->value || !OVL_ReliefProgram ())
+	if (!n || GLC_IsCoreProfile () || !ovl.active || ovl.model != r_worldmodel || !r_overlay_relief || !r_overlay_relief->value || !OVL_ReliefProgram ())
 		return;
 	detail = ovl_relief_ok[OVL_RELIEF_DETAIL] && r_overlay_detail && r_overlay_detail->value;
 	if (!ovl.rvbo.id && !OVL_ReliefBuffers ())
