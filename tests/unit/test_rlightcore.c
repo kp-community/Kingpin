@@ -612,6 +612,32 @@ static void check_grid (int cells, int across, int down)
 	free_scratch (&scratch);
 }
 
+// the grid of a frame of cells shadowed spots when an atlas of atlas_across by atlas_down cells was already made
+static void check_grid_with_atlas (int cells, int atlas_across, int atlas_down, int across, int down)
+{
+	rlight_t		lights[64];
+	rlprepare_t		in;
+	rlframe_t		out;
+	rlscratch_t		scratch;
+	int				i;
+
+	memset (&scratch, 0, sizeof (scratch));
+	memset (&in, 0, sizeof (in));
+	for (i = 0; i < cells; i++)
+		lights[i] = shadowed_spot_at ((float)i);
+	in.lights = lights;
+	in.num_lights = cells;
+	in.settings = settings_with (1, 64, 64);
+	in.atlas_across = atlas_across;
+	in.atlas_down = atlas_down;
+	TEST_CHECK (RL_Prepare (&in, &out, &scratch) == 1);
+	TEST_CHECK_ (out.cells_across == across && out.cells_down == down, "%d cells in a %d x %d atlas: %d x %d, want %d x %d", cells,
+		atlas_across, atlas_down, out.cells_across, out.cells_down, across, down);
+	for (i = 0; i < cells; i++)
+		TEST_CHECK_ (out.cells[i].x == (i % across) * 64 && out.cells[i].y == (i / across) * 64, "cell %d", i);
+	free_scratch (&scratch);
+}
+
 static void test_prepare_grid (void)
 {
 	check_grid (1, 1, 1);
@@ -620,6 +646,10 @@ static void test_prepare_grid (void)
 	check_grid (8, 3, 3);
 	check_grid (9, 3, 3);
 	check_grid (10, 4, 3);
+	// an atlas already made keeps the grid from shrinking
+	check_grid_with_atlas (2, 3, 3, 3, 3);
+	check_grid_with_atlas (10, 3, 3, 4, 3);
+	check_grid_with_atlas (0, 3, 3, 0, 0);
 }
 
 static void test_max_cells (void)

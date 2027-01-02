@@ -88,14 +88,14 @@ def files() -> dict[str, bytes]:
     skin = formats.tga(64, 64, formats.checker(64, 64, (210, 200, 120), (150, 140, 90), cell=8))
     frames = [[(0, 0, 0)] for _ in range(8)]
     box = formats.AliasMesh.boxes([(0, (-12, -12, 0), (12, 12, 24))], frames)
-    ball = formats.AliasMesh.boxes([(0, (-14, -14, 0), (14, 14, 28))], frames)
+    spec_box = formats.AliasMesh.boxes([(0, (-14, -14, 0), (14, 14, 28))], frames)
     return {
         f"textures/{SHINY}.tga": texture,
         f"textures/{SHINY}.tga.props": b"# generated\nspecular = 1\nroughness = 0.25\n",
         "models/gen/lights_emit.tga": skin,
         EMITTER_MODEL: formats.mdx_emitting(box, ["models/gen/lights_emit.tga"], vertex=0),
         "models/gen/lights_spec.tga": skin,
-        SPEC_MODEL: formats.mdx(ball, ["models/gen/lights_spec.tga"]),
+        SPEC_MODEL: formats.mdx(spec_box, ["models/gen/lights_spec.tga"]),
         f"{SPEC_MODEL}.props": b"# generated\nspecular = 1\nroughness = 0.3\n",
     }
 

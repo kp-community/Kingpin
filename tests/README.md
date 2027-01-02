@@ -495,12 +495,13 @@ whose pages read black, also with `gl_lightmap 1` and `*2`, and format `I` with 
 
 ## The scene lights' hall
 
-`gen/lightsroom.py` makes `gen_lights`, the dim hall of the `lights` group (the scenes that show and check the scene lights, `SetLights`): a pillar, a
-fence, a glass pane, a floor patch with a second light style, a panel whose texture's `.props` asks for a highlight, and the brush entities `*1`
-(glass) and `*2` (opaque). Its baked light is low, so a scene light is what shows. `enter ()` registers it and ends with one frame that is not
-saved, because a map's first frame draws every face one at a time, a level apart in some pixels from the later ones: a scene's `same` pairs and
-`counts` use frame numbers one past the numbers in its docstring. `light_passes` and `light_cells` count the frame's scene light passes and
-shadow cells, and a pass is prepared for each light whose box is in view, not by its reach.
+`gen/lightsroom.py` makes `gen_lights`, the dim hall of the `lights` group (the scenes that show and check the scene
+lights, `SetLights`): a pillar, a fence, a glass pane, a floor patch with a second light style, a panel whose texture's
+`.props` asks for a highlight, and the brush entities `*1` (glass) and `*2` (opaque). Its baked light is low, so a scene
+light is what shows. `enter ()` registers it and ends with one frame that is not saved, because a map's first frame
+draws every face one at a time, a level apart in some pixels from the later ones: a scene's `same` pairs and `counts`
+use frame numbers one past the numbers in its docstring. `light_passes` and `light_cells` count the frame's scene light
+passes and shadow cells, and a pass is prepared for each light whose box is in view, not by its reach.
 
 ## The headless test host
 

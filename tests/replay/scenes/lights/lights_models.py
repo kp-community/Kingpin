@@ -30,7 +30,14 @@ SHADOW = around(VIEW, (215.0, 256.0, 0.0), 48)
     "marked",
     counts={14: {"sprites": 1}, 15: {"sprites": 2}},
     same=[(2, 4, BELOW_CAPTION), (8, 9, AROUND_FLOATING), (10, 11, AROUND_FLOATING)],
-    differ=[(2, 3, BELOW_CAPTION), (6, 7, SHADOW), (12, 13, AROUND_FLOATING)],
+    differ=[
+        (2, 3, BELOW_CAPTION),
+        (6, 7, SHADOW),
+        (12, 13, AROUND_FLOATING),
+        (16, 17, BELOW_CAPTION),
+        (18, 19, BELOW_CAPTION),
+        (20, 21, BELOW_CAPTION),
+    ],
 )
 def lights_models(s: Scene) -> None:
     """gen_lights with models in a row: a box MDX, a box MDX with directional lighting, a box MDX with a .props
@@ -42,16 +49,22 @@ def lights_models(s: Scene) -> None:
     the same with r_lights 0: the same picture (a translucent model takes no scene light). 9, 10: the same with
     a fading model. 11, 12: the same box opaque, lit and with r_lights 0: the light shows on it. 13, 14: a model
     that emits sprites, lit and with r_lights 0. Each frame's draw emits one sprite: one is alive in the lit
-    frame and two in the next; a light pass that submitted the mesh again would emit a second. The frame numbers
-    of the counts and the pairs are one past the numbers here (frame 1 is the warm-up)"""
+    frame and two in the next; a light pass that submitted the mesh again would emit a second. 15, 16: a glTF box
+    with pbr shading under the point light, lit and with r_lights 0: the light shows on it. 17, 18: a glTF box with
+    an alpha mask under the shadowed spot, and under the same spot without the shadow flag: the cut-out holes of the
+    mask are in the shadow. 19, 20: a skinned glTF bar, the same two: the bar's shadow. The frame numbers of the
+    counts and the pairs are one past the numbers here (frame 1 is the warm-up)"""
     models = [
         "models/gen/twobox.mdx",
         SPEC_MODEL,
         "models/gen/feat_metal.mdx",
         "models/gen/feat_gun.mdx",
         EMITTER_MODEL,
+        "models/gen/pbrbox.mdx",
+        "models/gen/feat_mask1.mdx",
+        "models/gen/feat_skin.mdx",
     ]
-    (box, spec, metal, gun, emitter), _ = enter(s, models=models)
+    (box, spec, metal, gun, emitter, pbr, mask, bar), _ = enter(s, models=models)
     row: list[Entity] = [
         {"model": box, "origin": (ROW_X, 340.0, 0.0)},
         {"model": box, "origin": (ROW_X, 290.0, 0.0), "renderfx2": RF2_DIR_LIGHTS, "num_dir_lights": 0},
@@ -85,3 +98,16 @@ def lights_models(s: Scene) -> None:
     show(s, "a model that emits sprites, lit", small, VIEW, sprays)
     s.cvar("r_lights", "0")
     show(s, "the same with r_lights 0", small, VIEW, sprays)
+    s.cvar("r_lights", "1")
+    # from the side, so that the shadow falls beside the model where the view sees it
+    side_at, side_aim = (ROW_X, 170.0, 120.0), (ROW_X, 256.0, 0.0)
+    side = spot(side_at, side_aim, WHITE, 300.0, (90.0, 50.0), flags=RLIGHT_SHADOWS)
+    plain = spot(side_at, side_aim, WHITE, 300.0, (90.0, 50.0))
+    standing = {"origin": (ROW_X, 256.0, 0.0)}
+    show(s, "a pbr box, lit", beside, VIEW, [{"model": pbr, **standing}])
+    s.cvar("r_lights", "0")
+    show(s, "a pbr box, r_lights 0", beside, VIEW, [{"model": pbr, **standing}])
+    s.cvar("r_lights", "1")
+    for text, model in (("a masked box", mask), ("a skinned bar", bar)):
+        show(s, f"{text}, its shadow", [side], VIEW, [{"model": model, **standing}])
+        show(s, f"{text}, a spot with no shadow", [plain], VIEW, [{"model": model, **standing}])
