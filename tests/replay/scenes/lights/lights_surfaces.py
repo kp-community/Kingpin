@@ -77,8 +77,8 @@ def lights_surfaces(s: Scene) -> None:
     shadows, the patch with its style off and on, and the dynamic and scene lights on one face, on the style
     programs. 17: a point light at the shiny panel (a .props asks for a highlight, which only the style programs
     draw). 18: the same with r_lights 0. 19: after a registration with fog (density 0.004, black), a spot light
-    in the fog: the light fades into black with distance. The frame numbers of the counts and the pairs are one
-    past the numbers here (frame 1 is the warm-up)"""
+    in the fog: the light fades into black with distance. Shots 1 to 18 are one past in the frame numbers (frame 1 is
+    the warm-up); shot 19 follows a second warm-up (frame 21)"""
     (glass_box, solid_box), _ = enter(s, models=["*1", "*2"])
     show(s, "no light")
     show(s, "spot through the fence: wire lit, holes open", [lamp(*FENCE_SPOT)])

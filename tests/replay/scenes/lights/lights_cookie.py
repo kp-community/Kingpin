@@ -32,8 +32,8 @@ def lights_cookie(s: Scene) -> None:
     up as its up: the arrow on the wall points up. 2: the same spot with its up along +x: the arrow is turned a
     quarter. 3: after a second registration that does not register the cookie again the handle is no longer a live
     image: the renderer leaves the light out (the hall unlit, the picture of 5). 4: the same spot with no cookie: a
-    round spot. 5: no light. The frame numbers of the counts and the pairs are one past the numbers here (frame 1 is
-    the warm-up)"""
+    round spot. 5: no light. Shots 1 and 2 are frames 2 and 3 (frame 1 is the warm-up); shots 3 to 5 follow a second
+    warm-up (frames 5 to 7)"""
     _, (cookie,) = enter(s, cookies=[arrow()], cookie_flags=RIMG_SKIN)
     lamp = spot(LAMP, WALL, WHITE, 600.0, (20.0, 20.0), cookie=cookie)
     show(s, "cookie: an arrow pointing up", [lamp], FACING)

@@ -27,7 +27,7 @@ FLARE = {"flare": 1.0, "flare_size": 40.0}
 @scene(
     "picture",
     "marked",
-    same=[(5, 6, BELOW_CAPTION), (9, 10, GLOW)],
+    same=[(5, 6, BELOW_CAPTION), (9, 10, BELOW_CAPTION)],
     differ=[
         (2, 3, BELOW_CAPTION),
         (2, 4, BELOW_CAPTION),

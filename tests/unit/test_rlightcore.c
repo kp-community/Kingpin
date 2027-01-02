@@ -461,7 +461,7 @@ static void test_prepare_passes (void)
 
 static void test_prepare_cookies (void)
 {
-	rlight_t		lights[9];
+	rlight_t		lights[8];
 	image_t			images[8];
 	rlframe_t		out;
 	rlscratch_t		scratch;
@@ -469,20 +469,23 @@ static void test_prepare_cookies (void)
 
 	memset (&scratch, 0, sizeof (scratch));
 	memset (images, 0, sizeof (images));
-	for (i = 0; i < 9; i++)
+	for (i = 0; i < 8; i++)
 	{
 		lights[i] = good_spot ();
-		lights[i].cookie = &images[i < 8 ? i : 0];
+		lights[i].cookie = &images[i];
 	}
-	// seven different cookies fit one pass, on units 9 to 15
-	TEST_CHECK (prepare_lights (lights, 7, settings_with (0, 256, 8), &out, &scratch) == 1);
+	// seven different cookies fit one pass, on units 9 to 15; an eighth spot reusing one shares that unit in the same pass
+	lights[7].cookie = &images[0];
+	TEST_CHECK (prepare_lights (lights, 8, settings_with (0, 256, 8), &out, &scratch) == 1);
 	TEST_CHECK (out.num_passes == 1 && out.passes[0].num_cookies == 7);
 	for (i = 0; i < 7; i++)
 	{
 		TEST_CHECK (out.passes[0].cookies[i] == &images[i]);
 		TEST_CHECK (out.blocks[0].lights[i].cookie[0] == (float)(RL_FIRST_UNIT + 1 + i));
 	}
-	// the eighth opens a second pass and is that pass's first cookie
+	TEST_CHECK (out.blocks[0].lights[7].cookie[0] == (float)(RL_FIRST_UNIT + 1));
+	// an eighth distinct cookie opens a second pass and is that pass's first cookie
+	lights[7].cookie = &images[7];
 	TEST_CHECK (prepare_lights (lights, 8, settings_with (0, 256, 8), &out, &scratch) == 1);
 	TEST_CHECK (out.num_passes == 2 && out.passes[0].count == 7 && out.passes[1].first == 7 && out.passes[1].count == 1);
 	TEST_CHECK (out.blocks[1].lights[0].cookie[0] == (float)(RL_FIRST_UNIT + 1));
@@ -640,6 +643,12 @@ static void check_grid_with_atlas (int cells, int atlas_across, int atlas_down, 
 
 static void test_prepare_grid (void)
 {
+	rlight_t	lights[17];
+	rlprepare_t	in;
+	rlframe_t	out;
+	rlscratch_t	scratch;
+	int			i;
+
 	check_grid (1, 1, 1);
 	check_grid (2, 2, 1);
 	check_grid (6, 3, 2);
@@ -649,7 +658,29 @@ static void test_prepare_grid (void)
 	// an atlas already made keeps the grid from shrinking
 	check_grid_with_atlas (2, 3, 3, 3, 3);
 	check_grid_with_atlas (10, 3, 3, 4, 3);
-	check_grid_with_atlas (0, 3, 3, 0, 0);
+	// a lit frame with no shadow cells leaves the grid 0 x 0 even when an atlas was already made
+	memset (&scratch, 0, sizeof (scratch));
+	memset (&in, 0, sizeof (in));
+	lights[0] = good_point ();
+	in.lights = lights;
+	in.num_lights = 1;
+	in.settings = settings_with (1, 64, 64);
+	in.atlas_across = 3;
+	in.atlas_down = 3;
+	TEST_CHECK (RL_Prepare (&in, &out, &scratch) == 1 && out.num_passes == 1 && out.num_cells == 0);
+	TEST_CHECK (out.cells_across == 0 && out.cells_down == 0);
+	TEST_CHECK (out.blocks[0].counts[1] == 0.0f && out.blocks[0].counts[2] == 0.0f && out.blocks[0].counts[3] == 0.0f);
+	// shadowed lights across two passes write the grid into every pass's block and assign pass 1's shadow cells
+	for (i = 0; i < 17; i++)
+		lights[i] = shadowed_spot_at ((float)i);
+	in.num_lights = 17;
+	in.atlas_across = 0;
+	in.atlas_down = 0;
+	TEST_CHECK (RL_Prepare (&in, &out, &scratch) == 1 && out.num_passes == 2 && out.num_cells == 17);
+	TEST_CHECK (out.cells_across == 5 && out.cells_down == 4);
+	TEST_CHECK (out.blocks[1].counts[1] == 5.0f && out.blocks[1].counts[2] == 64.0f && out.blocks[1].counts[3] == 4.0f);
+	TEST_CHECK (out.blocks[1].lights[0].shadow[0] == 16.0f);
+	free_scratch (&scratch);
 }
 
 static void test_max_cells (void)
@@ -953,6 +984,16 @@ static void test_prepare_cell_surfaces (void)
 	TEST_CHECK (!slice_has (&out, cell, &map.surfaces[5]));		// sky
 	TEST_CHECK (!slice_has (&out, cell, &map.surfaces[6]));		// past the range
 	TEST_CHECK (!slice_has (&out, cell, &map.surfaces[7]));		// outside the cone
+	// SURF_PLANEBACK flips a surface's facing, and negative surfedges still build its box
+	map.surfaces[1].flags = SURF_PLANEBACK;
+	map.surfedges[0] = -map.surfedges[0];
+	map.surfedges[1] = -map.surfedges[1];
+	TEST_CHECK (RL_Prepare (&in, &out, &scratch) == 1 && out.cells[0].num_surfaces == 3
+		&& slice_has (&out, &out.cells[0], &map.surfaces[0])
+		&& slice_has (&out, &out.cells[0], &map.surfaces[1]));
+	map.surfaces[1].flags = 0;
+	map.surfedges[0] = -map.surfedges[0];
+	map.surfedges[1] = -map.surfedges[1];
 	// with no map there is no surface; a walk stack too short to descend still answers
 	in.world = NULL;
 	TEST_CHECK (RL_Prepare (&in, &out, &scratch) == 1 && out.num_cells == 1 && out.cells[0].num_surfaces == 0);
@@ -1007,6 +1048,10 @@ static void test_prepare_cell_entities (void)
 	cell = &out.cells[0];
 	TEST_CHECK_ (cell->num_entities == 2, "%d entities", cell->num_entities);
 	TEST_CHECK (cell->num_entities == 2 && out.entities[cell->first_entity] == 0 && out.entities[cell->first_entity + 1] == 4);
+	// an entity past num_keys has key 0, so it still casts even when the light has a holder
+	in.num_keys = 3;
+	TEST_CHECK (RL_Prepare (&in, &out, &scratch) == 1 && out.cells[0].num_entities == 3);
+	in.num_keys = 6;
 	// with no holder the entity 3 casts too
 	light.holder = 0;
 	TEST_CHECK (RL_Prepare (&in, &out, &scratch) == 1 && out.cells[0].num_entities == 3);
