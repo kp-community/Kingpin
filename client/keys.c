@@ -377,7 +377,7 @@ static int	key_held_count;
 Key_LineWaits
 
 True when a typed line must wait for the game: the level is loading and the client does not know the line's first word.
-An empty line, a comment, a + or - word, and a word with $ or " or longer than a token run at once, as before.
+An empty line, a comment, a + or - word, and a word with $ or " or longer than a token run at once.
 ====================
 */
 static qboolean Key_LineWaits (const char *text)
@@ -388,7 +388,7 @@ static qboolean Key_LineWaits (const char *text)
 	if (cls.state != ca_connected)
 		return false;
 
-	while (*text && *text <= ' ')
+	while (*text && (unsigned char)*text <= ' ')
 		text++;
 	for ( ; (unsigned char)*text > ' ' && *text != ';' ; text++)
 	{
@@ -431,6 +431,18 @@ static void Key_QueueLine (char *text)
 
 /*
 ====================
+Key_ClearHeldLines
+
+Drops any console lines held while a level loaded.
+====================
+*/
+void Key_ClearHeldLines (void)
+{
+	key_held_count = 0;
+}
+
+/*
+====================
 Key_QueueHeldLine
 
 Once in the game, queues the oldest held line; one per call, so the lines cannot overflow the reliable message. Drops
@@ -441,7 +453,7 @@ void Key_QueueHeldLine (void)
 {
 	if (cls.state < ca_connected)
 		key_held_count = 0;
-	if (cls.state != ca_active || !key_held_count)
+	if (cls.state != ca_active || cl.cinematictime > 0 || !key_held_count)
 		return;
 
 	Cbuf_AddText (key_held[0]);

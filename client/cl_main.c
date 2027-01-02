@@ -977,6 +977,7 @@ void CL_Disconnect (void)
 	KP_ScreenLayersClear (true);
 
 	Key_RestoreServerBindings ();
+	Key_ClearHeldLines ();
 
 	cls.connect_time = 0;
 
