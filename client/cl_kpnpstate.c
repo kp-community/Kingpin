@@ -44,9 +44,9 @@ static int			ks_num_tables;
 
 // the level's part layouts, by number, from KP_part_layouts' entries (count 0: none)
 static partlayout_t	ks_layouts[PL_TABLE_ENTRIES];
-// whether the level has declared each of the entity extension's tables yet (index: the table's number less
-// MSGK_T_PART_LAYOUTS): only the first table of a name is bound
-static qboolean		ks_extra_seen[MSGK_T_LIGHTS - MSGK_T_PART_LAYOUTS + 1];
+// whether the level has already declared each game table (one that holds no configuration strings), indexed by the
+// table's number less MSGK_T_PART_LAYOUTS: only the first table of a name is bound
+static qboolean		ks_game_table_seen[MSGK_T_HUD_BINDINGS - MSGK_T_PART_LAYOUTS + 1];
 
 // the level's light numbers: each one's lights, from KP_lights' entries (count 0: none)
 static struct
@@ -177,7 +177,7 @@ qboolean CL_KpnpLevel (const kpnp_client_event *ev, clk_close_t *why)
 
 	ks_num_tables = 0;
 	memset (ks_layouts, 0, sizeof(ks_layouts));
-	memset (ks_extra_seen, 0, sizeof(ks_extra_seen));
+	memset (ks_game_table_seen, 0, sizeof(ks_game_table_seen));
 	KS_LightsClear ();
 	ks_snap_no = 1;
 	memset (ks_seen, 0, sizeof(ks_seen));
@@ -243,16 +243,17 @@ static qboolean KS_TableHeld (const msgk_table_t *t, uint64_t entries, clk_close
 	return true;
 }
 
-// true when t is one of the entity extension's tables and is not bound: any table after the first of its name in a
-// level, or a first one with more entries than this client holds (for which the client prints why; the connection
-// stays)
-static qboolean KS_ExtraTableUnbound (const msgk_table_t *t, uint64_t entries)
+// true when t is a game table that is not bound: any table after the first of that name in a level, or a first one
+// with more entries than this client holds (for which the client prints why; the connection stays)
+static qboolean KS_GameTableUnbound (const msgk_table_t *t, uint64_t entries)
 {
 	qboolean	*seen;
 
 	if (t->first >= 0)
 		return false;
-	seen = &ks_extra_seen[t->table - MSGK_T_PART_LAYOUTS];
+	if (t->table - MSGK_T_PART_LAYOUTS >= sizeof(ks_game_table_seen) / sizeof(ks_game_table_seen[0]))
+		return true;		// a game table this client has no slot for
+	seen = &ks_game_table_seen[t->table - MSGK_T_PART_LAYOUTS];
 	if (*seen)
 		return true;
 	*seen = true;
@@ -271,7 +272,7 @@ qboolean CL_KpnpTable (const kpnp_client_event *ev, clk_close_t *why)
 	int					i;
 
 	t = MSG_KpnpTableNamed (ev->u.table.name.text);
-	if (!t || KS_ExtraTableUnbound (t, ev->u.table.entries))
+	if (!t || KS_GameTableUnbound (t, ev->u.table.entries))
 		return true;
 	if (!KS_TableHeld (t, ev->u.table.entries, why))
 		return false;
@@ -349,14 +350,15 @@ static void KS_SetLights (uint32_t index, kpnp_span value)
 	ks_lights[index].count = KL_ParseText (text, value.n, ks_lights[index].lights, count);
 }
 
-// an entry of one of the entity extension's tables, parsed as a layout's groups or a light number's lights. No entry
-// of these tables closes the connection
-static void KS_SetExtraEntry (const msgk_table_t *t, uint32_t index, kpnp_span value)
+// parses an entry of a game table into the client's copy of that table
+static void KS_SetGameEntry (const msgk_table_t *t, uint32_t index, kpnp_span value)
 {
 	if (t->table == MSGK_T_PART_LAYOUTS)
 		KS_SetLayout (index, value);
-	else
+	else if (t->table == MSGK_T_LIGHTS)
 		KS_SetLights (index, value);
+	else if (t->table == MSGK_T_HUD_BINDINGS)
+		CL_HudStatSet (&cl.hudstat, (int)index, (const char *)value.p, value.n, cl.num_images);
 }
 
 // TABLE_SET: one entry of a table the level declared
@@ -380,8 +382,8 @@ qboolean CL_KpnpTableSet (const kpnp_client_event *ev, clk_close_t *why)
 			KS_TableSize (t));
 	if (t->first < 0)
 	{
-		KS_SetExtraEntry (t, index, ev->u.table_set.value);
-		return true;
+		KS_SetGameEntry (t, index, ev->u.table_set.value);
+		return true;		// no entry of a game table closes the connection
 	}
 	if (ev->u.table_set.value.n > (size_t)t->length || !KS_CopySpan (value, sizeof(value), ev->u.table_set.value))
 		return CL_KpnpRefuse (why, KPNP_CLOSE_CANNOT_HOLD, "entry %u of %s: a value of %llu bytes, the most held is %i",

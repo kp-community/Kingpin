@@ -65,12 +65,12 @@ See the GNU General Public License for more details.
 #include "../../qcommon/msg_kpnp.h"
 #include "../../server/server.h"
 
-const kpnp_table_desc *__real_MSG_KpnpTableDescs (const int sizes[RT_NUM], const msgk_extra_sizes_t *extra,
+const kpnp_table_desc *__real_MSG_KpnpTableDescs (const int sizes[RT_NUM], const msgk_game_sizes_t *extra,
 	size_t *count);
-const kpnp_table_desc *__wrap_MSG_KpnpTableDescs (const int sizes[RT_NUM], const msgk_extra_sizes_t *extra,
+const kpnp_table_desc *__wrap_MSG_KpnpTableDescs (const int sizes[RT_NUM], const msgk_game_sizes_t *extra,
 	size_t *count);
 
-const kpnp_table_desc *__wrap_MSG_KpnpTableDescs (const int sizes[RT_NUM], const msgk_extra_sizes_t *extra,
+const kpnp_table_desc *__wrap_MSG_KpnpTableDescs (const int sizes[RT_NUM], const msgk_game_sizes_t *extra,
 	size_t *count)
 {
 	static kpnp_table_desc	wide[32];
@@ -440,7 +440,7 @@ kpnp_result __wrap_kpnp_server_table_set (kpnp_server *s, kpnp_table_id t, kpnp_
 // with host_kpnp_light set, light number 2's entry goes with its first letter in upper case
 kpnp_result __wrap_kpnp_server_table_set (kpnp_server *s, kpnp_table_id t, kpnp_table_ix i, kpnp_span value)
 {
-	const msgk_table_t	*lights = MSG_KpnpTableNamed ("KP_lights");
+	const msgk_table_t	*lights = MSG_KpnpTableNamed (MSGK_LIGHTS_NAME);
 	char				*text;
 	size_t				n;
 	kpnp_result			r;

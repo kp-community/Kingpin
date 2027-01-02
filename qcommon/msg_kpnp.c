@@ -27,6 +27,7 @@ the order a busy server changes them (7.2). Compiled only in a build with libkpn
 #include "kpnp/kpnp.h"
 #include "kpnp/codec/gamebytes.h"
 #include "../game/kp_sound.h"
+#include "../game/kp_hud.h"
 
 #define	MSGK_COUNT(a)	(sizeof(a) / sizeof((a)[0]))
 
@@ -68,12 +69,21 @@ static const kpnp_table_desc msgk_table_descs[] = {MSGK_TABLES (MSGK_TABLE_DESC)
 // light number L's lights, whose longest value the level gives. They are no configuration string tables (first -1), so
 // they are not among msgk_tables; a level declares each with the entries it takes
 static const msgk_table_t msgk_layout_table =
-	{MSGK_T_PART_LAYOUTS, "KP_part_layouts", -1, PL_TABLE_ENTRIES, PL_TEXT_MAX, 0};
+	{MSGK_T_PART_LAYOUTS, MSGK_PART_LAYOUTS_NAME, -1, PL_TABLE_ENTRIES, PL_TEXT_MAX, 0};
 static const msgk_table_t msgk_light_table =
-	{MSGK_T_LIGHTS, "KP_lights", -1, KL_TABLE_ENTRIES, 0, 0};
-static const msgk_table_t *const msgk_extra_tables[] = {&msgk_layout_table, &msgk_light_table};
+	{MSGK_T_LIGHTS, MSGK_LIGHTS_NAME, -1, KL_TABLE_ENTRIES, 0, 0};
 _Static_assert (MSGK_T_PART_LAYOUTS == MSGK_NUM_TABLES + 1, "KP_part_layouts' number follows the strings' tables");
 _Static_assert (MSGK_T_LIGHTS == MSGK_T_PART_LAYOUTS + 1, "KP_lights' number follows KP_part_layouts'");
+
+// KP_hud_binding (game/kp_hud.h): entry n holds the value of the level's stat binding n. Like the entity extension's,
+// it holds no configuration strings
+static const msgk_table_t msgk_binding_table =
+	{MSGK_T_HUD_BINDINGS, MSGK_HUD_BINDING_NAME, -1, KP_HUD_BINDINGS, KP_HUD_BINDING_TEXT, 0};
+_Static_assert (MSGK_T_HUD_BINDINGS == MSGK_T_LIGHTS + 1, "KP_hud_binding's number follows KP_lights'");
+
+// the game tables, which hold no configuration strings. A level declares each with the entries it needs, or not at all
+// (MSG_KpnpTableDescs)
+static const msgk_table_t *const msgk_game_tables[] = {&msgk_layout_table, &msgk_light_table, &msgk_binding_table};
 
 /*
 ==============================================================================
@@ -681,11 +691,11 @@ void MSG_KpnpClassText (const struct kpnp_class_desc *c, char *text, size_t size
 	}
 }
 
-// the descriptions MSG_KpnpTableDescs built last: the strings' tables, then room for the entity extension's
-static kpnp_table_desc msgk_table_sized[MSGK_COUNT (msgk_table_descs) + MSGK_COUNT (msgk_extra_tables)];
+// the descriptions MSG_KpnpTableDescs built last: the strings' tables, then room for each game table
+static kpnp_table_desc msgk_table_sized[MSGK_COUNT (msgk_table_descs) + MSGK_COUNT (msgk_game_tables)];
 
 // appends table's description to msgk_table_sized when entries is above 0: its values at most length bytes
-static void MSGK_AddExtraTable (const msgk_table_t *table, int entries, int length, size_t *count)
+static void MSGK_AddGameTable (const msgk_table_t *table, int entries, int length, size_t *count)
 {
 	if (entries > 0)
 		msgk_table_sized[(*count)++] = (kpnp_table_desc){sizeof(kpnp_table_desc), {table->table}, (uint64_t)entries,
@@ -700,14 +710,14 @@ static int MSGK_TableEntries (const int sizes[RT_NUM], restable_t t)
 	return sizes && sizes[t] > classic ? sizes[t] : classic;
 }
 
-const struct kpnp_table_desc *MSG_KpnpTableDescs (const int sizes[RT_NUM], const msgk_extra_sizes_t *extra,
+const struct kpnp_table_desc *MSG_KpnpTableDescs (const int sizes[RT_NUM], const msgk_game_sizes_t *game,
 	size_t *count)
 {
 	size_t	i;
 	int		size;
 
 	*count = MSGK_COUNT (msgk_table_descs);
-	if (!sizes && !extra)
+	if (!sizes && !game)
 		return msgk_table_descs;
 	memcpy (msgk_table_sized, msgk_table_descs, sizeof(msgk_table_descs));
 	for (i = 0 ; sizes && i < MSGK_COUNT (msgk_table_descs) ; i++)
@@ -719,10 +729,11 @@ const struct kpnp_table_desc *MSG_KpnpTableDescs (const int sizes[RT_NUM], const
 		if (size > msgk_tables[i].count)
 			msgk_table_sized[i].entries = (uint64_t)size;
 	}
-	if (extra)
+	if (game)
 	{
-		MSGK_AddExtraTable (&msgk_layout_table, extra->layout_entries, msgk_layout_table.length, count);
-		MSGK_AddExtraTable (&msgk_light_table, extra->light_entries, extra->light_length, count);
+		MSGK_AddGameTable (&msgk_layout_table, game->layout_entries, msgk_layout_table.length, count);
+		MSGK_AddGameTable (&msgk_light_table, game->light_entries, game->light_length, count);
+		MSGK_AddGameTable (&msgk_binding_table, game->binding_entries, msgk_binding_table.length, count);
 	}
 	return msgk_table_sized;
 }
@@ -795,9 +806,9 @@ const msgk_table_t *MSG_KpnpTableNamed (const char *name)
 	for (t = msgk_tables; t < msgk_tables + MSGK_NUM_TABLES; t++)
 		if (!strcmp (t->name, name))
 			return t;
-	for (i = 0; i < MSGK_COUNT (msgk_extra_tables); i++)
-		if (!strcmp (msgk_extra_tables[i]->name, name))
-			return msgk_extra_tables[i];
+	for (i = 0; i < MSGK_COUNT (msgk_game_tables); i++)
+		if (!strcmp (msgk_game_tables[i]->name, name))
+			return msgk_game_tables[i];
 	return NULL;
 }
 

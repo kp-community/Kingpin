@@ -54,6 +54,20 @@ extern int				fake_hud_answer;		// what HUD_SetElement, HUD_SetSlot and HUD_Remo
 extern fake_hud_call_t	fake_hud_last;			// the last call that changes the set
 extern int				fake_hud_calls;			// the calls that change the set
 
+// what the functions Bind calls answer, and what they were asked
+extern qboolean			fake_hud_requested;		// SV_ExtensionRequested: the library has looked the extension up
+extern int				fake_bind_declared;		// SV_KpnpHudTableDeclared
+extern qboolean			fake_tables_fit;		// SV_TablesFit
+extern int				fake_tables_fit_calls;		// the calls of SV_TablesFit
+extern int64_t			fake_tables_fit_entries;	// the extra entries the last call was given
+extern int				fake_layout_entries;	// SV_PartLayoutEntries
+extern int				fake_bind_sent;			// the calls of SV_KpnpHudBinding, and the binding of the last
+extern int				fake_bind_last;
+extern qboolean			fake_hud_module;		// Movelevel_ServerRecords: a movement module runs
+extern int				fake_module_words;		// its record's words
+extern int				fake_module_floats;		// of them the floats (Movelevel_ServerStateFloats)
+extern unsigned			fake_module_modes;		// a bit for each movement type below 32 it runs (Movelevel_ServerRuns)
+
 void Fake_HudReset (void);		// every client accepted and drawing every kind and source; every rule passes
 
 #endif

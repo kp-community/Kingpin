@@ -308,8 +308,10 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //                4194304 bytes of values at the time of the call (KP-RFC 0003, Section 4.5's defaults, which this
 //                engine's client states). The layouts' table takes one entry more than the highest layout defined and
 //                128 bytes a group; the lights' table takes what LightDefine says, and the other tables' entries are
-//                as kp_tables.h counts them. Names registered after the call can still take the level past the bytes
-//                bound with the layouts; a layout that is then not sent is drawn by KPNP clients as none
+//                as kp_tables.h counts them, the binding table of kp_hud.h included (KP_HUD_BINDINGS entries and
+//                their bytes, once the library has looked KP_DRAFT_HUD_1 up). Names registered after the call can
+//                still take the level past the bytes bound with the layouts; a layout that is then not sent is drawn
+//                by KPNP clients as none
 //   OK           the layout holds the groups as given, no value rounded; count 0 empties it, and is never refused for
 //                room
 // Once a layout is defined, a later SizesDeclare (KP_DRAFT_TABLES_1) in the same SpawnEntities counts the layouts'
@@ -434,13 +436,15 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //                4194304 bytes of values at the time of the call (KP-RFC 0003, Section 4.5's defaults, which this
 //                engine's client states). The lights' table takes one entry more than the highest light number
 //                defined, and 256 bytes a light plus two a character of its cookie's name; the layouts' table takes
-//                what LayoutDefine says, and the other tables' entries are as kp_tables.h counts them. Names
-//                registered after the call can still take the level past the bytes bound with the lights; a light
-//                number whose entry is then not sent draws no lights on KPNP clients. Also NO_ROOM: the number's own
-//                entry (below) would be longer than KP_ENTITY_LIGHT_ENTRY_MAX bytes, so that one table entry always
-//                fits in one KPNP message of KP-RFC 0003 Section 4.5's default size. LightDefine may also answer
-//                NO_ROOM for a shorter entry while the engine's protocol library cannot carry one that long, or when
-//                the level's declarations with this entry would pass what that library can queue for a client
+//                what LayoutDefine says, and the other tables' entries are as kp_tables.h counts them, the binding
+//                table of kp_hud.h included (KP_HUD_BINDINGS entries and their bytes, once the library has looked
+//                KP_DRAFT_HUD_1 up). Names registered after the call can still take the level past the bytes bound
+//                with the lights; a light number whose entry is then not sent draws no lights on KPNP clients. Also
+//                NO_ROOM: the number's own entry (below) would be longer than KP_ENTITY_LIGHT_ENTRY_MAX bytes, so that
+//                one table entry always fits in one KPNP message of KP-RFC 0003 Section 4.5's default size.
+//                LightDefine may also answer NO_ROOM for a shorter entry while the engine's protocol library cannot
+//                carry one that long, or when the level's declarations with this entry would pass what that library
+//                can queue for a client
 //   OK           the number holds the lights, its values as given; a text with no block empties it, and is never
 //                refused for room
 // Once a light is defined, a later SizesDeclare (KP_DRAFT_TABLES_1) in the same SpawnEntities counts the lights'

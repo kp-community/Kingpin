@@ -2580,6 +2580,95 @@ def kpnp_hud_flow() -> Scenario:
     return s
 
 
+BIND_TABLE = "name=KP_hud_binding entries=1024"  # the scripted KPNP client's line of the table's declaration, in part
+BIND_SET = "tableset KP_hud_binding "  # and the start of its line for one entry of the table
+HUD_OK, HUD_BAD_VALUE, HUD_NO_MODULE = 0, 3, 7  # Bind's statuses (game/kp_hud.h) the scenario shows
+HUD_BIND_SOURCE_SPEED, HUD_BIND_SOURCE_RECORD_INT, HUD_BIND_KIND_NUMBER = 3, 2, 1  # a binding's sources and kinds
+
+
+def float_bits(value: float) -> int:
+    """a float's 32 bits read as an unsigned number, as a binding's value writes factor, limit and hold"""
+    return int(struct.unpack("<I", struct.pack("<f", value))[0])
+
+
+def bind_words(stat: int, source: int, index: int, factor: float, base: int) -> tuple[float, ...]:
+    """the words of a hudbind line after the binding number: a number in the normal movement type (0)"""
+    return (stat, 0, source, index, HUD_BIND_KIND_NUMBER, factor, base, 0, 0, 0)
+
+
+def bind_value(stat: int, source: int, index: int, factor: float, base: int) -> str:
+    """the value of such a binding's table entry: its record's fields after size, as decimal numbers"""
+    fields = (stat, 0, source, index, HUD_BIND_KIND_NUMBER, float_bits(factor), base, 0, float_bits(0), float_bits(0))
+    return " ".join(str(f) for f in fields)
+
+
+def bind_entry(entry: int, value: str) -> str:
+    """the scripted KPNP client's line for entry of the binding table: its length and value"""
+    return f"{BIND_SET}{entry} len={len(value)} {value}".rstrip()
+
+
+def bind_line(binding: int, words: tuple[float, ...] | str, status: int) -> str:
+    """the console line of the stub game's hudbind of binding with those words, and the status Bind answered"""
+    text = words if isinstance(words, str) else " ".join(str(w) for w in words)
+    return f"hudbind {binding} {text} {status}"
+
+
+@scenario
+def kpnp_hud_bind() -> Scenario:
+    """A game's stat bindings (game/kp_hud.h, Bind) over KPNP, on a level with no movement module. The game looks
+    KP_DRAFT_HUD_1 up and binds stat 15 to the player's speed across the ground as the map spawns (binding 0): the
+    server declares the table KP_hud_binding of 1,024 entries and the client is sent entry 0 with the level. At server
+    frame 30 binding 1 (stat 17, all three axes, a factor of 0.5 and a base of 10) is one more entry, sent as it is
+    bound; a duplicate (binding 2, stat 15 in the same movement type: BAD_VALUE) and a record source (binding 3: the
+    server runs no movement module, NO_MODULE) are refused and send nothing. A second client that joins at 4 seconds
+    is sent both held entries with the level, in the order of their numbers. At frame 60 the game empties binding 1
+    (hudbind 1 -): both clients get entry 1 again, empty. At frame 80 the game changes the map: the new level's
+    bindings are empty, so that binding 2, the same stat and movement type as the old binding 0, is accepted and sent
+    as entry 2, and nothing else of the first level is sent again. Each client is sent four entries in all; neither is
+    dropped."""
+    level = "level serial="  # a level's line, whatever its serial
+    ready = "ready serial="  # the end of a level's declarations
+    at_spawn, mid_level = (15, HUD_BIND_SOURCE_SPEED, 0, 1, 0), (17, HUD_BIND_SOURCE_SPEED, 1, 0.5, 10)
+    next_level = (15, HUD_BIND_SOURCE_SPEED, 0, 2, -5)
+    s = new(kpnp_hud_bind, 13000)
+    s.set("sv_kpnp", "1")
+    s.client(500, 12500, options=("kpnp",)).move(MOVE_MSEC)
+    s.client(4000, 12500, options=("kpnp",)).move(MOVE_MSEC)
+    s.sv(0, "hudtable")
+    s.sv(0, "hudbind", 0, *bind_words(*at_spawn))
+    s.sv(30, "hudbind", 1, *bind_words(*mid_level))
+    s.sv(35, "hudbind", 2, *bind_words(*at_spawn))
+    s.sv(36, "hudbind", 3, *bind_words(18, HUD_BIND_SOURCE_RECORD_INT, 0, 1, 0))
+    s.sv(60, "hudbind", 1, "-")
+    s.sv(80, "changemap", MAP)
+    next_map(s, "hudtable")
+    next_map(s, "hudbind", 2, *bind_words(*next_level), frame=10)
+    s.expect_con(bind_line(0, bind_words(*at_spawn), HUD_OK))
+    s.expect_con(bind_line(1, bind_words(*mid_level), HUD_OK))
+    s.expect_con(bind_line(2, bind_words(*at_spawn), HUD_BAD_VALUE))
+    s.expect_con(bind_line(3, bind_words(18, HUD_BIND_SOURCE_RECORD_INT, 0, 1, 0), HUD_NO_MODULE))
+    s.expect_con(bind_line(1, "-", HUD_OK))
+    s.expect_con(bind_line(2, bind_words(*next_level), HUD_OK))
+    entry0 = bind_entry(0, bind_value(*at_spawn))
+    entry1 = bind_entry(1, bind_value(*mid_level))
+    entry2 = bind_entry(2, bind_value(*next_level))
+    # the first client is sent entry 1 as it is bound; the late joiner with its level
+    s.expect_kpnp_order(1, level, entry0, ready, entry1, bind_entry(1, ""), level, ready, entry2)
+    s.expect_kpnp_order(2, level, entry0, entry1, ready, bind_entry(1, ""), level, ready, entry2)
+    for number in (1, 2):
+        s.expect_kpnp(number, "accepted")
+        s.expect_kpnp_holds(number, BIND_TABLE)
+        s.expect_kpnp_count(number, BIND_SET, 4)
+        s.expect_no_kpnp(number, BIND_SET + "3 ")
+        s.expect_clean(number)
+        s.expect_left(number, levels=True)
+        s.expect_gaps(number)
+    s.expect(1, "spawned", 3500)
+    s.expect(2, "spawned", 7000)
+    s.expect_no_con("overflowed")
+    return s
+
+
 # ---- KPNP on a map that protocol 32 clients can't play, and a level change on one connection ----
 
 REFUSED = "print\\x0aThis client can't play the map {} over the network."  # a refusal's sentence, as the log has it

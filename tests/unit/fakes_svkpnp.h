@@ -80,6 +80,10 @@ extern hudroom_t	fake_hello_room;			// what Netkpnp_HudRoom reads from any HELLO
 extern qboolean		fake_hello_room_read;		// whether it reads it whole
 extern qboolean		fake_hello_hud;				// whether every HELLO names KP_HUD_DRAFT1 (Netkpnp_HasExtension)
 extern qboolean		fake_declare_hud;			// whether the level SV_KpnpDeclare declares has the HUD classes
+extern qboolean		fake_declare_bindings;		// whether it declares KP_hud_binding
+extern int			fake_binding_calls;			// the calls of SV_KpnpSetHudBinding, and the binding of the last
+extern int			fake_binding_last;
+extern kpnp_result	fake_binding_result;		// what it answers
 extern int			fake_close_count;			// the calls of kpnp_server_close
 extern uint64_t		fake_close_reason;			// the reason of the last
 extern char			fake_close_text[MAX_STRING_CHARS];	// its text

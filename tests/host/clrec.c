@@ -48,8 +48,11 @@ See the GNU General Public License for more details.
  *   c <serverframe>                            the end of the frame
  *   out <seq> rel= ack= relack= len= sha= [cmd field=...]      a datagram the client sent, with its move command
  *                                              (out oob "<text>": out of band; in both the userinfo "ver" is '#'s)
- *   tick <n> state= time= lerp= pred_org= pred_ang= pred_err= step= view_org= view_ang= [refdef= ... calls=]
- *                                              after each frame; the null renderer's section hashes of the frame drawn
+ *   tick <n> state= time= lerp= pred_org= pred_ang= pred_err= step= view_org= view_ang= [hudstat=] [refdef= ... calls=]
+ *                                              after each frame; the null renderer's section hashes of the frame drawn;
+ *                                              hudstat=<stat>,<value>,<level>, once for each stat a binding gives in
+ *                                              this frame, in stat order: the stat, the value the layout reads for it
+ *                                              and its level (-1 for a number)
  * Fields are written by name from the tables of rrfields.h (rrtext.h's form: floats with %.9g, which gives the bits
  * back). The network carries the parsed state exactly; tick lines hold what the client computes from it in floating
  * point (prediction, interpolation) and what it gives the renderer.
@@ -560,6 +563,16 @@ void Clrec_Print (const char *text)
 	RR_Printf (&prints, "\n");
 }
 
+// writes a tick line's hudstat= field for each stat a binding gives in this frame
+static void HudStatFields (void)
+{
+	int		stat;
+
+	for (stat = 0; stat < MAX_STATS; stat++)
+		if (cl.hudstat.stats[stat].on)
+			RR_Printf (&buf, " hudstat=%d,%d,%d", stat, cl.hudstat.stats[stat].value, cl.hudstat.stats[stat].level);
+}
+
 void Clrec_Tick (void)
 {
 	const char	*ref = Null_FrameDigest ();
@@ -573,7 +586,9 @@ void Clrec_Tick (void)
 	RR_Printf (&buf, " pred_err=%.9g,%.9g,%.9g", cl.pred.error[0], cl.pred.error[1], cl.pred.error[2]);
 	RR_Printf (&buf, " step=%.9g view_org=%.9g,%.9g,%.9g", cl.pred.step, cl.refdef.vieworg[0],
 		cl.refdef.vieworg[1], cl.refdef.vieworg[2]);
-	RR_Printf (&buf, " view_ang=%.9g,%.9g,%.9g%s\n", cl.refdef.viewangles[0], cl.refdef.viewangles[1],
-		cl.refdef.viewangles[2], ref ? ref : "");
+	RR_Printf (&buf, " view_ang=%.9g,%.9g,%.9g", cl.refdef.viewangles[0], cl.refdef.viewangles[1],
+		cl.refdef.viewangles[2]);
+	HudStatFields ();
+	RR_Printf (&buf, "%s\n", ref ? ref : "");
 	Flush ();
 }

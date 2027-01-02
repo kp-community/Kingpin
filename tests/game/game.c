@@ -25,7 +25,8 @@ See the GNU General Public License for more details.
 // dirprobe, shapeprobe, capprobe, layoutprobe and lightprobe lines run the probe checklists of the direction, shape,
 // capsule, layout and light calls. Its soundext and soundprobe lines look up and call the server's sound extension
 // (game/kp_sound.h), and its spawntext line prints the length and hash of the entity text SpawnEntities was given.
-// When the server offers a game's HUD elements (game/kp_hud.h), a scene's level can look the extension up and probe it.
+// When the server offers a game's HUD elements and stat bindings (game/kp_hud.h), a scene's level can look the
+// extension up and probe it.
 #include <limits.h>
 
 #include "../../game/q_shared.h"
@@ -803,7 +804,7 @@ static void Scene_Ps (int argc, char **argv)
 	else if (!strcmp (field, "pm_type") && argc == 5)
 		ps->pmove.pm_type = Scene_PmType (argv[4]);
 	else if (!strcmp (field, "pm_flags") && argc == 5)
-		ps->pmove.pm_flags = (byte)Scene_Flags (argv[4], PMF_CHASECAM);
+		ps->pmove.pm_flags = (byte)Scene_Flags (argv[4], PMF_CHASECAM | PMF_NO_PREDICTION);
 	else if (!strcmp (field, "gravity") && argc == 5)
 		ps->pmove.gravity = (short)Scene_Int (argv[4], 0, 2000);
 	else if (!strcmp (field, "fov") && argc == 5)
@@ -1838,7 +1839,40 @@ static int32_t Hud_Fill (int argc, char **argv)
 	return status;
 }
 
-// the hud verbs. words: the words after the verb (-1: Hud_Set checks them); text_word: the word printed as its length
+// `hudbind BINDING STAT MODE SOURCE INDEX KIND FACTOR BASE LEVELS LIMIT HOLD` (the floats as decimals), or `hudbind
+// BINDING -` for NULL: the level's stat binding. A table without Bind answers UNAVAILABLE
+static int32_t Hud_Bind (int argc, char **argv)
+{
+	kp_hud_binding_t	b;
+	int32_t				binding;
+
+	if (argc != 5 && argc != 14)
+		Scene_Error ("not the number of words for", argv[2]);
+	binding = Scene_Int32 (argv[3]);
+	if (!KP_HUD_HAS (hud, Bind))
+		return KP_HUD_UNAVAILABLE;
+	if (argc == 5)
+	{
+		if (strcmp (argv[4], "-"))
+			Scene_Error ("not - after the binding:", argv[4]);
+		return hud->Bind (binding, NULL);
+	}
+	memset (&b, 0, sizeof(b));
+	b.size = (int32_t)sizeof(b);
+	b.stat = Scene_Int32 (argv[4]);
+	b.mode = Scene_Int32 (argv[5]);
+	b.source = Scene_Int32 (argv[6]);
+	b.index = Scene_Int32 (argv[7]);
+	b.kind = Scene_Int32 (argv[8]);
+	b.factor = Scene_Float (argv[9]);
+	b.base = Scene_Int32 (argv[10]);
+	b.levels = Scene_Int32 (argv[11]);
+	b.limit = Scene_Float (argv[12]);
+	b.hold = Scene_Float (argv[13]);
+	return hud->Bind (binding, &b);
+}
+
+// the hud verbs. words: the words after the verb (-1: the call checks them); text_word: the word printed as its length
 // (0: none)
 static const struct
 {
@@ -1853,7 +1887,8 @@ static const struct
 	{ "hudvalue", 5, 0, Hud_Value },
 	{ "hudremove", 2, 0, Hud_Remove },
 	{ "hudclear", 1, 0, Hud_Clear },
-	{ "hudfill", 3, 0, Hud_Fill }
+	{ "hudfill", 3, 0, Hud_Fill },
+	{ "hudbind", -1, 0, Hud_Bind }
 };
 
 // prints a hud verb's line: its words as the scene gave them (a text as its length), then the status, or - without the
@@ -3120,6 +3155,7 @@ static const struct
 	{ "hudremove", Scene_Hud },
 	{ "hudclear", Scene_Hud },
 	{ "hudfill", Scene_Hud },
+	{ "hudbind", Scene_Hud },
 	{ "enttable", Scene_EntityTable },
 	{ "dir", Scene_Direction },
 	{ "dirprobe", Scene_DirectionProbe },

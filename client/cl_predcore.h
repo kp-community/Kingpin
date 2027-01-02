@@ -96,6 +96,15 @@ typedef struct
 		qboolean	ground;			// it ended on the ground
 	} sent;
 
+	// where the run ended: after its last step, the pending command's included, or the snapshot's state when no step
+	// ran. A run that does not predict leaves it as it was
+	struct
+	{
+		int			pm_type;		// the movement type
+		int			velocity[3];	// 1/8 units a second
+		pmstate_t	state;			// the movement state record
+	} end;
+
 	int			origins[CMD_BACKUP][3];	// predicted origin after each command, 1/8 units: for comparing against the server
 	int			step_seq;			// the sent command whose stair step has been taken (with cl_async: once per command)
 	int			pending_step_seq;	// the same for the pending command
@@ -105,6 +114,9 @@ typedef struct
 // 32 bits with in->wide); updates p. Returns false when more than CMD_BACKUP commands are outstanding: p is left as
 // it was
 qboolean CL_Predict (const predin_t *in, prediction_t *p);
+
+// whether CL_Predict runs the movement for in, rather than setting only the view angles
+qboolean CL_PredictsMovement (const predin_t *in);
 
 // a snapshot arrived: compares the server's origin after command ack with what was predicted for it, sets p->error and
 // corrects the ring. delta gets the difference in 1/8 units; returns the sum of its absolute values (a difference or a

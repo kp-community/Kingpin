@@ -92,7 +92,8 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 //                that, with the level's other tables, would hold more than KP_TABLES_MAX_ENTRIES entries in all,
 //                that is, when 2 * models + sounds + images is above KP_TABLES_MAX_ENTRIES - 1952 (the other
 //                tables take 1,952 entries, and the model skins as many as the models), less the entries of a table
-//                another extension added in the same SpawnEntities (kp_entity.h's part layouts and lights); or, in a
+//                another extension added in the same SpawnEntities (kp_entity.h's part layouts and lights) and, once
+//                the library has looked KP_DRAFT_HUD_1 up, kp_hud.h's KP_HUD_BINDINGS binding entries; or, in a
 //                second call during the same SpawnEntities, a count below the one the first gave
 //   UNAVAILABLE  the server cannot serve a level with wide tables now: a server built without KPNP, a dedicated server
 //                whose sv_kpnp is 0 (no one could join), any level that is not a game (a cinematic, a demo, a

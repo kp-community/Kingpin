@@ -30,6 +30,7 @@ extern int			fake_kpnp_count, fake_kpnp_table, fake_kpnp_index;
 extern int			fake_alloc_pass;
 extern int			fake_layout_entries;
 extern int			fake_light_entries;
+extern int64_t		fake_reserve_entries, fake_reserve_bytes;
 
 static const kp_tables_draft1_t	*ext;
 
@@ -67,6 +68,7 @@ static void Setup (void)
 	fake_alloc_pass = -1;
 	fake_layout_entries = 0;
 	fake_light_entries = 0;
+	fake_reserve_entries = fake_reserve_bytes = 0;
 	SV_WideTablesRegister ();
 	ext = fake_ext_table;
 	fake_kpnp_count = 0;
@@ -162,6 +164,28 @@ static void test_tables_fit (void)
 	TEST_ASSERT (SV_TableSet (RT_MODELS, 280, "models/wide.md2"));
 	TEST_CHECK (SV_TablesFit (NULL, 0, KPNP_TABLE_BYTES - level - 99 - 15));
 	TEST_CHECK (!SV_TablesFit (NULL, 0, KPNP_TABLE_BYTES - level - 99 - 14));
+	SV_WideTablesShutdown ();
+}
+
+// what KP_hud_binding will take (SV_HudTableReserve) counts in both sums, and nothing while it answers 0 and 0
+static void test_tables_fit_reserve (void)
+{
+	const int64_t	level = 13 + 9 * 2 + 3;
+
+	Setup ();
+	TEST_ASSERT (Level (10, true));
+	TEST_CHECK (SV_TablesFit (NULL, KPNP_TABLE_ENTRIES - MAX_CONFIGSTRINGS, KPNP_TABLE_BYTES - level));
+	fake_reserve_entries = 1024;
+	TEST_CHECK (SV_TablesFit (NULL, KPNP_TABLE_ENTRIES - MAX_CONFIGSTRINGS - 1024, 0));
+	TEST_CHECK (!SV_TablesFit (NULL, KPNP_TABLE_ENTRIES - MAX_CONFIGSTRINGS - 1023, 0));
+	TEST_CHECK (SV_TablesFit (NULL, 0, KPNP_TABLE_BYTES - level));
+	fake_reserve_entries = 0;
+	fake_reserve_bytes = 1024 * 116;
+	TEST_CHECK (SV_TablesFit (NULL, 0, KPNP_TABLE_BYTES - level - 1024 * 116));
+	TEST_CHECK (!SV_TablesFit (NULL, 0, KPNP_TABLE_BYTES - level - 1024 * 116 + 1));
+	TEST_CHECK (SV_TablesFit (NULL, KPNP_TABLE_ENTRIES - MAX_CONFIGSTRINGS, 0));
+	fake_reserve_bytes = 0;
+	TEST_CHECK (SV_TablesFit (NULL, 0, KPNP_TABLE_BYTES - level));
 	SV_WideTablesShutdown ();
 }
 
@@ -662,6 +686,7 @@ TEST_LIST = {
 	{"declare_statuses", test_declare_statuses},
 	{"declare_sum", test_declare_sum},
 	{"tables_fit", test_tables_fit},
+	{"tables_fit_reserve", test_tables_fit_reserve},
 	{"declare_with_layouts", test_declare_with_layouts},
 	{"declare_with_lights", test_declare_with_lights},
 	{"declare_unavailable", test_declare_unavailable},

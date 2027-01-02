@@ -122,6 +122,7 @@ extern char cl_weaponmodels[MAX_CLIENTWEAPONMODELS][MAX_QPATH];
 extern int num_cl_weaponmodels;
 
 #include "cl_predcore.h"
+#include "cl_hudstat.h"
 #include "cl_dircore.h"
 
 // the movement a level names (KP-RFC 0003, Section 7.1): how wide the player's position is, and which move the client
@@ -183,6 +184,7 @@ typedef struct
 	char		layout[1024];		// general 2D overlay
 	int			inventory[MAX_ITEMS];
 	hudset_t	hud;				// the elements the server set (KP_DRAFT_HUD_1, game/kp_hud.h); empty at each level
+	clhudstat_t	hudstat;			// the level's stat bindings and the stats they give this frame (KPNP only)
 
 	//
 	// non-gameserver infornamtion

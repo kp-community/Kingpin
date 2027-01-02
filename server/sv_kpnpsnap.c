@@ -19,6 +19,7 @@ each frame and each client's view of it. Compiled only in a build with libkpnp.
 */
 #include "sv_kpnp.h"
 #include "../qcommon/movelevel.h"
+#include "../qcommon/hudstat.h"
 
 // the world of the newest tick, one row for every viewer, and each entity's class (0: not in the world)
 static msgk_entity_t	svk_world[MAX_EDICTS];
@@ -49,7 +50,8 @@ enum
 	SVK_ONCE_STRING,
 	SVK_ONCE_LAYOUT,
 	SVK_ONCE_LIGHT,
-	SVK_ONCE_INDEX
+	SVK_ONCE_INDEX,
+	SVK_ONCE_BINDING
 };
 
 // prints that who (an entity, a player) named a model or a sound outside the level's tables
@@ -183,7 +185,7 @@ static int64_t SVK_StringsBytes (void)
 // be set is reported once: its layout's entities are drawn as with none, and the level is still served
 static void SVK_DeclareLayouts (kpnp_server *svk, int *count)
 {
-	const msgk_table_t	*table = MSG_KpnpTableNamed ("KP_part_layouts");
+	const msgk_table_t	*table = MSG_KpnpTableNamed (MSGK_PART_LAYOUTS_NAME);
 	const partgroup_t	*groups;
 	char				text[PL_TEXT_MAX + 1];
 	int					layout, n, entries = SV_PartLayoutEntries ();
@@ -207,7 +209,7 @@ static void SVK_DeclareLayouts (kpnp_server *svk, int *count)
 // cannot be set is reported once: its number's entities show no lights, and the level is still served
 static void SVK_DeclareLights (kpnp_server *svk, int *count)
 {
-	const msgk_table_t	*table = MSG_KpnpTableNamed ("KP_lights");
+	const msgk_table_t	*table = MSG_KpnpTableNamed (MSGK_LIGHTS_NAME);
 	const kplight_t		*lights;
 	char				*text;
 	int					light, n, length;
@@ -232,6 +234,26 @@ static void SVK_DeclareLights (kpnp_server *svk, int *count)
 				"KPNP: entry %i of %s could not be set (%d): KPNP clients show no lights for it\n", light, table->name, r);
 	}
 	Z_Free (text);
+}
+
+// sets each held binding's entry of KP_hud_binding and counts those set in count
+static void SVK_DeclareBindings (kpnp_server *svk, int *count)
+{
+	kp_hud_binding_t	b;
+	int					binding;
+
+	for (binding = 0; binding < KP_HUD_BINDINGS; binding++)
+		if (SV_HudBinding (binding, &b) && SV_KpnpSetHudBinding (svk, binding) == KPNP_OK)
+			(*count)++;
+}
+
+// sets the entries of every game table the level declared
+static void SVK_DeclareGameTables (kpnp_server *svk, msgk_level_log_t *decl)
+{
+	SVK_DeclareLayouts (svk, &decl->entries);
+	SVK_DeclareLights (svk, &decl->entries);
+	if (decl->bindings)
+		SVK_DeclareBindings (svk, &decl->entries);
 }
 
 static kpnp_result SVK_DeclareBaselines (kpnp_server *svk, int *count)
@@ -288,12 +310,26 @@ static void SVK_TableSizes (int sizes[RT_NUM])
 _Static_assert (KPNP_VERSION_MAJOR == 0 && KPNP_VERSION_MINOR == 4, "KPNP_LIB_ENTRY_MOST and KPNP_LIB_LEVEL_MOST are "
 	"libkpnp 0.4's: set them for this libkpnp");
 
+// the bytes the entries of KP_hud_binding take on stream 0: one for each binding the level holds
+static int64_t SVK_BindingsBytes (void)
+{
+	kp_hud_binding_t	held;
+	char				text[HUDSTAT_TEXT_LONGEST + 1];
+	int64_t				bytes = 0;
+	int					binding;
+
+	for (binding = 0; binding < KP_HUD_BINDINGS; binding++)
+		if (SV_HudBinding (binding, &held) && HudStat_Text (&held, text, sizeof(text)))
+			bytes += MSG_KpnpTableSetBytes (MSGK_T_HUD_BINDINGS, (uint32_t)binding, (int64_t)strlen (text));
+	return bytes;
+}
+
 int64_t SV_KpnpLevelBytes (int light, int length)
 {
 	const kpnp_table_desc	*tables;
 	size_t					num_tables, i;
 	int						sizes[RT_NUM], l, n, entries = 0, longest = 0, layouts = SV_PartLayoutEntries ();
-	int64_t					bytes = SVK_LEVEL_RESERVE + SVK_StringsBytes ();
+	int64_t					bytes = SVK_LEVEL_RESERVE + SVK_StringsBytes () + SVK_BindingsBytes ();
 
 	for (l = 1; l <= KL_MAX_NUMBER; l++)
 	{
@@ -308,7 +344,8 @@ int64_t SV_KpnpLevelBytes (int light, int length)
 		if (SV_PartLayout (l, &n))
 			bytes += MSG_KpnpTableSetBytes (MSGK_T_PART_LAYOUTS, (uint32_t)l, (int64_t)n * PL_GROUP_TEXT);
 	SVK_TableSizes (sizes);
-	tables = MSG_KpnpTableDescs (sizes, &(msgk_extra_sizes_t){layouts, entries, longest}, &num_tables);
+	tables = MSG_KpnpTableDescs (sizes, &(msgk_game_sizes_t){layouts, entries, longest, SV_HudBindingEntries ()},
+		&num_tables);
 	for (i = 0; i < num_tables; i++)
 		bytes += MSG_KpnpTableDefBytes (&tables[i]);
 	return bytes;
@@ -328,13 +365,29 @@ static int SVK_DeclareFlags (const int sizes[RT_NUM])
 		| (SV_HudUsed () ? MSGK_DECLARE_HUD : 0);
 }
 
+// fills svk_sizes and returns the level's table descriptions, num_tables of them; decl->bindings records whether
+// KP_hud_binding is among them. When the level holds bindings that no longer have room, it prints why
+static const kpnp_table_desc *SVK_DeclaredTables (msgk_level_log_t *decl, size_t *num_tables)
+{
+	msgk_game_sizes_t	game = {SV_PartLayoutEntries (), SV_EntityLightEntries (), SV_EntityLightLongest (),
+		SV_HudBindingEntries ()};
+
+	SVK_TableSizes (svk_sizes);
+	if (game.binding_entries && SV_KpnpLevelBytes (0, 0) > KPNP_LIB_LEVEL_MOST)
+		game.binding_entries = 0;
+	decl->bindings = game.binding_entries > 0;
+	if (!decl->bindings && SVK_BindingsBytes () > 0)
+		Com_Printf ("KPNP: %s is not declared: the level's tables have no room for it; KPNP clients show the server's "
+			"stats\n", MSGK_HUD_BINDING_NAME);
+	return MSG_KpnpTableDescs (svk_sizes, &game, num_tables);
+}
+
 kpnp_result SV_KpnpDeclare (kpnp_server *svk, msgk_level_log_t *decl)
 {
 	const kpnp_table_desc	*tables;
 	const kpnp_class_desc	*classes;
 	size_t					num_tables, num_classes;
 	int						numvalues, numstate, declare;
-	msgk_extra_sizes_t		extra = {SV_PartLayoutEntries (), SV_EntityLightEntries (), SV_EntityLightLongest ()};
 	kpnp_result				r;
 
 	svk_last_tick = -1;
@@ -347,8 +400,7 @@ kpnp_result SV_KpnpDeclare (kpnp_server *svk, msgk_level_log_t *decl)
 		return KPNP_E_LIMIT;
 
 	// the tables first: the classes' index fields name them (7.2)
-	SVK_TableSizes (svk_sizes);
-	tables = MSG_KpnpTableDescs (svk_sizes, &extra, &num_tables);
+	tables = SVK_DeclaredTables (decl, &num_tables);
 	Movelevel_ServerRecords (&numvalues, &numstate);
 	declare = SVK_DeclareFlags (svk_sizes);
 	decl->hud = (declare & MSGK_DECLARE_HUD) != 0;
@@ -362,10 +414,7 @@ kpnp_result SV_KpnpDeclare (kpnp_server *svk, msgk_level_log_t *decl)
 		r = SVK_DeclareStrings (svk, &decl->entries);
 	}
 	if (r == KPNP_OK)
-	{
-		SVK_DeclareLayouts (svk, &decl->entries);
-		SVK_DeclareLights (svk, &decl->entries);
-	}
+		SVK_DeclareGameTables (svk, decl);
 	if (r == KPNP_OK)
 		r = SVK_DeclareBaselines (svk, &decl->baselines);
 	decl->tables = (int)num_tables;
@@ -384,6 +433,23 @@ kpnp_result SV_KpnpSetEntry (kpnp_server *svk, restable_t t, int index)
 	if (r != KPNP_OK && r != KPNP_EMPTY)
 		Com_PrintfOnce (LO_SERVER_LEVEL, "sv.kpnp", SVK_ONCE_STRING,
 			"KPNP: entry %i of %s could not be set (%d): KPNP clients do not have it\n", index, table->name, r);
+	return r;
+}
+
+kpnp_result SV_KpnpSetHudBinding (kpnp_server *svk, int binding)
+{
+	const msgk_table_t	*table = MSG_KpnpTableNamed (MSGK_HUD_BINDING_NAME);
+	kp_hud_binding_t	held;
+	char				text[HUDSTAT_TEXT_LONGEST + 1] = "";
+	kpnp_result			r;
+
+	if (SV_HudBinding (binding, &held))
+		HudStat_Text (&held, text, sizeof(text));
+	r = SVK_SetValue (svk, table, binding, text);
+	if (r != KPNP_OK)
+		Com_PrintfOnce (LO_SERVER_LEVEL, "sv.kpnp", SVK_ONCE_BINDING,
+			"KPNP: entry %i of %s could not be set (%d): KPNP clients show the server's stat\n", binding,
+			table->name, r);
 	return r;
 }
 

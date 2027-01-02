@@ -161,12 +161,32 @@ static void CL_KeepStep (prediction_t *p, int seq, const pmove_t *pm, const pmwi
 	p->sent.ground = pm->groundentity != NULL;
 }
 
+// keeps in p where the run ended: the view origin, and the movement type, velocity and state record after the last
+// step (the snapshot's when no step ran)
+static void CL_KeepEnd (prediction_t *p, const pmove_t *pm, const pmwide_t *w, const pmstate_t *state)
+{
+	int		i;
+
+	for (i=0 ; i<3 ; i++)
+	{
+		p->origin[i] = w->origin[i]*0.125;
+		p->end.velocity[i] = w->velocity[i];
+	}
+	p->end.pm_type = pm->s.pm_type;
+	p->end.state = *state;
+}
+
+qboolean CL_PredictsMovement (const predin_t *in)
+{
+	return in->move && !(in->base.pm_flags & PMF_NO_PREDICTION);
+}
+
 /*
 =================
 CL_Predict
 
 Runs the commands the server has not acknowledged yet, and the pending one, starting from the snapshot's movement
-state, and writes the results to p. Of p it reads only the origins and stair step sequences it wrote before.
+state, and writes the view and where the run ended (p->end) to p. With prediction off it sets only the view angles.
 Returns false and leaves p as it was when more than CMD_BACKUP commands are outstanding.
 =================
 */
@@ -183,7 +203,7 @@ qboolean CL_Predict (const predin_t *in, prediction_t *p)
 	int			oldz;
 	int			frame_ran = 0;		// a command was predicted (see the end)
 
-	if (!in->move || (in->base.pm_flags & PMF_NO_PREDICTION))
+	if (!CL_PredictsMovement (in))
 	{	// just set angles
 		for (i=0 ; i<3 ; i++)
 		{
@@ -263,9 +283,7 @@ qboolean CL_Predict (const predin_t *in, prediction_t *p)
 	}
 
 
-	// copy results out for rendering
-	for (i=0 ; i<3 ; i++)
-		p->origin[i] = w.origin[i]*0.125;
+	CL_KeepEnd (p, &pm, &w, &state);
 
 	// the commands cover whole milliseconds; the rest of the frame's exact time (under a millisecond either way, cl_main.c)
 	// is covered by the velocity, so the view moves by the same distance in every frame of a steady run. The same movement

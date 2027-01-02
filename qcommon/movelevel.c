@@ -570,3 +570,18 @@ qboolean Movelevel_ClientRuns (qboolean predict, int pm_type)
 
 	return Movelevel_Client (predict) == Movelevel_ClientStep && m->code && Movecode_Runs (m->code, pm_type);
 }
+
+qboolean Movelevel_ClientStateWords (int *floats, int *ints)
+{
+	const mlmodule_t	*m = Movelevel_ClientModule ();
+	int					values, words;
+
+	*floats = 0;
+	*ints = 0;
+	if (!m->code)
+		return false;
+	Movecode_Records (m->code, &values, &words);
+	*floats = Movecode_StateFloats (m->code);
+	*ints = words > *floats ? words - *floats : 0;
+	return true;
+}

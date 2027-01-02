@@ -799,6 +799,30 @@ static void test_client_runs (void)
 	Reset ();
 }
 
+// Movelevel_ClientStateWords gives how many float and integer words the record of the client's module has, and 0
+// and 0 with none
+static void test_client_state_words (void)
+{
+	kpm_decl_t	d;
+	byte		data[MOVEDECL_MAX];
+	int			length, floats = 5, ints = 5;
+
+	Reset ();
+	TEST_CHECK (!Movelevel_ClientStateWords (&floats, &ints) && floats == 0 && ints == 0);
+	Movedecl_Default (&d);
+	d.state_floats = 1;
+	d.state_ints = 1;
+	length = Movedecl_Make (data, &d, MOVEDECL_COUNTER);
+	FakeFS_Add ("move/d.wasm", data, length, false);
+	TEST_ASSERT (Movelevel_ServerStart ("move/d.wasm", NULL) == Movelevel_Server);
+	floats = ints = 5;
+	TEST_CHECK (!Movelevel_ClientStateWords (&floats, &ints) && floats == 0 && ints == 0);	// not a local connection
+	Movelevel_ClientLocal (true);
+	TEST_CHECK (Movelevel_ClientStateWords (&floats, &ints) && floats == 1 && ints == 1);
+	Movelevel_ClientLocal (false);
+	Reset ();
+}
+
 // the owner rule: the words a step of a type reads are the record's for its own type, zeros for another, and the record
 // read is not changed; a step of mode 16 reads a mode 17 record as zeros, on the server and in the local client's
 // prediction, and its own mode's record as it is
@@ -1373,6 +1397,7 @@ TEST_LIST = {
 	{ "dispatch", test_dispatch },
 	{ "native_vehicle_vec", test_native_vehicle_vec },
 	{ "client_runs", test_client_runs },
+	{ "client_state_words", test_client_state_words },
 	{ "owner_rule", test_owner_rule },
 	{ "failed_step_record", test_failed_step_record },
 	{ "binding_state", test_binding_state },

@@ -137,8 +137,9 @@ typedef struct
 #define	MSGK_HUD_CONTENT	6	// KP_hud_content: an msgk_hudcontent_t
 #define	MSGK_CLASS_MAX		MSGK_HUD_CONTENT	// the highest class number
 
-// a configuration string table: the strings first to first + count - 1, each at most length bytes. KP_part_layouts and
-// KP_lights, which hold no configuration string, have first -1 and their count entries
+// a table: the configuration strings first to first + count - 1, each at most length bytes. The game tables
+// (KP_part_layouts, KP_lights and KP_hud_binding) hold no configuration strings: their first is -1 and count is their
+// entries
 typedef struct
 {
 	uint32_t	table;			// the table's number
@@ -156,7 +157,11 @@ typedef struct
 #define	MSGK_DECLARE_HUD		64	// MSG_KpnpClasses: the two HUD classes are declared too
 
 #define	MSGK_T_PART_LAYOUTS		12	// KP_part_layouts' number (not a configuration string table)
+#define	MSGK_PART_LAYOUTS_NAME	"KP_part_layouts"
 #define	MSGK_T_LIGHTS			13	// KP_lights' number (not a configuration string table)
+#define	MSGK_LIGHTS_NAME		"KP_lights"
+#define	MSGK_T_HUD_BINDINGS		14	// KP_hud_binding's number (not a configuration string table)
+#define	MSGK_HUD_BINDING_NAME	"KP_hud_binding"
 
 // the classes a level declares, and the rows a client keeps their fields in (msg_kpnp.c), good until the next call. The
 // player class declares its first numvalues movement values and numstate state words (0 without a movement module);
@@ -174,27 +179,29 @@ void MSG_KpnpClassText (const struct kpnp_class_desc *c, char *text, size_t size
 qboolean MSG_KpnpSoundAdditions (msgk_sound_t *s);
 
 // the tables, one for each range of configuration strings. Strings 8 to 28 are the status bar's tail, which entry 7 of
-// kp.level holds: they belong to no table (MSG_KpnpTableOf gives NULL). Beside them the entity extension's two
-// (game/kp_entity.h), KP_part_layouts and KP_lights, whose entries are the level's part layouts and lights, not
-// configuration strings: MSG_KpnpTables and MSG_KpnpTableOf do not give them.
+// kp.level holds: they belong to no table (MSG_KpnpTableOf gives NULL). Beside them the game tables, whose entries are
+// not configuration strings: the entity extension's KP_part_layouts and KP_lights (game/kp_entity.h), the level's part
+// layouts and lights, and the HUD extension's KP_hud_binding (game/kp_hud.h), the level's stat bindings.
+// MSG_KpnpTables and MSG_KpnpTableOf do not give them.
 
-// what a level declares of the entity extension's tables: each with its entries, none when they are 0; light_length is
-// the longest value of KP_lights the level sets
+// what a level declares of the game tables: each with its entries, none when they are 0; light_length is the longest
+// value of KP_lights the level sets
 typedef struct
 {
 	int		layout_entries;
 	int		light_entries, light_length;
-} msgk_extra_sizes_t;
+	int		binding_entries;
+} msgk_game_sizes_t;
 // the descriptions as the server declares them. sizes[RT_MODELS], [RT_SOUNDS] and [RT_IMAGES] are the entries of those
-// tables (the model skins take the models'); NULL for protocol 32's sizes. Then the entity extension's tables extra
-// declares (NULL: none). Good until the next call
-const struct kpnp_table_desc *MSG_KpnpTableDescs (const int sizes[RT_NUM], const msgk_extra_sizes_t *extra,
+// tables (the model skins take the models'); NULL for protocol 32's sizes. Then the game tables that game gives (NULL:
+// none). Good until the next call
+const struct kpnp_table_desc *MSG_KpnpTableDescs (const int sizes[RT_NUM], const msgk_game_sizes_t *game,
 	size_t *count);
 const msgk_table_t *MSG_KpnpTables (int *count);
 const msgk_table_t *MSG_KpnpTableOf (int cs, int *index);	// configuration string cs's table and its entry there
 // the configuration string whose entry carries cs: CS_STATUSBAR for the status bar's tail (8 to 28), else cs itself
 int MSG_KpnpEntryOf (int cs);
-// the table of that name, the entity extension's included; NULL for a name of no table of this engine's
+// the table of that name, the game tables included; NULL for a name of no table of this engine's
 const msgk_table_t *MSG_KpnpTableNamed (const char *name);
 // the bytes a table's TABLEDEF, and a TABLESET of entry index of table number table with a value of length bytes, take
 // on stream 0: the message's type and length, then its body (KP-RFC 0003 6.2)
@@ -260,6 +267,7 @@ typedef struct
 	int			tick_ms;
 	int			classes, tables, entries, baselines;
 	qboolean	hud;			// the server: the level declared the HUD classes (MSGK_DECLARE_HUD)
+	qboolean	bindings;		// the server: the level declared KP_hud_binding
 	double		t_level, t_ready, t_enter, t_snapshot;
 	qboolean	logged;			// its event is written
 } msgk_level_log_t;

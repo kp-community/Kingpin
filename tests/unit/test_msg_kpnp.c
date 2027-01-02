@@ -63,6 +63,10 @@ See the GNU General Public License for more details.
 //                     KP_part_layouts appended only for layouts above 0 (1, 256), at classic   layout_tables
 //                     and wide sizes: number 12, those entries, length PL_TEXT_MAX; found by
 //                     MSG_KpnpTableNamed with first -1, not one of MSG_KpnpTables
+//   MSG_KpnpTableDescs  KP_hud_binding appended only for bindings above 0 (1, 1024), at classic  binding_tables
+//                     and wide sizes, alone and after KP_part_layouts: number 14, those entries,
+//                     length KP_HUD_BINDING_TEXT; found by MSG_KpnpTableNamed with first -1, not
+//                     one of MSG_KpnpTables; bindings 0 gives the descriptions as without it
 //   MSG_KpnpClasses   MSGK_DECLARE_LAYOUT: KP_part_layout last but the old origin's, alone     layout_classes
 //                     and after each of the other groups and parts.wide; without it as before
 //   libkpnp           the tables with KP_part_layouts and the field taken; a row's layout      layout_wire
@@ -108,6 +112,7 @@ See the GNU General Public License for more details.
 #include "../../qcommon/partlayout.h"
 #include "../../qcommon/net_kpnp.h"
 #include "../../game/kp_sound.h"
+#include "../../game/kp_hud.h"
 #include "kpnp/kpnp.h"
 #include "kpnp/registry.h"
 
@@ -492,7 +497,7 @@ static kpnp_server *lib_server (int numvalues, int numstate)
 	if (r == KPNP_OK)
 	{
 		call = "kpnp_server_tables";
-		tables = MSG_KpnpTableDescs (lib_sizes, &(msgk_extra_sizes_t){lib_layouts, 0, 0}, &n);
+		tables = MSG_KpnpTableDescs (lib_sizes, &(msgk_game_sizes_t){lib_layouts, 0, 0, 0}, &n);
 		r = kpnp_server_tables (server, tables, n);
 	}
 	if (r == KPNP_OK)
@@ -1720,15 +1725,15 @@ static void test_layout_tables (void)
 	desc = MSG_KpnpTableDescs (sizes, NULL, &n);
 	TEST_ASSERT (n == (size_t)num);
 	memcpy (wide, desc, n * sizeof(wide[0]));
-	TEST_CHECK (MSG_KpnpTableDescs (NULL, &(msgk_extra_sizes_t){-1, 0, 0}, &n) && n == (size_t)num);
+	TEST_CHECK (MSG_KpnpTableDescs (NULL, &(msgk_game_sizes_t){-1, 0, 0, 0}, &n) && n == (size_t)num);
 
 	for (k = 0; k < sizeof(layouts) / sizeof(layouts[0]); k++)
 	{
 		TEST_CASE_ ("%d entries", layouts[k]);
-		desc = MSG_KpnpTableDescs (NULL, &(msgk_extra_sizes_t){layouts[k], 0, 0}, &n);
+		desc = MSG_KpnpTableDescs (NULL, &(msgk_game_sizes_t){layouts[k], 0, 0, 0}, &n);
 		TEST_CHECK (n == (size_t)num + 1 && !memcmp (desc, classic, num * sizeof(classic[0])));
 		TEST_CHECK (layout_desc (&desc[num], (uint64_t)layouts[k]));
-		desc = MSG_KpnpTableDescs (sizes, &(msgk_extra_sizes_t){layouts[k], 0, 0}, &n);
+		desc = MSG_KpnpTableDescs (sizes, &(msgk_game_sizes_t){layouts[k], 0, 0, 0}, &n);
 		TEST_CHECK (n == (size_t)num + 1 && !memcmp (desc, wide, num * sizeof(wide[0])));
 		TEST_CHECK (layout_desc (&desc[num], (uint64_t)layouts[k]));
 	}
@@ -1740,6 +1745,77 @@ static void test_layout_tables (void)
 		TEST_CHECK_ (tables[i].table != MSGK_T_PART_LAYOUTS && strcmp (tables[i].name, "KP_part_layouts"), "%s",
 			tables[i].name);
 	TEST_CHECK (MSG_KpnpTableNamed ("KP_part_layout") == NULL);
+}
+
+// whether d describes KP_hud_binding with that many entries
+static qboolean binding_desc (const kpnp_table_desc *d, uint64_t entries)
+{
+	return d->id.v == MSGK_T_HUD_BINDINGS && d->entries == entries && d->length == KP_HUD_BINDING_TEXT
+		&& !strcmp (d->name, "KP_hud_binding");
+}
+
+// KP_hud_binding is declared only for bindings above 0, after the strings' tables and after the entity extension's
+// tables when they are declared too; with bindings 0 the descriptions are the same as without the table. It is found
+// by its name as a table that holds no configuration string, and is not one of the strings' tables
+static void test_binding_tables (void)
+{
+	static kpnp_table_desc	classic[16], wide[16], both[16];
+	static const int		bindings[] = {1, KP_HUD_BINDINGS};
+	const kpnp_table_desc	*desc;
+	const msgk_table_t		*t, *tables;
+	int						sizes[RT_NUM], num, i;
+	size_t					n, k;
+
+	tables = MSG_KpnpTables (&num);
+	desc = MSG_KpnpTableDescs (NULL, NULL, &n);
+	TEST_ASSERT (n == (size_t)num && n < 16);
+	memcpy (classic, desc, n * sizeof(classic[0]));
+	table_sizes (sizes, 1000, 600, 400);
+	desc = MSG_KpnpTableDescs (sizes, NULL, &n);
+	TEST_ASSERT (n == (size_t)num);
+	memcpy (wide, desc, n * sizeof(wide[0]));
+	desc = MSG_KpnpTableDescs (NULL, &(msgk_game_sizes_t){0, 0, 0, -1}, &n);
+	TEST_CHECK (n == (size_t)num && !memcmp (desc, classic, num * sizeof(classic[0])));
+	desc = MSG_KpnpTableDescs (sizes, &(msgk_game_sizes_t){0, 0, 0, -5}, &n);
+	TEST_CHECK (n == (size_t)num && !memcmp (desc, wide, num * sizeof(wide[0])));
+
+	for (k = 0; k < sizeof(bindings) / sizeof(bindings[0]); k++)
+	{
+		TEST_CASE_ ("%d entries", bindings[k]);
+		desc = MSG_KpnpTableDescs (NULL, &(msgk_game_sizes_t){0, 0, 0, bindings[k]}, &n);
+		TEST_CHECK (n == (size_t)num + 1 && !memcmp (desc, classic, num * sizeof(classic[0])));
+		TEST_CHECK (binding_desc (&desc[num], (uint64_t)bindings[k]));
+		desc = MSG_KpnpTableDescs (sizes, &(msgk_game_sizes_t){0, 0, 0, bindings[k]}, &n);
+		TEST_CHECK (n == (size_t)num + 1 && !memcmp (desc, wide, num * sizeof(wide[0])));
+		TEST_CHECK (binding_desc (&desc[num], (uint64_t)bindings[k]));
+
+		// with the part layouts: theirs first, then the bindings'
+		desc = MSG_KpnpTableDescs (sizes, &(msgk_game_sizes_t){PL_TABLE_ENTRIES, 0, 0, bindings[k]}, &n);
+		TEST_CHECK (n == (size_t)num + 2 && !memcmp (desc, wide, num * sizeof(wide[0])));
+		TEST_CHECK (layout_desc (&desc[num], PL_TABLE_ENTRIES) && binding_desc (&desc[num + 1], (uint64_t)bindings[k]));
+		TEST_ASSERT (n <= 16);
+		memcpy (both, desc, n * sizeof(both[0]));
+		desc = MSG_KpnpTableDescs (NULL, &(msgk_game_sizes_t){1, 0, 0, bindings[k]}, &n);
+		TEST_CHECK (n == (size_t)num + 2 && !memcmp (desc, classic, num * sizeof(classic[0])));
+		TEST_CHECK (layout_desc (&desc[num], 1) && binding_desc (&desc[num + 1], (uint64_t)bindings[k]));
+
+		// with the lights too: the layouts', the lights', then the bindings'
+		desc = MSG_KpnpTableDescs (NULL, &(msgk_game_sizes_t){1, 3, KL_ENTRY_MAX, bindings[k]}, &n);
+		TEST_CHECK (n == (size_t)num + 3 && layout_desc (&desc[num], 1) && desc[num + 1].id.v == MSGK_T_LIGHTS
+			&& binding_desc (&desc[num + 2], (uint64_t)bindings[k]));
+	}
+	desc = MSG_KpnpTableDescs (sizes, &(msgk_game_sizes_t){PL_TABLE_ENTRIES, 0, 0, 0}, &n);
+	TEST_CHECK (n == (size_t)num + 1 && layout_desc (&desc[num], PL_TABLE_ENTRIES));
+	TEST_CHECK (!memcmp (desc, both, (num + 1) * sizeof(both[0])));
+
+	t = MSG_KpnpTableNamed ("KP_hud_binding");
+	TEST_CHECK (t && t->table == MSGK_T_HUD_BINDINGS && t->first == -1 && t->count == KP_HUD_BINDINGS
+		&& t->length == KP_HUD_BINDING_TEXT && !t->rt);
+	TEST_CHECK (t != MSG_KpnpTableNamed ("KP_part_layouts") && MSG_KpnpTableNamed ("KP_part_layouts"));
+	for (i = 0; i < num; i++)
+		TEST_CHECK_ (tables[i].table != MSGK_T_HUD_BINDINGS && strcmp (tables[i].name, "KP_hud_binding"), "%s",
+			tables[i].name);
+	TEST_CHECK (MSG_KpnpTableNamed ("KP_hud_bindings") == NULL && MSG_KpnpTableNamed ("KP_hud_binding ") == NULL);
 }
 
 /*
@@ -2919,18 +2995,18 @@ static void test_light_tables (void)
 	memcpy (classic, desc, n * sizeof(classic[0]));
 
 	TEST_CASE ("no lights");
-	desc = MSG_KpnpTableDescs (NULL, &(msgk_extra_sizes_t){0, 0, KL_ENTRY_MAX}, &n);
+	desc = MSG_KpnpTableDescs (NULL, &(msgk_game_sizes_t){0, 0, KL_ENTRY_MAX, 0}, &n);
 	TEST_CHECK (n == (size_t)num && !memcmp (desc, classic, n * sizeof(classic[0])));
-	desc = MSG_KpnpTableDescs (NULL, &(msgk_extra_sizes_t){3, 0, KL_ENTRY_MAX}, &n);
+	desc = MSG_KpnpTableDescs (NULL, &(msgk_game_sizes_t){3, 0, KL_ENTRY_MAX, 0}, &n);
 	TEST_CHECK (n == (size_t)num + 1 && layout_desc (&desc[num], 3));
 
 	for (k = 0; k < sizeof(entries) / sizeof(entries[0]); k++)
 	{
 		TEST_CASE_ ("%d entries", entries[k]);
-		desc = MSG_KpnpTableDescs (NULL, &(msgk_extra_sizes_t){0, entries[k], KL_TEXT_MIN}, &n);
+		desc = MSG_KpnpTableDescs (NULL, &(msgk_game_sizes_t){0, entries[k], KL_TEXT_MIN, 0}, &n);
 		TEST_CHECK (n == (size_t)num + 1 && !memcmp (desc, classic, num * sizeof(classic[0])));
 		TEST_CHECK (light_desc (&desc[num], (uint64_t)entries[k], KL_TEXT_MIN));
-		desc = MSG_KpnpTableDescs (NULL, &(msgk_extra_sizes_t){PL_TABLE_ENTRIES, entries[k], KL_ENTRY_MAX}, &n);
+		desc = MSG_KpnpTableDescs (NULL, &(msgk_game_sizes_t){PL_TABLE_ENTRIES, entries[k], KL_ENTRY_MAX, 0}, &n);
 		TEST_CHECK (n == (size_t)num + 2 && !memcmp (desc, classic, num * sizeof(classic[0])));
 		TEST_CHECK (layout_desc (&desc[num], PL_TABLE_ENTRIES));
 		TEST_CHECK (light_desc (&desc[num + 1], (uint64_t)entries[k], KL_ENTRY_MAX));
@@ -3445,6 +3521,7 @@ TEST_LIST =
 	{ "table_descs", test_table_descs },
 	{ "table_descs_sum", test_table_descs_sum },
 	{ "layout_tables", test_layout_tables },
+	{ "binding_tables", test_binding_tables },
 	{ "entity_rows", test_entity_rows },
 	{ "player_rows", test_player_rows },
 	{ "player_text", test_player_text },
