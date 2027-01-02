@@ -295,9 +295,10 @@ static void RMG_ProgramDefines (int key, char *defs, size_t size)
 // the scene lights' parts, listed by the light kinds
 static const rmg_part_t rmg_scene_lights_fs[] = { RMG_PART (scene_lights, frag), RMG_PART (model_scene_lights, frag) };
 
-// The light kind's key: the surface key of the lit base draw under the pass without its shell, reflection and shadow
-// bits, which no light pass has; the other options keep their order.
+// The light kind's key: the surface key's light bits, and its options from RMG_KEY_HIGHLIGHT up moved down beside
+// them. The shell, reflection, line-of-sight and shadow bits between the two have no use in a light pass.
 #define RMG_LIGHT_KEY_SHIFT	5
+_Static_assert (RMG_KEY_HIGHLIGHT >> RMG_LIGHT_KEY_SHIFT == RMG_KEY_LIGHT + 1, "the options follow the light bits");
 static int RMG_LightKey (const rmg_draw_t *d)
 {
 	const int	key = RMG_Key (d);
@@ -416,15 +417,6 @@ static int RMG_TryBuildProgram (glprog_t *gp, const char *name, const rmg_partli
 	return GLP_Build330Parts (gp, name, vs->text, fs->text, defs);
 }
 
-// builds a program the draw can go without (a scene lights' or depth pass): a failure prints one line and answers 0
-static int RMG_BuildOptionalProgram (glprog_t *gp, const char *name, const rmg_partlist_t *vs, const rmg_partlist_t *fs, const char *defs)
-{
-	if (RMG_TryBuildProgram (gp, name, vs, fs, defs))
-		return 1;
-	R_Printf (PRINT_ALL, "model program %s failed to build: models are drawn without its pass\n", name);
-	return 0;
-}
-
 // builds a program the draw cannot go without. A failure prints the parts in order and is fatal
 static void RMG_BuildProgram (glprog_t *gp, const char *name, const rmg_partlist_t *vs, const rmg_partlist_t *fs, const char *defs)
 {
@@ -433,6 +425,17 @@ static void RMG_BuildProgram (glprog_t *gp, const char *name, const rmg_partlist
 	RMG_PrintParts (name, "vertex", vs);
 	RMG_PrintParts (name, "fragment", fs);
 	ri.Sys_Error (ERR_FATAL, "model shader variant %s failed to build (see the log above)", name);
+}
+
+// builds a program, or one the draw can go without (a scene lights' or depth pass); 0 when that one fails to build
+static int RMG_BuildPassProgram (glprog_t *gp, int optional, const char *name, const rmg_partlist_t *vs, const rmg_partlist_t *fs, const char *defs)
+{
+	if (!optional)
+	{
+		RMG_BuildProgram (gp, name, vs, fs, defs);
+		return 1;
+	}
+	return RMG_TryBuildProgram (gp, name, vs, fs, defs);
 }
 
 // the handles of the uniforms the table names (-1: this variant has none by that name)
@@ -467,9 +470,7 @@ static rmg_prog_t *RMG_KindProgram (rmg_prog_t **slot, rmg_kind_t kind, int key)
 	RMG_ProgramParts (kind, key, &vs, &fs);
 	rmg_kinds[kind].defines (key, defs, sizeof (defs));
 	Com_sprintf (name, sizeof (name), "%s%02x", rmg_kinds[kind].name, key);
-	if (!rmg_kinds[kind].optional)
-		RMG_BuildProgram (&p->prog, name, &vs, &fs, defs);
-	else if (!RMG_BuildOptionalProgram (&p->prog, name, &vs, &fs, defs))
+	if (!RMG_BuildPassProgram (&p->prog, rmg_kinds[kind].optional, name, &vs, &fs, defs))
 	{
 		p->failed = 1;
 		return NULL;
@@ -485,10 +486,10 @@ static rmg_prog_t *RMG_Program (int key)
 	return RMG_KindProgram (&rmg_progs[key], RMG_KindOf (key), key);
 }
 
-#define RMG_NUM_LIGHT_VARIANTS	1024
+#define RMG_NUM_LIGHT_VARIANTS	(RMG_NUM_VARIANTS >> RMG_LIGHT_KEY_SHIFT)
 #define RMG_NUM_DEPTH_VARIANTS	8
 static rmg_prog_t	*rmg_light_progs[RMG_NUM_LIGHT_VARIANTS], *rmg_depth_progs[RMG_NUM_DEPTH_VARIANTS];
-static int			rmg_light_failed;		// a scene lights' program failed to build: RMG_LightsFailed
+static int			rmg_light_failed;		// a program of the scene lights' pass failed to build (RMG_LightsFailed)
 
 int RMG_LightsFailed (void)
 {
@@ -1086,9 +1087,7 @@ static rmg_pbrprog_t *RMG_PbrTableProgram (rmg_pbrprog_t *table, int key, int li
 	RMG_PbrProgramParts (key, light_pass, &vs, &fs);
 	RMG_PbrProgramDefines (key, defs, sizeof (defs));
 	Com_sprintf (name, sizeof (name), light_pass ? "rm_pbr_light_%x" : "rm_pbr_%x", key);
-	if (!light_pass)
-		RMG_BuildProgram (&p->prog, name, &vs, &fs, defs);
-	else if (!RMG_BuildOptionalProgram (&p->prog, name, &vs, &fs, defs))
+	if (!RMG_BuildPassProgram (&p->prog, light_pass, name, &vs, &fs, defs))
 	{
 		p->failed = 1;
 		return NULL;
@@ -1401,12 +1400,19 @@ static void RMG_UseShellNormals (const rmg_draw_t *d, const rm_gpu_t *g)
 	}
 }
 
+// whether the draw reads the model's normals: lighting, reflection, highlight, dynamic lights, a glTF material or a light pass
+static qboolean RMG_ReadsNormals (const rmg_draw_t *d)
+{
+	return d->pass == RMG_PASS_LIGHT || d->light == RMG_LIGHT_DIR || d->light == RMG_LIGHT_SMOOTH || d->refl || d->highlight
+		|| (d->props && d->dlights && !d->shell) || (d->gltf_material && !d->shell);
+}
+
 // the normals the draw reads: the model's, the skin's own, or a shell's
 static void RMG_SelectNormals (const rmg_draw_t *d, const rm_gpu_t *g)
 {
 	if (g->skin || d->pass == RMG_PASS_DEPTH)
 		return;		// normals come from the skin stream, or a depth pass reads none
-	if (!d->shadow && (d->pass == RMG_PASS_LIGHT || d->light == RMG_LIGHT_DIR || d->light == RMG_LIGHT_SMOOTH || d->refl || d->highlight || (d->props && d->dlights && !d->shell) || (d->gltf_material && !d->shell)))
+	if (!d->shadow && RMG_ReadsNormals (d))
 		RMG_UseNormals (d);
 	else if (d->shell && d->shell_normals)
 		RMG_UseShellNormals (d, g);

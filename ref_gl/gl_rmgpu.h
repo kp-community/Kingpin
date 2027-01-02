@@ -123,7 +123,7 @@ void	RMG_Free (rmodel_t *rm);
 int		RMG_Bytes (const rmodel_t *rm);
 void	RMG_PrintTotals (void);			// one line: models, MB, uniform limit (end of registration)
 void	RMG_Shutdown (void);			// before the GL layer goes: programs and the shell-normal stream
-int		RMG_LightsFailed (void);		// a scene lights' program failed to build since the renderer started
+int		RMG_LightsFailed (void);		// whether a program of the scene lights' pass has failed to build since the renderer started
 
 // one model draw: Begin sets up program and uniforms, DrawRun draws a run of indexes (rm->indexes order; streams are set per run),
 // End unbinds the program and the vertex streams. Begin returns 0 when the model has no GPU data or no program draws
