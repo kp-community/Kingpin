@@ -103,11 +103,14 @@ def lights_models(s: Scene) -> None:
     side_at, side_aim = (ROW_X, 170.0, 120.0), (ROW_X, 256.0, 0.0)
     side = spot(side_at, side_aim, WHITE, 300.0, (90.0, 50.0), flags=RLIGHT_SHADOWS)
     plain = spot(side_at, side_aim, WHITE, 300.0, (90.0, 50.0))
-    standing = {"origin": (ROW_X, 256.0, 0.0)}
-    show(s, "a pbr box, lit", beside, VIEW, [{"model": pbr, **standing}])
+
+    def standing(model: str) -> list[Entity]:
+        return [{"model": model, "origin": (ROW_X, 256.0, 0.0)}]
+
+    show(s, "a pbr box, lit", beside, VIEW, standing(pbr))
     s.cvar("r_lights", "0")
-    show(s, "a pbr box, r_lights 0", beside, VIEW, [{"model": pbr, **standing}])
+    show(s, "a pbr box, r_lights 0", beside, VIEW, standing(pbr))
     s.cvar("r_lights", "1")
     for text, model in (("a masked box", mask), ("a skinned bar", bar)):
-        show(s, f"{text}, its shadow", [side], VIEW, [{"model": model, **standing}])
-        show(s, f"{text}, a spot with no shadow", [plain], VIEW, [{"model": model, **standing}])
+        show(s, f"{text}, its shadow", [side], VIEW, standing(model))
+        show(s, f"{text}, a spot with no shadow", [plain], VIEW, standing(model))
