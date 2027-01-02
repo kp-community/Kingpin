@@ -246,7 +246,8 @@ typedef struct refexport_s
 	// every RenderFrame that draws them. NULL is no lights, and is never refused. A set whose sizes, counts, arrays or
 	// keys are bad, or with no memory, is refused whole (RLIGHTS_REFUSED); a light that breaks a rule of rlights.h is
 	// left out and the others kept; each reason prints one developer line. Otherwise the answer is RLIGHTS_DRAWN while
-	// the player's r_lights is on, and RLIGHTS_KEPT when it is off or the renderer could not build its light programs.
+	// the player's r_lights is on, and RLIGHTS_KEPT when it is off or, from the next set on, after the renderer could
+	// not build its light programs.
 	// The renderer lights the map, brush entities and opaque models, with the shadows, cookies, beams and flares that
 	// the player's r_light_* settings allow; water, the sky, sprites, particles, translucent and fading models, shells
 	// and a model's reflection get no light yet, and a view drawn without a map gets none. The client makes this call; a

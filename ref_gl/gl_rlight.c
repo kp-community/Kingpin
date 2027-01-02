@@ -138,7 +138,7 @@ int R_SetLights (const rlights_t *lights)
 
 	RL_FrameEnd ();
 	if (!lights)
-		return RLIGHTS_KEPT;
+		return RL_LightsOn () ? RLIGHTS_DRAWN : RLIGHTS_KEPT;
 	why = RL_Check (lights);
 	if (why != RL_OK)
 	{

@@ -285,9 +285,10 @@ SceneAssembled the hidden ones are taken out and the rest sorted nearest the vie
 recorded; and a light a module leaves with a value outside `rlights.h`'s rules is left out by the renderer, with one line
 at the developer level for each reason, while the scene's other lights are drawn. The player's own entity is not in the
 entries in first person, but the lights it carries are in the lights. A light's `light` and `index` came from a server,
-and every value of a light the client added came from a server, a demo or the map. `KP_SceneLightsDrawn`, at any time, gives whether the renderer answered `RLIGHTS_DRAWN` for the last scene the client
-sent. This release's renderer answers it while the player's `r_lights` is on, and not with `r_lights 0` or after the
-driver could not build the light programs.
+and every value of a light the client added came from a server, a demo or the map. `KP_SceneLightsDrawn`, at any time,
+gives whether the renderer answered `RLIGHTS_DRAWN` for the last scene the client sent. This release's renderer answers
+it while the player's `r_lights` is on, and not with `r_lights 0` or, from the next scene on, after the driver could not
+build the light programs.
 
 The extended renderer table gains `SetLights` (`ref_gl/ref_ex.h`, appended after `RegisterImageRGBA`, frozen from the
 release that carries it), with the types of `ref_gl/rlights.h` (`rlight_t`, `rlights_t` and the `RLIGHT_` values), whose
@@ -297,8 +298,8 @@ the set is kept and the renderer draws the scene's lights, `RLIGHTS_KEPT` (1) wh
 none, and `RLIGHTS_REFUSED` (0) when the set is refused (the reasons are in `ref_ex.h`; the values are in
 `ref_gl/rlights.h`). `SetLights` is the client's call: a module does not call it, since its own set would replace the
 scene's; its lights go through `KP_SceneAddLight`. This release's renderer answers `RLIGHTS_DRAWN` while the player's
-`r_lights` is on, and `RLIGHTS_KEPT` when it is off or the driver could not build the light programs. It lights the
-map, brush entities and opaque models, with shadows, cookies, beams and flares as the player's `r_light_shadows`,
-`r_light_shadowsize`, `r_light_shadowcells`, `r_light_beams` and `r_light_flares` allow; it does not light water, the
-sky, sprites, particles, translucent or fading models, shells or a model's reflection yet, or a view drawn without a
-map.
+`r_lights` is on, and `RLIGHTS_KEPT` when it is off or, from the next set on, after the driver could not build the
+light programs. It lights the map, brush entities and opaque models, with shadows, cookies, beams and flares as the
+player's `r_light_shadows`, `r_light_shadowsize`, `r_light_shadowcells`, `r_light_beams` and `r_light_flares` allow; it
+does not light water, the sky, sprites, particles, translucent or fading models, shells or a model's reflection yet, or a
+view drawn without a map.
