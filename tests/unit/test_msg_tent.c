@@ -666,7 +666,7 @@ static void test_cut_message (void)
 			MSG_BeginReading (&w.sb);
 			if (dir_at >= 0 && k <= dir_at)
 			{
-				// the direction byte is missing: -1, out of range
+				// the direction byte is missing: refused
 				TEST_CHECK (!MSG_ReadTEnt (&w.sb, &te));
 				continue;
 			}

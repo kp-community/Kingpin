@@ -416,8 +416,8 @@ void MSG_WriteDir (sizebuf_t *sb, vec3_t dir)
 }
 
 
-// Reads a direction index and puts its normal in dir. False, with dir cleared, for an index outside the table or past the end
-// of the message
+// Reads a direction index and puts its normal in dir. Returns false, with dir cleared, for an index outside the table
+// or a message that ends before it
 qboolean MSG_ReadDir (sizebuf_t *sb, vec3_t dir)
 {
 	int		b;
@@ -428,7 +428,7 @@ qboolean MSG_ReadDir (sizebuf_t *sb, vec3_t dir)
 		VectorCopy (bytedirs[b], dir);
 		return true;
 	}
-	if (sb->item)		// item mode: one out of the table ends the message as a read past its end does
+	if (sb->item)		// item mode: a bad direction ends the message, as a read past its end does
 		MSG_ItemFail (sb);
 	VectorClear (dir);
 	return false;
