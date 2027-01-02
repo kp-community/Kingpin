@@ -164,6 +164,7 @@ qboolean Key_QueueBindings (const char *path);	// unbindall and the file's bind 
 void Key_SetBinding (int keynum, char *binding);
 void Key_RestoreServerBindings (void);
 void Key_ClearStates (void);
+void Key_QueueHeldLine (void);	// once in the game, queues the oldest console line typed during the load (call it once per frame)
 void Key_ClearTyping (void);	// console.c
 
 #endif // CLIENT_KEYS_H

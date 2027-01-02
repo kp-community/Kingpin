@@ -724,6 +724,40 @@ static	cmd_function_t	*cmd_functions;		// possible commands to execute
 
 /*
 ============
+Cmd_FindCommand
+
+The command named name, ignoring case, or NULL.
+============
+*/
+static cmd_function_t *Cmd_FindCommand (const char *name)
+{
+	cmd_function_t	*cmd;
+
+	for (cmd=cmd_functions ; cmd ; cmd=cmd->next)
+		if (!Q_strcasecmp (name, cmd->name))
+			return cmd;
+	return NULL;
+}
+
+/*
+============
+Cmd_FindAlias
+
+The alias named name, ignoring case, or NULL.
+============
+*/
+static cmdalias_t *Cmd_FindAlias (const char *name)
+{
+	cmdalias_t	*a;
+
+	for (a=cmd_alias ; a ; a=a->next)
+		if (!Q_strcasecmp (name, a->name))
+			return a;
+	return NULL;
+}
+
+/*
+============
 Cmd_Argc
 ============
 */
@@ -1012,6 +1046,19 @@ qboolean Cmd_Exists (char *cmd_name)
 
 /*
 ============
+Cmd_Known
+
+Whether a command line starting with name is handled by the client: a command or an alias (any case), or a cvar
+(exact case).
+============
+*/
+qboolean Cmd_Known (char *name)
+{
+	return Cmd_FindCommand (name) || Cmd_FindAlias (name) || Cvar_FindVar (name);
+}
+
+/*
+============
 Cmd_CompleteCommand
 ============
 */
@@ -1193,31 +1240,27 @@ static void Cmd_ExecuteLine (char *text, int *alias_counts)
 	}
 
 	// check functions
-	for (cmd=cmd_functions ; cmd ; cmd=cmd->next)
+	cmd = Cmd_FindCommand (cmd_argv[0]);
+	if (cmd)
 	{
-		if (!Q_strcasecmp (cmd_argv[0],cmd->name))
-		{
-			if (!cmd->function)
-			{	// forward to server command
-				Cmd_ExecuteLine (va("cmd %s", text), alias_counts);
-			}
-			else
-				cmd->function ();
-			return;
+		if (!cmd->function)
+		{	// forward to server command
+			Cmd_ExecuteLine (va("cmd %s", text), alias_counts);
 		}
+		else
+			cmd->function ();
+		return;
 	}
 
 	// check alias
-	for (a=cmd_alias ; a ; a=a->next)
+	a = Cmd_FindAlias (cmd_argv[0]);
+	if (a)
 	{
-		if (!Q_strcasecmp (cmd_argv[0], a->name))
-		{
-			qboolean	remote = a->from_server || cmd_from_server;		// an alias the server defined runs as server text
+		qboolean	remote = a->from_server || cmd_from_server;		// an alias the server defined runs as server text
 
-			if (Cmd_AliasAllowed (alias_counts, remote))
-				Cbuf_Insert (a->value, remote, false);
-			return;
-		}
+		if (Cmd_AliasAllowed (alias_counts, remote))
+			Cbuf_Insert (a->value, remote, false);
+		return;
 	}
 
 	// check cvars

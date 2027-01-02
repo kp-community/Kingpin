@@ -3879,6 +3879,41 @@ def reassemble_handshake() -> Scene:
 
 
 @scene
+def console_while_loading() -> Scene:
+    """Lines typed in the console while the level loads wait for the game: up to four, each answered once, in the
+    frames after the client enters, one line per client frame; a fifth prints that it was not sent, and an empty line
+    and a + word take no place. A command line that was not typed (as a bind or a config file gives it) is refused
+    as before. Later typing in the game goes out at once."""
+    s = new(console_while_loading, frames=300)
+    s.cl(3, "host_state")
+    s.cl(3, "host_key enter")
+    s.cl(3, 'host_char "+kpcheckplus"')
+    s.cl(3, "host_key enter")
+    for word in ("one", "two", "three", "four", "five"):
+        s.cl(3, f'host_char "kpcheck held {word}"')
+        s.cl(3, "host_key enter")
+    s.cl(3, "kpcheck fromconfig")
+    s.cl(100, "toggleconsole")
+    s.cl(101, 'host_char "kpcheck plain word"')
+    s.cl(101, "host_key enter")
+    s.prints += [
+        "host_state client 3 server 2",
+        'Unknown command "+kpcheckplus"',
+        'Unknown command "kpcheck"',
+        'Still loading: "kpcheck held five" not sent',
+    ]
+    s.once += [
+        "check name=[kpcheck] args=[held one]",
+        "check name=[kpcheck] args=[held two]",
+        "check name=[kpcheck] args=[held three]",
+        "check name=[kpcheck] args=[held four]",
+        "check name=[kpcheck] args=[plain word]",
+    ]
+    s.never += ["args=[held five]", "args=[fromconfig]"]
+    return s
+
+
+@scene
 def reassemble_handshake_portal() -> Scene:
     """The list is assembled again when the client is connected and has not begun its precache, on a listen server with
     an area portal open (the far room's entity is in the frames): the client's load of the map keeps the server's map,

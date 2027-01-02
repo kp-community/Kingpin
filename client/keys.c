@@ -367,6 +367,87 @@ static void Key_DropRepeatedLine (void)
 	}
 }
 
+#define KEY_HELD_LINES	4	// the most lines typed during a level load that wait for the game
+
+static char	key_held[KEY_HELD_LINES][MAXCMDLINE];
+static int	key_held_count;
+
+/*
+====================
+Key_HoldLine
+
+Whether a console line typed while a level loads should wait for the game: its first word is not empty, not a comment,
+not a + or - word, fits a token, has no $ or ", and is not something the client handles itself.
+====================
+*/
+static qboolean Key_HoldLine (const char *text)
+{
+	char	word[MAX_TOKEN_CHARS];
+	int		length = 0;
+
+	if (cls.state != ca_connected)
+		return false;
+
+	while (*text && *text <= ' ')
+		text++;
+	for ( ; *text > ' ' && *text != ';' ; text++)
+	{
+		if (length == (int)sizeof(word) - 1 || *text == '$' || *text == '"')
+			return false;
+		word[length++] = *text;
+	}
+	word[length] = 0;
+
+	if (!length || word[0] == '+' || word[0] == '-' || (word[0] == '/' && word[1] == '/'))
+		return false;
+	return !Cmd_Known (word);
+}
+
+/*
+====================
+Key_QueueLine
+
+Queues a line typed in the console, or keeps it for the game when Key_HoldLine says so. One leading / or \ is skipped.
+====================
+*/
+static void Key_QueueLine (char *text)
+{
+	if (text[0] == '\\' || text[0] == '/')
+		text++;
+
+	if (Key_HoldLine (text))
+	{
+		if (key_held_count < KEY_HELD_LINES)
+			Com_sprintf (key_held[key_held_count++], sizeof(key_held[0]), "%s", text);
+		else
+			Com_Printf ("Still loading: \"%s\" not sent\n", text);
+		return;
+	}
+
+	Cbuf_AddText (text);
+	Cbuf_AddText ("\n");
+}
+
+/*
+====================
+Key_QueueHeldLine
+
+Once in the game, queues the oldest held line, one per call. Drops them all when the client is no longer connected.
+====================
+*/
+void Key_QueueHeldLine (void)
+{
+	if (cls.state < ca_connected)
+		key_held_count = 0;
+	if (cls.state != ca_active || !key_held_count)
+		return;
+
+	Cbuf_AddText (key_held[0]);
+	Cbuf_AddText ("\n");
+	key_held_count--;
+	memmove (key_held[0], key_held[1], key_held_count * sizeof(key_held[0]));
+}
+
 /*
 ====================
 Key_Console
@@ -388,14 +469,9 @@ void Key_Console (int key)
 	}
 
 	if ( key == K_ENTER || key == K_KP_ENTER )
-	{	// backslash text are commands, else chat
-		if (key_lines[edit_line][1] == '\\' || key_lines[edit_line][1] == '/')
-			Cbuf_AddText (key_lines[edit_line]+2);	// skip the >
-		else
-			Cbuf_AddText (key_lines[edit_line]+1);	// valid command
-
-		Cbuf_AddText ("\n");
+	{
 		Com_Printf ("%s\n",key_lines[edit_line]);
+		Key_QueueLine (key_lines[edit_line]+1);	// skip the ]
 		Key_DropRepeatedLine ();
 		edit_line = (edit_line + 1) & 31;
 		history_line = edit_line;
